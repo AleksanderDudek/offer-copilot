@@ -47,7 +47,7 @@ async def test_stdio_round_trip(clean_db: AsyncConnectionPool[Any], migrated_url
                 await gw.call("offers", "fetch_offer", {"url": "https://evil.example.org/job"})
 
         # a reconnect replaces the session (new subprocess) and calls keep working
-        await gw._reconnect("offers")
+        await gw._reconnect("offers", gw._slots["offers"].generation)
         again = await gw.call("offers", "parse_offer", {"html": "<main><h1>Again</h1></main>"})
         assert again["title"] == "Again"
 
@@ -63,3 +63,24 @@ async def test_stdio_round_trip(clean_db: AsyncConnectionPool[Any], migrated_url
         ("tool_called", "parse_offer", True),
         ("tool_called", "fetch_offer", False),
     ]  # (the post-reconnect call ran outside the emitter scope)
+
+
+async def test_concurrent_reconnects_are_coalesced(migrated_url: str) -> None:
+    import asyncio
+
+    env = {
+        "DATABASE_URL": migrated_url,
+        "EMBEDDINGS_MODEL": "hash:256",
+        "APPLY_MIGRATIONS": "false",
+        "LOG_LEVEL": "WARNING",
+    }
+    conns = {
+        k: v for k, v in connections_from_settings(Settings(_env_file=None), env).items() if k == "offers"
+    }
+    async with MCPToolGateway(conns) as gw:
+        slot = gw._slots["offers"]
+        seen = slot.generation
+        await asyncio.gather(*(gw._reconnect("offers", seen) for _ in range(5)))
+        assert slot.generation == seen + 1  # five callers, one reconnect
+        res = await gw.call("offers", "parse_offer", {"html": "<main><h1>Ok</h1></main>"})
+        assert res["title"] == "Ok"

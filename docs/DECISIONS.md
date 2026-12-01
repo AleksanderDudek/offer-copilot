@@ -88,3 +88,12 @@ Newest last. Each entry: what, why.
 33. **Runs are refused, not failed, when no model is usable.** A missing key for every candidate of a run task is a
     422 at `POST /runs` with the fix spelled out; a key that exists but fails (e.g. no credit) still falls back and
     ends as a retryable error.
+34. **Only `UserFacingError` ends a run "cleanly".** Tool and transport failures propagate, so the run fails
+    *retryably* with its checkpoint intact (e.g. the tracker is briefly down while you approve: Retry re-runs the
+    approval with your edits). Expected offer-fetch problems are translated into user-facing errors by the analyst.
+35. **Run cost is the budget's spend, not the sum of state usage.** A node that fails after paying for calls returns no
+    usage to the state; the budget saw every call, so `runs.cost_usd` and retries stay honest.
+36. **MCP reconnects are coalesced** (lock + session generation): five concurrent calls hitting one broken session
+    trigger one reconnect, and MCP protocol errors never trigger a reconnect at all.
+37. **Fetch checks the connected peer address**, closing the DNS-rebinding gap between the resolver check and httpx's
+    own resolution; the whole fetch (redirects included) has one deadline.

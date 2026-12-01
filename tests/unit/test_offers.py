@@ -168,3 +168,23 @@ async def test_mcp_tools_registered_with_schemas() -> None:
     result = await server.mcp.call_tool("parse_offer", {"html": JSONLD_PAGE})
     structured = result[1] if isinstance(result, tuple) else result
     assert json.dumps(structured).find("Acme AI") != -1
+
+
+class _Stream:
+    def __init__(self, ip: str) -> None:
+        self.ip = ip
+
+    def get_extra_info(self, key: str) -> object:
+        return (self.ip, 443) if key == "server_addr" else None
+
+
+@respx.mock
+async def test_dns_rebinding_is_caught_at_connect_time() -> None:
+    # The name passed the resolver check (public), but the connection landed on a private address.
+    respx.get("https://justjoin.it/x").mock(
+        return_value=httpx.Response(
+            200, html="<p>secret</p>", extensions={"network_stream": _Stream("10.1.2.3")}
+        )
+    )
+    with pytest.raises(OfferFetchError, match="non-public"):
+        await fetch_offer("https://justjoin.it/x", policy())

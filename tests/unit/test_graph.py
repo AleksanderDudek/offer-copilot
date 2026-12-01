@@ -240,3 +240,17 @@ def test_assessment_matched_by_order_when_model_renames_items() -> None:
     )
     report = build_report(reqs, results, assessment, reg, "graph")
     assert [r.score for r in report.requirements] == [88, 77]
+
+
+async def test_tracker_failure_on_approval_is_retryable_and_keeps_edits(script: Script) -> None:
+    from app.mcp_client import ToolCallError
+
+    tools = FakeTools()
+    graph, config, _ = await start(OFFER_TEXT, tools)
+    tools.fail[("tracker", "save_application")] = "database unavailable"
+    with pytest.raises(ToolCallError):
+        await resume(graph, config, tools, {"approved": True, "edits": {"recruiter_message": "Mine."}})
+    assert (await graph.aget_state(config)).next == ("human_approval",)  # checkpoint kept → Retry possible
+    del tools.fail[("tracker", "save_application")]
+    out = await graph.ainvoke(None, config, context=GraphContext(tools=tools))  # what POST /retry does
+    assert out["approved"] is True and tools.saved[-1]["recruiter_message"] == "Mine."

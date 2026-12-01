@@ -239,7 +239,7 @@ def require_admin(
     if not token:
         raise HTTPException(403, "admin endpoints are disabled (set ADMIN_TOKEN)")
     given = (authorization or "").removeprefix("Bearer ").strip()
-    if not secrets.compare_digest(given, token):
+    if not secrets.compare_digest(given.encode(), token.encode()):
         raise HTTPException(401, "invalid admin token")
 
 

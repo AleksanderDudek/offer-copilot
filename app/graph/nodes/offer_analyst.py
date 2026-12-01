@@ -11,6 +11,7 @@ from app.graph.nodes.common import UserFacingError, llm_args, traced
 from app.graph.prompts import load_prompt
 from app.graph.state import GraphContext, OfferState
 from app.llm import get_structured
+from app.mcp_client import ToolCallError
 from app.models.schemas import OfferSpec, Requirement
 
 MAX_OFFER_CHARS = 40_000
@@ -28,10 +29,15 @@ async def offer_analyst(state: OfferState, runtime: Runtime[GraphContext]) -> di
     url = state.get("offer_url")
     hints = ""
     if state.get("input_kind") == "url" and url:
-        fetched = await tools.call("offers", "fetch_offer", {"url": url})
-        parsed = await tools.call(
-            "offers", "parse_offer", {"html": fetched["html"], "url": fetched["final_url"]}
-        )
+        try:
+            fetched = await tools.call("offers", "fetch_offer", {"url": url})
+            parsed = await tools.call(
+                "offers", "parse_offer", {"html": fetched["html"], "url": fetched["final_url"]}
+            )
+        except ToolCallError as exc:
+            raise UserFacingError(
+                f"Could not read the offer page: {exc.message}. Paste the offer text instead."
+            ) from exc
         text = parsed["text"]
         if parsed.get("skills"):
             hints = "\n\nSkills listed by the job board: " + ", ".join(parsed["skills"])

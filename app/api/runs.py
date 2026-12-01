@@ -30,6 +30,7 @@ from app.llm import BudgetExceededError, budget_scope, summarize_usage
 from app.llm.capabilities import errors, validate_models_config
 from app.llm.config import ConfigError, get_models_config, split_model_id
 from app.llm.registry import resolve_profile
+from app.llm.usage import RunBudget
 from app.mcp_client import ToolGateway
 from app.observability import bind_emitter
 
@@ -165,15 +166,33 @@ class RunManager:
         self._start(run_id, state, spent=0.0)
         return run_id
 
+    async def _await_idle(self, run_id: str) -> None:
+        """A run that just announced its outcome may still be flushing: wait instead of refusing."""
+        live = self._live.get(run_id)
+        if live and live.task and not live.task.done():
+            try:
+                await asyncio.wait_for(asyncio.shield(live.task), timeout=15)
+            except TimeoutError as exc:
+                raise RunConflictError("the run is still executing") from exc
+
+    async def _restart(self, run_id: str, graph_input: Any, row: dict[str, Any]) -> None:
+        await self._set(run_id, status="running", error=None)
+        try:
+            self._start(run_id, graph_input, spent=float(row["cost_usd"]))
+        except Exception:
+            await self._set(run_id, status=row["status"], error=row["error"])
+            raise
+
     async def resume(self, run_id: str, req: ResumeRequest) -> None:
+        await self._await_idle(run_id)
         row = await self._row(run_id)
         if row["status"] != "awaiting_approval":
             raise RunConflictError(f"run is {row['status']}, not awaiting approval")
-        await self._set(run_id, status="running")
-        self._start(run_id, Command(resume=req.payload()), spent=float(row["cost_usd"]))
+        await self._restart(run_id, Command(resume=req.payload()), row)
 
     async def retry(self, run_id: str) -> None:
         """Continue a failed run from its last checkpoint (re-runs the step that failed)."""
+        await self._await_idle(run_id)
         row = await self._row(run_id)
         if row["status"] != "error":
             raise RunConflictError(f"run is {row['status']}; only failed runs can be retried")
@@ -182,8 +201,7 @@ class RunManager:
             raise RunConflictError(
                 "nothing to retry: the run finished (e.g. rejected input); start a new run"
             )
-        await self._set(run_id, status="running", error=None)
-        self._start(run_id, None, spent=float(row["cost_usd"]))
+        await self._restart(run_id, None, row)
 
     # ---- driving -----------------------------------------------------------------------------
 
@@ -202,10 +220,11 @@ class RunManager:
         status: RunStatus = "error"
         error: str | None = None
         terminal: tuple[str, dict[str, Any]] | None = None
+        budget: RunBudget | None = None
         with bind_emitter(lambda t, d: self.emit(run_id, t, d), run_id):
             await self._sync_seq(run_id)
             try:
-                with budget_scope(self.settings.max_cost_per_run_usd, spent):
+                with budget_scope(self.settings.max_cost_per_run_usd, spent) as budget:
                     async for _ in self.graph.astream(
                         graph_input, config, context=ctx, stream_mode="updates"
                     ):
@@ -240,19 +259,31 @@ class RunManager:
                 terminal = ("error", {"message": error, "recoverable": True})
             finally:
                 # Persist the outcome before announcing it: a client reacting to the event reads fresh state.
-                await self._finish(run_id, status, error)
+                # Spend comes from the budget, not from state: a node that failed paid but returned no usage.
+                await self._finish(run_id, status, error, spent_usd=budget.spent_usd if budget else spent)
                 if terminal:
                     self.emit(run_id, *terminal)
                     await asyncio.gather(*self._writes, return_exceptions=True)
+                self._evict(run_id)
 
-    async def _finish(self, run_id: str, status: RunStatus, error: str | None) -> None:
+    def _evict(self, run_id: str) -> None:
+        """Drop in-memory events of a run at rest with no listeners (the database keeps the full log)."""
+        live = self._live.get(run_id)
+        if live is None or live.subscribers:
+            return
+        if live.task is None or live.task.done() or live.task is asyncio.current_task():
+            self._live.pop(run_id, None)
+
+    async def _finish(
+        self, run_id: str, status: RunStatus, error: str | None, spent_usd: float = 0.0
+    ) -> None:
         try:
             snapshot = await self.graph.aget_state(self._config(run_id))
             values = snapshot.values
         except Exception:
             values = {}
         offer, match = values.get("offer"), values.get("match")
-        cost = summarize_usage(values.get("usage", []))["total"]["cost_usd"]
+        cost = max(summarize_usage(values.get("usage", []))["total"]["cost_usd"], spent_usd)
         await self._set(
             run_id,
             status=status,
@@ -345,6 +376,7 @@ class RunManager:
                     return
         finally:
             live.subscribers.discard(queue)
+            self._evict(run_id)
 
     # ---- queries -----------------------------------------------------------------------------
 

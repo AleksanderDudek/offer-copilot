@@ -120,53 +120,70 @@ async def _validate_url(url: str, policy: FetchPolicy) -> str:
     return url
 
 
+def _peer_ip(resp: httpx.Response) -> str | None:
+    stream = resp.extensions.get("network_stream")
+    addr = stream.get_extra_info("server_addr") if stream is not None else None
+    return str(addr[0]) if addr else None
+
+
 async def fetch_offer(url: str, policy: FetchPolicy, client: httpx.AsyncClient | None = None) -> FetchedOffer:
     own_client = client is None
     http = client or httpx.AsyncClient(
         timeout=policy.timeout_s, follow_redirects=False, headers={"User-Agent": USER_AGENT}
     )
     try:
-        current = url.strip()
-        for _hop in range(policy.max_redirects + 1):
-            await _validate_url(current, policy)
-            try:
-                async with http.stream("GET", current, timeout=policy.timeout_s) as resp:
-                    if resp.is_redirect:
-                        location = resp.headers.get("location")
-                        if not location:
-                            raise OfferFetchError(f"redirect without Location from {current}")
-                        current = urljoin(current, location)
-                        continue
-                    if resp.status_code >= 400:
-                        raise OfferFetchError(f"offer page returned HTTP {resp.status_code}")
-                    ctype = resp.headers.get("content-type", "").split(";")[0].strip().lower()
-                    if ctype and not ctype.startswith(ALLOWED_CONTENT_TYPES):
-                        raise OfferFetchError(f"unsupported content type {ctype!r}")
-                    declared = resp.headers.get("content-length")
-                    if declared and declared.isdigit() and int(declared) > policy.max_bytes:
-                        raise OfferFetchError(f"page is larger than {policy.max_bytes} bytes")
-                    body = bytearray()
-                    async for chunk in resp.aiter_bytes():
-                        body.extend(chunk)
-                        if len(body) > policy.max_bytes:
-                            raise OfferFetchError(f"page is larger than {policy.max_bytes} bytes")
-                    encoding = resp.encoding or "utf-8"
-                    return FetchedOffer(
-                        url=url,
-                        final_url=current,
-                        status=resp.status_code,
-                        content_type=ctype or "text/html",
-                        bytes=len(body),
-                        html=bytes(body).decode(encoding, errors="replace"),
-                    )
-            except httpx.TimeoutException as exc:
-                raise OfferFetchError(f"timed out after {policy.timeout_s:.0f}s fetching {current}") from exc
-            except httpx.HTTPError as exc:
-                raise OfferFetchError(f"network error fetching {current}: {type(exc).__name__}") from exc
-        raise OfferFetchError(f"too many redirects (>{policy.max_redirects})")
+        # One deadline for the whole fetch (redirects included): per-read timeouts alone let a slow drip run long.
+        async with asyncio.timeout(policy.timeout_s * 2):
+            return await _fetch(http, url, policy)
+    except TimeoutError as exc:
+        raise OfferFetchError(f"timed out after {policy.timeout_s * 2:.0f}s fetching {url}") from exc
     finally:
         if own_client:
             await http.aclose()
+
+
+async def _fetch(http: httpx.AsyncClient, url: str, policy: FetchPolicy) -> FetchedOffer:
+    current = url.strip()
+    for _hop in range(policy.max_redirects + 1):
+        await _validate_url(current, policy)
+        try:
+            async with http.stream("GET", current, timeout=policy.timeout_s) as resp:
+                # DNS rebinding: the host may resolve differently at connect time than when it was checked.
+                peer = _peer_ip(resp)
+                if policy.check_dns and peer and not _is_public(peer):
+                    raise OfferFetchError(f"{current} connected to a non-public address; refusing")
+                if resp.is_redirect:
+                    location = resp.headers.get("location")
+                    if not location:
+                        raise OfferFetchError(f"redirect without Location from {current}")
+                    current = urljoin(current, location)
+                    continue
+                if resp.status_code >= 400:
+                    raise OfferFetchError(f"offer page returned HTTP {resp.status_code}")
+                ctype = resp.headers.get("content-type", "").split(";")[0].strip().lower()
+                if ctype and not ctype.startswith(ALLOWED_CONTENT_TYPES):
+                    raise OfferFetchError(f"unsupported content type {ctype!r}")
+                declared = resp.headers.get("content-length")
+                if declared and declared.isdigit() and int(declared) > policy.max_bytes:
+                    raise OfferFetchError(f"page is larger than {policy.max_bytes} bytes")
+                body = bytearray()
+                async for chunk in resp.aiter_bytes():
+                    body.extend(chunk)
+                    if len(body) > policy.max_bytes:
+                        raise OfferFetchError(f"page is larger than {policy.max_bytes} bytes")
+                return FetchedOffer(
+                    url=url,
+                    final_url=current,
+                    status=resp.status_code,
+                    content_type=ctype or "text/html",
+                    bytes=len(body),
+                    html=bytes(body).decode(resp.encoding or "utf-8", errors="replace"),
+                )
+        except httpx.TimeoutException as exc:
+            raise OfferFetchError(f"timed out after {policy.timeout_s:.0f}s fetching {current}") from exc
+        except httpx.HTTPError as exc:
+            raise OfferFetchError(f"network error fetching {current}: {type(exc).__name__}") from exc
+    raise OfferFetchError(f"too many redirects (>{policy.max_redirects})")
 
 
 # --------------------------------------------------------------------------------------------

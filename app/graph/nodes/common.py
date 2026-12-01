@@ -11,7 +11,6 @@ from typing import Any, Protocol
 from langgraph.runtime import Runtime
 
 from app.graph.state import GraphContext, OfferState
-from app.mcp_client import ToolCallError
 from app.observability import emit, node_scope
 
 log = logging.getLogger(__name__)
@@ -37,10 +36,11 @@ def traced(name: str) -> Callable[[Node], Node]:
                 started = time.monotonic()
                 try:
                     update = await fn(state, runtime)
-                except (UserFacingError, ToolCallError) as exc:
-                    message = exc.message if isinstance(exc, ToolCallError) else str(exc)
-                    log.warning("node stopped the run", extra={"error": message})
-                    update = {"error": message}
+                except UserFacingError as exc:
+                    # Expected, actionable problems end the run cleanly. Anything else (tool or transport
+                    # errors included) propagates: the run fails *retryably* and keeps its checkpoint.
+                    log.warning("node stopped the run", extra={"error": str(exc)})
+                    update = {"error": str(exc)}
                 cost = sum(u.cost_usd for u in update.get("usage", []))
                 emit(
                     "node_finished",

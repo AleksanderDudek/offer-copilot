@@ -25,6 +25,7 @@ from langchain_core.tools import BaseTool
 from langchain_mcp_adapters.client import MultiServerMCPClient
 from langchain_mcp_adapters.tools import load_mcp_tools
 from mcp import ClientSession
+from mcp.shared.exceptions import McpError
 
 from app.config import Settings
 from app.observability import emit, safe_extra
@@ -84,6 +85,16 @@ class _Slot:
     tools: list[BaseTool] = field(default_factory=list)
     error: BaseException | None = None
     task: asyncio.Task[None] | None = None
+    generation: int = 0  # bumped on every successful (re)connect
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+
+class _TransportError(Exception):
+    """The session broke (not a tool or protocol error); carries the session generation that failed."""
+
+    def __init__(self, generation: int) -> None:
+        super().__init__(generation)
+        self.generation = generation
 
 
 class MCPToolGateway:
@@ -102,6 +113,7 @@ class MCPToolGateway:
                 async with self.client.session(name) as session:
                     slot.tools = await load_mcp_tools(session, server_name=name)
                     slot.session, slot.error = session, None
+                    slot.generation += 1
                     slot.ready.set()
                     await slot.wake.wait()
             except Exception as exc:
@@ -126,15 +138,19 @@ class MCPToolGateway:
             await self.close()
             raise RuntimeError(f"MCP servers failed to start: {failed}")
 
-    async def _reconnect(self, name: str) -> ClientSession:
+    async def _reconnect(self, name: str, seen_generation: int) -> ClientSession:
+        """One reconnect for everyone: callers that saw the same broken session share it."""
         slot = self._slots[name]
-        slot.ready.clear()
-        slot.wake.set()
-        async with asyncio.timeout(self.connect_timeout):
-            await slot.ready.wait()
-        if slot.session is None:
-            raise ToolCallError(name, "-", f"reconnect failed: {slot.error!r}")
-        return slot.session
+        async with slot.lock:
+            if slot.session is not None and slot.generation != seen_generation:
+                return slot.session  # another caller already reconnected
+            slot.ready.clear()
+            slot.wake.set()
+            async with asyncio.timeout(self.connect_timeout):
+                await slot.ready.wait()
+            if slot.session is None:
+                raise ToolCallError(name, "-", f"reconnect failed: {slot.error!r}")
+            return slot.session
 
     async def close(self) -> None:
         for slot in self._slots.values():
@@ -160,10 +176,12 @@ class MCPToolGateway:
         except ToolCallError as exc:
             self._report(server, tool, args, started, exc.message)
             raise
-        except Exception as exc:  # transport failure: reopen the session once and retry
-            log.warning("mcp session failed, reconnecting", extra={"server": server, "error": repr(exc)})
+        except _TransportError as exc:  # broken session: reconnect once (shared), then retry once
+            log.warning(
+                "mcp session failed, reconnecting", extra={"server": server, "error": repr(exc.__cause__)}
+            )
             try:
-                await self._reconnect(server)
+                await self._reconnect(server, exc.generation)
                 result = await self._call_once(server, tool, args)
             except ToolCallError as exc2:
                 self._report(server, tool, args, started, exc2.message)
@@ -178,8 +196,14 @@ class MCPToolGateway:
         slot = self._slots.get(server)
         if slot is None:
             raise ToolCallError(server, tool, "unknown MCP server")
-        session = slot.session or await self._reconnect(server)
-        result = await session.call_tool(tool, args)
+        session = slot.session or await self._reconnect(server, slot.generation)
+        generation = slot.generation
+        try:
+            result = await session.call_tool(tool, args)
+        except McpError as exc:  # the server answered with a protocol error: the connection is fine
+            raise ToolCallError(server, tool, str(exc)) from exc
+        except Exception as exc:
+            raise _TransportError(generation) from exc
         text = "\n".join(getattr(c, "text", "") for c in result.content if getattr(c, "type", "") == "text")
         if result.isError:
             raise ToolCallError(server, tool, text or "tool error")

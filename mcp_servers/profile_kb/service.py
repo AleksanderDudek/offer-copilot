@@ -8,7 +8,8 @@ from psycopg_pool import AsyncConnectionPool
 from pydantic import BaseModel, Field
 
 from app.llm.embeddings import Embedder
-from kg.repository import ProfileRepository
+from kg import graph_retrieval as gr
+from kg.repository import KGRepository, ProfileRepository
 from kg.retrieval import hybrid_search
 
 
@@ -65,3 +66,21 @@ class ProfileKB:
     async def get_document(self, doc_id: str) -> DocumentOut | None:
         row = await self.repo.get_document(doc_id)
         return DocumentOut(**row) if row else None
+
+    async def graph_search(self, skill: str, hops: int = 2, k: int = 8) -> gr.GraphSearchResult:
+        return await gr.graph_search(self.pool, self.embedder, skill, hops=hops, k=max(1, min(k, 20)))
+
+    async def explain_path(self, from_entity: str, to_entity: str) -> gr.PathOut | None:
+        return await gr.explain_path(self.pool, from_entity, to_entity)
+
+    async def global_search(self, question: str, k: int = 3) -> gr.GlobalSearchResult:
+        return await gr.global_search(self.pool, self.embedder, question, k=max(1, min(k, 10)))
+
+    async def canonicalize(self, names: list[str]) -> list[gr.CanonicalName]:
+        return await gr.canonicalize(self.pool, names[:100])
+
+    async def stats(self) -> dict[str, Any]:
+        out = await KGRepository(self.pool).stats()
+        out["embeddings"] = await self.repo.embedding_status()
+        out["embedding_model"] = self.embedder.model_id
+        return out

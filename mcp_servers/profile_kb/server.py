@@ -12,6 +12,7 @@ from mcp.server.fastmcp.exceptions import ToolError
 from app.config import get_settings
 from app.db import apply_migrations, create_pool
 from app.llm.embeddings import get_embedder
+from kg.graph_retrieval import CanonicalName, GlobalSearchResult, GraphSearchResult, PathOut
 from mcp_servers.common import logged, make_server, run
 from mcp_servers.profile_kb.service import DocumentInfo, DocumentOut, ProfileKB, SearchResult
 
@@ -58,6 +59,45 @@ async def get_document(doc_id: str) -> DocumentOut:
     if doc is None:
         raise ToolError(f"no document {doc_id!r}")
     return doc
+
+
+@mcp.tool()
+@logged("profile-kb")
+async def graph_search(skill: str, hops: int = 2, k: int = 8) -> GraphSearchResult:
+    """Knowledge-graph search for one required skill. Returns match_type direct / transferable / none,
+    the entities, the graph paths to projects and achievements (with evidence) and the fused chunks."""
+    return await (await kb()).graph_search(skill, hops, k)
+
+
+@mcp.tool()
+@logged("profile-kb")
+async def explain_path(from_entity: str, to_entity: str) -> PathOut:
+    """Shortest path between two entities (e.g. 'LangGraph' -> 'Fintera') with its evidence chunk ids."""
+    path = await (await kb()).explain_path(from_entity, to_entity)
+    if path is None:
+        raise ToolError(f"no path between {from_entity!r} and {to_entity!r}")
+    return path
+
+
+@mcp.tool()
+@logged("profile-kb")
+async def global_search(question: str, k: int = 3) -> GlobalSearchResult:
+    """Questions about the profile as a whole, answered from community summaries of the graph."""
+    return await (await kb()).global_search(question, k)
+
+
+@mcp.tool()
+@logged("profile-kb")
+async def canonicalize(names: list[str]) -> list[CanonicalName]:
+    """Map skill names (from an offer) to canonical taxonomy names; says whether each is in the profile."""
+    return await (await kb()).canonicalize(names)
+
+
+@mcp.tool()
+@logged("profile-kb")
+async def kb_stats() -> dict[str, object]:
+    """Counts of documents, chunks per embedding model, entities, relations and communities."""
+    return await (await kb()).stats()
 
 
 if __name__ == "__main__":

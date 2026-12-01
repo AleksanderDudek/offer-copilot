@@ -127,6 +127,9 @@ class OfferSpec(BaseModel):
 
 
 class GraphPath(BaseModel):
+    """A path in the knowledge graph. ``relations[i]`` links ``nodes[i]`` and ``nodes[i+1]``; a ``<-`` prefix
+    means the edge points backwards (``Support Copilot <-PART_OF Achievement``)."""
+
     nodes: list[str]
     relations: list[str] = Field(default_factory=list)
     evidence_chunk_ids: list[str] = Field(default_factory=list)
@@ -136,7 +139,7 @@ class GraphPath(BaseModel):
             return ""
         parts = [self.nodes[0]]
         for rel, node in zip(self.relations, self.nodes[1:], strict=False):
-            parts.append(f"—{rel}→ {node}")
+            parts.append(f"←{rel[2:]}— {node}" if rel.startswith("<-") else f"—{rel}→ {node}")
         return " ".join(parts)
 
 

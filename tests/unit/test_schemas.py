@@ -88,3 +88,8 @@ def test_draft_word_count_and_json() -> None:
     d = Draft(cv_markdown="# CV", recruiter_message="Dzień dobry, piszę w sprawie oferty — AI/ML.")
     assert d.message_words == count_words(d.recruiter_message) == 7
     assert json.loads(d.model_dump_json())["message_words"] == 7
+
+
+def test_graph_path_render_reverse_edges() -> None:
+    p = GraphPath(nodes=["Python", "Support Copilot", "Cut AHT by 32%"], relations=["USED_IN", "<-PART_OF"])
+    assert p.render() == "Python —USED_IN→ Support Copilot ←PART_OF— Cut AHT by 32%"

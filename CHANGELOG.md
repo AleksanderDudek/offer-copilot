@@ -77,3 +77,19 @@ Stages follow `docs/spec.md` §12. Decisions that go beyond the spec are in `doc
   hash, atomic graph replacement; `auto` falls back to rules when no model is reachable.
 - Tests: extractors, resolution (taxonomy, punctuation, LLM adjudication, distinct skills kept apart), provenance
   of every edge, incremental rebuild, LLM fallback.
+
+## Stage 6 — GraphRAG retrieval
+- `kg/graph_retrieval.py`:
+  - `graph_search(skill, hops, k)`: taxonomy → entity mapping (alias, canonical, more specific child skills,
+    name-embedding fallback); evidence paths via a recursive CTE that follows only evidence edges
+    (USED_IN, DEMONSTRATES, PART_OF, HAD_ROLE, WORKED_AT); `transferable` through taxonomy parent/children/
+    siblings or embedding neighbours, with the virtual first hop shown in the path; chunk evidence fused with
+    hybrid search by RRF; `match_type` direct / transferable / none and a one-line explanation.
+  - `explain_path(from, to)`: shortest path (recursive CTE, any relation, either direction) with evidence.
+  - `global_search(question)`: community summaries ranked by embedding similarity, with grounding chunk ids.
+  - `canonicalize(names)`: offer skill names → canonical taxonomy names + whether the profile has them.
+- `mcp-profile-kb` exposes all of the above plus `kb_stats`.
+- `app/mcp_client.py`: `MCPToolGateway` with long-lived sessions (stdio or streamable HTTP), structured results,
+  `tool_called` events, one reconnect on transport failure.
+- Tests: LangGraph → transferable via LangChain with a path and evidence; k8s → direct; Cloud met by AWS;
+  Qdrant → transferable via pgvector; Rust → none; explain_path; global search; a real stdio round trip.

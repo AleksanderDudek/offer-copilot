@@ -50,3 +50,11 @@ Newest last. Each entry: what, why.
     depends on most.
 18. **Distinct taxonomy skills are never merged by similarity** (LangChain vs LangGraph embed close together but are
     different skills; their relation is SUBSKILL_OF, which is what makes LangGraph "transferable").
+19. **Evidence walks follow evidence edges only.** Similarity and taxonomy edges are used for the first,
+    explicitly labelled hop of a *transferable* match, never mid-walk: Kubernetes -RELATED_TO- Docker -USED_IN- X
+    must not present X as Kubernetes experience.
+20. **A more specific skill satisfies a general requirement directly** (offer: "Cloud", profile: AWS), while a
+    more general or sibling skill is *transferable* (offer: LangGraph, profile: LangChain; offer: Qdrant,
+    profile: pgvector).
+21. **When the graph says `none`, plain text similarity is not offered as evidence** for that requirement; it
+    would invite the matcher to over-claim.

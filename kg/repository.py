@@ -189,7 +189,7 @@ class KGRepository:
     async def extractions(self) -> dict[str, dict[str, Any]]:
         async with self.pool.connection() as conn:
             cur = await conn.execute(
-                "SELECT chunk_id::text AS chunk_id, content_hash, extractor, result FROM kg_extractions"
+                "SELECT chunk_id::text AS chunk_id, content_hash, extractor, result FROM kg_extractions ORDER BY chunk_id"
             )
             return {r["chunk_id"]: r for r in await cur.fetchall()}
 

@@ -380,7 +380,7 @@ async def global_search(
     async with pool.connection() as conn:
         cur = await conn.execute(
             """SELECT c.id, c.title, c.summary, 1 - (c.embedding <=> %s) AS score,
-                      (SELECT array_agg(e.name ORDER BY cardinality(e.evidence_chunk_ids) DESC)
+                      (SELECT array_agg(e.name ORDER BY (e.type = 'Project') DESC, (e.type = 'Achievement'), cardinality(e.evidence_chunk_ids) DESC, e.name)
                        FROM kg_entities e WHERE e.id = ANY(c.entity_ids)) AS names,
                       (SELECT array_agg(DISTINCT ev::text) FROM kg_entities e, unnest(e.evidence_chunk_ids) ev
                        WHERE e.id = ANY(c.entity_ids)) AS chunk_ids

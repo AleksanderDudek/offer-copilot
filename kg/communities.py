@@ -27,9 +27,10 @@ class Community:
 
 
 def detect(entities: dict[uuid.UUID, Entity], relations: list[Relation], seed: int = 42) -> list[Community]:
+    # Insertion order influences Louvain even with a fixed seed: sort for reproducible communities.
     g = nx.Graph()
-    g.add_nodes_from(entities)
-    for r in relations:
+    g.add_nodes_from(sorted(entities, key=str))
+    for r in sorted(relations, key=lambda r: (str(r.src), str(r.dst), r.type)):
         if g.has_edge(r.src, r.dst):
             g[r.src][r.dst]["weight"] += r.weight
         else:

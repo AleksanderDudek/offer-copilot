@@ -42,3 +42,11 @@ Newest last. Each entry: what, why.
 15. **SSRF guard on top of the allowlist.** The allowlist is re-checked on every redirect hop (an allowed board
     redirecting to `169.254.169.254` is refused) and hosts must resolve to public addresses. Pasting the offer text
     is always possible for sites outside the allowlist.
+16. **Two extractors.** The LLM extractor is the spec's path; the deterministic rules extractor (markdown
+    conventions + taxonomy) lets the whole system - including GraphRAG - run without any API key, and is the
+    baseline in evals. `--extractor auto` tries the LLM first and falls back for that build, with a note.
+17. **LLM extraction is augmented with taxonomy mentions.** A skill named in a chunk always becomes an entity
+    grounded in that chunk, even if the model skipped it: cheap, deterministic recall for the part matching
+    depends on most.
+18. **Distinct taxonomy skills are never merged by similarity** (LangChain vs LangGraph embed close together but are
+    different skills; their relation is SUBSKILL_OF, which is what makes LangGraph "transferable").

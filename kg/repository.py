@@ -158,3 +158,119 @@ def _jsonable(value: Any) -> Any:
     if isinstance(value, (str, int, float, bool)) or value is None:
         return value
     return str(value)
+
+
+class KGRepository:
+    """Knowledge-graph tables. Materialisation replaces the graph atomically (one transaction)."""
+
+    def __init__(self, pool: Pool) -> None:
+        self.pool = pool
+
+    # ---- taxonomy ------------------------------------------------------------------------------
+
+    async def seed_taxonomy(self, rows: Sequence[tuple[str, str, str | None]], source: str = "seed") -> int:
+        async with self.pool.connection() as conn, conn.transaction():
+            for alias, canonical, parent in rows:
+                await conn.execute(
+                    """INSERT INTO skill_taxonomy (alias, canonical, parent, source) VALUES (%s, %s, %s, %s)
+                       ON CONFLICT (alias) DO UPDATE SET canonical = EXCLUDED.canonical, parent = EXCLUDED.parent
+                       WHERE skill_taxonomy.source = 'seed' OR EXCLUDED.source = 'seed'""",
+                    (alias.casefold(), canonical, parent, source),
+                )
+        return len(rows)
+
+    async def taxonomy_rows(self) -> list[tuple[str, str, str | None]]:
+        async with self.pool.connection() as conn:
+            cur = await conn.execute("SELECT alias, canonical, parent FROM skill_taxonomy")
+            return [(r["alias"], r["canonical"], r["parent"]) for r in await cur.fetchall()]
+
+    # ---- extraction cache ----------------------------------------------------------------------
+
+    async def extractions(self) -> dict[str, dict[str, Any]]:
+        async with self.pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT chunk_id::text AS chunk_id, content_hash, extractor, result FROM kg_extractions"
+            )
+            return {r["chunk_id"]: r for r in await cur.fetchall()}
+
+    async def save_extraction(
+        self, chunk_id: str, content_hash: str, extractor: str, result: dict[str, Any]
+    ) -> None:
+        async with self.pool.connection() as conn:
+            await conn.execute(
+                """INSERT INTO kg_extractions (chunk_id, content_hash, extractor, result) VALUES (%s, %s, %s, %s)
+                   ON CONFLICT (chunk_id) DO UPDATE SET content_hash = EXCLUDED.content_hash,
+                     extractor = EXCLUDED.extractor, result = EXCLUDED.result, created_at = now()""",
+                (chunk_id, content_hash, extractor, Jsonb(result)),
+            )
+
+    # ---- resolution cache ----------------------------------------------------------------------
+
+    async def resolution(self, pair_key: str) -> tuple[bool, str | None] | None:
+        async with self.pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT same, canonical FROM kg_resolution_cache WHERE pair_key = %s", (pair_key,)
+            )
+            row = await cur.fetchone()
+            return (bool(row["same"]), row["canonical"]) if row else None
+
+    async def save_resolution(self, pair_key: str, same: bool, canonical: str | None) -> None:
+        async with self.pool.connection() as conn:
+            await conn.execute(
+                """INSERT INTO kg_resolution_cache (pair_key, same, canonical) VALUES (%s, %s, %s)
+                   ON CONFLICT (pair_key) DO UPDATE SET same = EXCLUDED.same, canonical = EXCLUDED.canonical""",
+                (pair_key, same, canonical),
+            )
+
+    # ---- graph ---------------------------------------------------------------------------------
+
+    async def replace_graph(
+        self,
+        entities: Sequence[dict[str, Any]],
+        relations: Sequence[dict[str, Any]],
+        communities: Sequence[dict[str, Any]],
+    ) -> None:
+        async with self.pool.connection() as conn, conn.transaction():
+            await conn.execute("DELETE FROM kg_communities")
+            await conn.execute("DELETE FROM kg_relations")
+            await conn.execute("DELETE FROM kg_entities")
+            for e in entities:
+                await conn.execute(
+                    """INSERT INTO kg_entities (id, type, name, canonical_name, aliases, description,
+                         evidence_chunk_ids, embedding, embedding_model, community_id)
+                       VALUES (%(id)s, %(type)s, %(name)s, %(canonical_name)s, %(aliases)s, %(description)s,
+                         %(evidence_chunk_ids)s::uuid[], %(embedding)s, %(embedding_model)s, %(community_id)s)""",
+                    e,
+                )
+            for r in relations:
+                await conn.execute(
+                    """INSERT INTO kg_relations (id, src, dst, type, weight, origin, evidence_chunk_ids)
+                       VALUES (%(id)s, %(src)s, %(dst)s, %(type)s, %(weight)s, %(origin)s, %(evidence_chunk_ids)s::uuid[])""",
+                    r,
+                )
+            for c in communities:
+                await conn.execute(
+                    """INSERT INTO kg_communities (id, level, title, summary, entity_ids, members_hash,
+                         embedding, embedding_model)
+                       VALUES (%(id)s, %(level)s, %(title)s, %(summary)s, %(entity_ids)s::uuid[], %(members_hash)s,
+                         %(embedding)s, %(embedding_model)s)""",
+                    c,
+                )
+
+    async def community_summaries(self) -> dict[str, tuple[str, str]]:
+        """members_hash -> (title, summary), to reuse summaries of unchanged communities."""
+        async with self.pool.connection() as conn:
+            cur = await conn.execute("SELECT members_hash, title, summary FROM kg_communities")
+            return {r["members_hash"]: (r["title"], r["summary"]) for r in await cur.fetchall()}
+
+    async def stats(self) -> dict[str, Any]:
+        async with self.pool.connection() as conn:
+            cur = await conn.execute(
+                """SELECT (SELECT count(*) FROM kg_entities) AS entities,
+                          (SELECT count(*) FROM kg_relations) AS relations,
+                          (SELECT count(*) FROM kg_communities) AS communities,
+                          (SELECT count(*) FROM skill_taxonomy) AS taxonomy,
+                          (SELECT count(*) FROM kg_relations WHERE cardinality(evidence_chunk_ids) = 0) AS unsourced"""
+            )
+            row = await cur.fetchone()
+            return dict(row) if row else {}

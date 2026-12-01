@@ -62,3 +62,18 @@ Stages follow `docs/spec.md` §12. Decisions that go beyond the spec are in `doc
 - `mcp_servers/profile_kb`: `search`, `list_documents`, `get_document`.
 - Tests: chunking, taxonomy mentions/relations, RRF, ingest idempotency; "MCP server" returns the MCP project
   chunk (also verified with the real fastembed model, incl. a Polish query hitting the Polish chunk).
+
+## Stage 5 — GraphRAG build
+- `kg/schema.py`: extraction schema and allowed (source type, relation, target type) rules.
+- `kg/extract.py`: `LLMExtractor` (task `kg_extraction`, prompt in `app/graph/prompts/`), augmented with every
+  taxonomy skill the chunk mentions; `RuleExtractor` (no LLM) reading the profile's markdown conventions.
+- `kg/resolve.py`: taxonomy canonicalisation (Skill/Technology as one group), punctuation-insensitive merge,
+  embedding-similarity candidates adjudicated by task `entity_resolution` (cached), relation validation and
+  de-duplication (weight = supporting chunks), derived SUBSKILL_OF/RELATED_TO from the taxonomy and from
+  description similarity — each with the evidence of the two entities it connects.
+- `kg/communities.py`: Louvain communities (networkx) with LLM (`community_summary`) or rule-based summaries,
+  reused when membership is unchanged.
+- `kg/build.py` + `scripts/build_graph.py --extractor auto|llm|rules`: per-chunk extraction cache keyed by content
+  hash, atomic graph replacement; `auto` falls back to rules when no model is reachable.
+- Tests: extractors, resolution (taxonomy, punctuation, LLM adjudication, distinct skills kept apart), provenance
+  of every edge, incremental rebuild, LLM fallback.

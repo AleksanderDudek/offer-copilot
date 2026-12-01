@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import os
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
+from pathlib import Path
 from typing import Any
 
 import psycopg
@@ -12,6 +13,8 @@ import pytest
 from psycopg_pool import AsyncConnectionPool
 
 from app.db import apply_migrations, create_pool
+from app.llm.config import ModelsConfig, load_models_config, set_models_config
+from app.llm.fake import FakeChatModel, clear_fakes, register_fake
 
 DEFAULT_ADMIN_URL = "postgresql://copilot:copilot@localhost:5433/postgres"
 
@@ -66,3 +69,28 @@ async def clean_db(pool: AsyncConnectionPool[Any]) -> AsyncConnectionPool[Any]:
     async with pool.connection() as conn:
         await conn.execute(f"TRUNCATE {TABLES} CASCADE")
     return pool
+
+
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+
+
+@pytest.fixture
+def fake_config(monkeypatch: pytest.MonkeyPatch) -> Iterator[ModelsConfig]:
+    """Process-wide model config pointing every task at fake models; restored after the test."""
+    for key in list(__import__("os").environ):
+        if key.startswith("MODEL__") or key == "MODEL_PROFILE":
+            monkeypatch.delenv(key, raising=False)
+    cfg = load_models_config(FIXTURES / "models.test.yaml")
+    set_models_config(cfg)
+    yield cfg
+    set_models_config(None)
+    clear_fakes()
+
+
+@pytest.fixture
+def fakes(fake_config: ModelsConfig) -> dict[str, FakeChatModel]:
+    return {
+        "primary": register_fake("primary", FakeChatModel()),
+        "backup": register_fake("backup", FakeChatModel()),
+        "json-only": register_fake("json-only", FakeChatModel()),
+    }

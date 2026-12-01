@@ -48,6 +48,7 @@ async def offer_analyst(state: OfferState, runtime: Runtime[GraphContext]) -> di
     )
     offer = res.value
     offer.source_url = url  # system-owned field: never trust the model with it
+    offer.salaries = [x for x in offer.salaries if (x.min or 0) > 0 or (x.max or 0) > 0]
 
     names = [r.name for r in [*offer.required_skills, *offer.nice_to_have]]
     if names:

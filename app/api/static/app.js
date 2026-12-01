@@ -101,7 +101,10 @@ async function loadHealth() {
 async function loadModels(profile = "") {
   const m = await api("/models" + (profile ? `?profile=${encodeURIComponent(profile)}` : ""));
   const sel = $("#profile");
-  if (sel.options.length === 1) for (const p of m.profiles) sel.add(new Option(`profile: ${p}`, p));
+  if (sel.options.length === 1) {
+    if (!profile) sel.options[0].textContent = `server default (${m.profile})`;
+    for (const p of m.profiles) sel.add(new Option(`profile: ${p}`, p));
+  }
   const box = $("#overrides");
   const keep = Object.fromEntries($$("input", box).map((i) => [i.name, i.value]));
   fill(box, Object.entries(m.tasks).map(([task, t]) => [
@@ -153,7 +156,8 @@ function applyEvent(type, d, live) {
   ui.seq = Math.max(ui.seq, d.seq || 0);
   if (type === "node_started") {
     const s = (ui.steps[d.node] = { ...(ui.steps[d.node] || {}), state: "running", ms: null, error: null });
-    s.runs = (s.runs || 0) + 1;
+    // the approval node restarts when resumed (LangGraph interrupt semantics): that is not a second round
+    if (d.node !== "human_approval" || !s.runs) s.runs = (s.runs || 0) + 1;
   } else if (type === "node_finished") {
     const prev = ui.steps[d.node] || {};
     const total = (prev.msAcc || 0) + d.ms;
@@ -245,7 +249,7 @@ function renderMatch(m, evidence) {
   const byId = Object.fromEntries(evidence.map((e) => [e.chunk_id, e]));
   fill($("#reqs"), m.requirements.map((r) => {
     const quotes = r.evidence_chunk_ids.map((id) => byId[id]).filter(Boolean)
-      .map((e) => h("blockquote", {}, h("b", {}, [e.doc_title, e.heading].filter(Boolean).join(" › ")), "\n", e.text.slice(0, 700)));
+      .map((e) => h("blockquote", {}, h("b", {}, (e.heading || e.doc_title || "").replaceAll(" > ", " › ")), md(e.text.slice(0, 900))));
     const evRow = h("tr", { class: "ev" }, h("td", { colspan: 4 }, quotes.length ? quotes : h("span", { class: "hint" }, "No evidence cited.")));
     const row = h("tr", { class: "clickable", onclick: () => evRow.classList.toggle("open") },
       h("td", {}, h("b", {}, r.requirement), r.nice_to_have ? h("span", { class: "hint" }, " nice-to-have") : null,

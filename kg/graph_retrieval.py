@@ -8,6 +8,7 @@ chunk ids that ground it.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -222,6 +223,16 @@ async def graph_search(
                 relation_of[near[0]["id"]] = ("RELATED_TO", near[1])
 
     match_type: MatchType = "direct" if matched else ("transferable" if related else "none")
+    lexical: list[str] = []
+    if match_type == "none" and canonical is None:
+        # Not a taxonomy skill and not in the graph: a literal mention in the profile text still counts
+        # ("OCR", "Git"), but only as a whole word - not "GitHub" for "Git".
+        pattern = re.compile(rf"(?<![\w/+#.-]){re.escape(skill.strip())}(?![\w/+#-])", re.IGNORECASE)
+        for hit in await hybrid_search(pool, embedder, skill, k=k):
+            if pattern.search(f"{hit.heading}\n{hit.text}"):
+                lexical.append(hit.chunk_id)
+        if lexical:
+            match_type = "direct"
     starts = matched or sorted(related, key=lambda e: -relation_of[e["id"]][1])
     walks = _best_paths(await _walk(pool, [e["id"] for e in starts], hops), limit=k)
     projects = sorted({w.nodes[-1] for w in walks if w.target_type == "Project"})
@@ -241,6 +252,7 @@ async def graph_search(
         graph_ranked += [c for c in p.evidence_chunk_ids if c not in graph_ranked]
     for e in starts:
         graph_ranked += [c for c in e["evidence"] if c not in graph_ranked]
+    graph_ranked += [c for c in lexical if c not in graph_ranked]
     hybrid = await hybrid_search(
         pool, embedder, skill if not related else f"{skill} {starts[0]['name']}", k=k
     )
@@ -275,7 +287,11 @@ async def graph_search(
         paths=paths,
         hits=hits,
         chunk_ids=[h.chunk_id for h in hits],
-        explanation=_explain(name, match_type, matched, related, relation_of, projects),
+        explanation=(
+            f"{name}: mentioned in the profile text (not in the knowledge graph)"
+            if lexical
+            else _explain(name, match_type, matched, related, relation_of, projects)
+        ),
     )
 
 

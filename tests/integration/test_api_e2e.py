@@ -59,9 +59,10 @@ async def client(
         "LOG_LEVEL": "WARNING",
     }
     app = create_app(settings, Overrides(mcp_env=env))
-    async with app.router.lifespan_context(app), httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://test", timeout=60
-    ) as c:
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test", timeout=60) as c,
+    ):
         yield c
 
 

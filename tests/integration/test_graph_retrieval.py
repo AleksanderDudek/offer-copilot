@@ -77,3 +77,11 @@ async def test_global_search_and_canonicalize(kb: ProfileKB) -> None:
     assert names["Cobol"].canonical is None
     stats = await kb.stats()
     assert stats["entities"] > 0 and stats["unsourced"] == 0
+
+
+async def test_literal_mention_counts_for_skills_outside_the_taxonomy(kb: ProfileKB) -> None:
+    ocr = await kb.graph_search("OCR")  # "runs OCR and a document classifier" in projects.md
+    assert ocr.match_type == "direct" and "profile text" in ocr.explanation
+    assert any("OCR" in h.text for h in ocr.hits)
+    git = await kb.graph_search("Git")  # only "GitHub" appears: no whole-word mention
+    assert git.match_type == "none"

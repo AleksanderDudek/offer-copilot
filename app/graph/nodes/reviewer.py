@@ -173,6 +173,10 @@ async def reviewer(state: OfferState, runtime: Runtime[GraphContext]) -> dict[st
                     message="Unsupported by the profile; remove or rephrase to what the evidence states.",
                 )
             )
+    unique: dict[tuple[str, str, str], ReviewIssue] = {}
+    for i in issues:
+        unique.setdefault((i.severity, i.message.strip().casefold(), (i.quote or "").casefold()), i)
+    issues = list(unique.values())
     passed = not any(i.severity in ("blocker", "major") for i in issues)
     review = Review(
         passed=passed,

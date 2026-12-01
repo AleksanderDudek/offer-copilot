@@ -333,6 +333,9 @@ class UsageRecord(BaseModel):
     cost_usd: float = 0.0
     latency_ms: int = 0
     fallback_index: int = Field(default=0, description="0 = primary model answered.")
+    ok: bool = Field(
+        default=True, description="False for a paid attempt that was discarded (refusal, bad output)."
+    )
     errors: list[str] = Field(default_factory=list, description="Errors from models tried before this one.")
     ts: datetime = Field(default_factory=utcnow)
 

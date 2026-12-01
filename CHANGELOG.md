@@ -19,3 +19,22 @@ Stages follow `docs/spec.md` §12. Decisions that go beyond the spec are in `doc
 - `app/db.py`: shared async pool (pgvector registered) and an advisory-locked migration runner;
   `scripts/migrate.py`.
 - Tests: schema rules, scoring, migrations idempotency, vector + full-text round trip, provenance check.
+
+## Stage 2 — provider-agnostic model layer
+- `config/models.yaml`: providers (Anthropic, OpenAI, Google, OpenRouter via OpenAI protocol, Ollama, fake),
+  catalog with capabilities and current Claude 5.5 prices (incl. cache read/write), nine tasks, embeddings,
+  profiles `cheap` / `quality` / `local` (`all_tasks` overlay, no cloud fallbacks offline).
+- `app/llm/config.py`: Pydantic-validated config; layering tasks → profile → `MODEL__<TASK>` → request
+  overrides; override syntax `provider:model|fallback:model`; glob catalog entries (`ollama:*`).
+- `app/llm/capabilities.py`: `requires ⊆ caps` for model *and* fallbacks, unknown models/providers/tasks are
+  errors, missing keys are warnings.
+- `app/llm/registry.py`: the only place clients are built (`init_chat_model`; OpenRouter through the OpenAI
+  client + `base_url`); `get_model`, `get_runnable` (`.with_fallbacks`), instance cache.
+- `app/llm/structured.py`: `get_structured` (native structured output or JSON mode, one repair round),
+  `get_text`, `get_tool_caller`; explicit fallback over 429/5xx/timeouts/refusals/missing keys/bad output;
+  every paid attempt becomes a `UsageRecord`.
+- `app/llm/provider_features.py`: Anthropic `json_schema` structured output (Claude 5.5 rejects forced
+  tool choice), prompt-caching markers for long system prompts, capability-gated `temperature`/`effort`.
+- `app/llm/usage.py`: cost incl. cache tokens, per-run USD budget, `llm_called` events, JSON logs.
+- `GET /models`: effective task → model mapping (what is actually sent) + validation issues.
+- 30+ unit tests on fake models (no keys); verified live against a local Ollama model.

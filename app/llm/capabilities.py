@@ -1,0 +1,127 @@
+"""Static validation of the model configuration, run at startup and reported by ``/health``.
+
+A task's ``requires`` must be a subset of the capabilities of its model *and* of every fallback,
+otherwise a fallback would fail in a way nobody tested. Missing API keys are warnings, not errors:
+a provider that no task uses must not block startup.
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Mapping
+from dataclasses import asdict, dataclass
+from typing import Literal
+
+from app.llm.config import KNOWN_TASKS, ConfigError, ModelsConfig, TaskConfig, split_model_id
+
+
+@dataclass(frozen=True)
+class ConfigIssue:
+    level: Literal["error", "warning"]
+    message: str
+    task: str | None = None
+    model: str | None = None
+    profile: str | None = None
+
+    def as_dict(self) -> dict[str, str | None]:
+        return asdict(self)
+
+
+def check_task(
+    cfg: ModelsConfig,
+    name: str,
+    task: TaskConfig,
+    *,
+    env: Mapping[str, str] | None = None,
+    profile: str | None = None,
+) -> list[ConfigIssue]:
+    env = os.environ if env is None else env
+    issues: list[ConfigIssue] = []
+    for model_id in task.candidates:
+        provider, _ = split_model_id(model_id)
+        if provider not in cfg.providers:
+            issues.append(ConfigIssue("error", f"unknown provider {provider!r}", name, model_id, profile))
+            continue
+        spec = cfg.spec_for(model_id)
+        if spec is None:
+            issues.append(
+                ConfigIssue(
+                    "error",
+                    "model is not in the catalog (config/models.yaml: models)",
+                    name,
+                    model_id,
+                    profile,
+                )
+            )
+            continue
+        missing = task.requires - spec.caps
+        if missing:
+            issues.append(
+                ConfigIssue(
+                    "error",
+                    f"model lacks required capabilities: {sorted(missing)}",
+                    name,
+                    model_id,
+                    profile,
+                )
+            )
+        key_env = cfg.providers[provider].api_key_env
+        if key_env and not env.get(key_env):
+            issues.append(ConfigIssue("warning", f"{key_env} is not set", name, model_id, profile))
+    return issues
+
+
+def validate_models_config(
+    cfg: ModelsConfig,
+    *,
+    profile: str | None = None,
+    overrides: Mapping[str, str] | None = None,
+    env: Mapping[str, str] | None = None,
+    include_all_profiles: bool = False,
+) -> list[ConfigIssue]:
+    """Validate the effective configuration (and optionally every named profile)."""
+    issues: list[ConfigIssue] = []
+    missing_tasks = [t for t in KNOWN_TASKS if t not in cfg.tasks]
+    for t in missing_tasks:
+        issues.append(ConfigIssue("error", "task is used by the code but missing from config", t))
+
+    profiles: list[str | None] = [profile]
+    if include_all_profiles:
+        profiles += [p for p in cfg.profiles if p != profile]
+    for prof in profiles:
+        try:
+            tasks = cfg.effective_tasks(prof, overrides if prof == profile else None, env)
+        except ConfigError as exc:
+            issues.append(ConfigIssue("error", str(exc), profile=prof))
+            continue
+        for name, task in tasks.items():
+            found = check_task(cfg, name, task, env=env, profile=prof)
+            # Missing keys in non-active profiles are noise; keep only their errors.
+            issues += [i for i in found if prof == profile or i.level == "error"]
+    return _dedupe(issues)
+
+
+def errors(issues: list[ConfigIssue]) -> list[ConfigIssue]:
+    return [i for i in issues if i.level == "error"]
+
+
+def assert_valid(cfg: ModelsConfig, **kwargs: object) -> list[ConfigIssue]:
+    """Raise ``ConfigError`` listing every error; return the warnings."""
+    issues = validate_models_config(cfg, **kwargs)  # type: ignore[arg-type]
+    errs = errors(issues)
+    if errs:
+        lines = "; ".join(
+            f"[{i.profile or 'default'}] {i.task or '-'} / {i.model or '-'}: {i.message}" for i in errs
+        )
+        raise ConfigError(f"invalid model configuration: {lines}")
+    return issues
+
+
+def _dedupe(issues: list[ConfigIssue]) -> list[ConfigIssue]:
+    seen: set[ConfigIssue] = set()
+    out: list[ConfigIssue] = []
+    for i in issues:
+        if i not in seen:
+            seen.add(i)
+            out.append(i)
+    return out

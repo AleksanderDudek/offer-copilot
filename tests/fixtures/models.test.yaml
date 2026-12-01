@@ -1,0 +1,26 @@
+# Every task on scripted fake models: unit tests never touch the network or need keys.
+providers:
+  fake: {}
+  anthropic: { api_key_env: ANTHROPIC_API_KEY }
+models:
+  "fake:primary":   { caps: [tools, structured_output, temperature], price_in: 1.0, price_out: 2.0 }
+  "fake:backup":    { caps: [tools, structured_output], price_in: 3.0, price_out: 6.0 }
+  "fake:json-only": { caps: [], price_in: 0.5, price_out: 0.5 }
+  "fake:*":         { caps: [tools, structured_output], price_in: 1.0, price_out: 1.0 }
+  "anthropic:claude-sonnet-5-5": { caps: [tools, structured_output, prompt_caching, effort], price_in: 2.0, price_out: 10.0, price_cache_read: 0.1, price_cache_write: 2.5 }
+tasks:
+  supervisor:        { model: "fake:primary", requires: [structured_output], fallbacks: ["fake:backup"] }
+  offer_extraction:  { model: "fake:primary", requires: [structured_output], fallbacks: ["fake:backup"] }
+  matching:          { model: "fake:primary", requires: [tools, structured_output], fallbacks: ["fake:backup"] }
+  writing:           { model: "fake:primary", requires: [], fallbacks: ["fake:backup"] }
+  review:            { model: "fake:primary", requires: [structured_output], fallbacks: ["fake:backup"] }
+  kg_extraction:     { model: "fake:primary", requires: [structured_output] }
+  entity_resolution: { model: "fake:primary", requires: [structured_output] }
+  community_summary: { model: "fake:primary", requires: [] }
+  judge:             { model: "fake:backup",  requires: [structured_output] }
+embeddings:
+  model: "hash:64"
+profiles:
+  jsononly:
+    tasks:
+      review: { model: "fake:json-only", requires: [], fallbacks: ["fake:backup"] }

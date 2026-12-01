@@ -19,3 +19,23 @@ Newest last. Each entry: what, why.
    a weighted average (nice-to-have = 0.3, transferable capped at 60, missing at 0), so it is stable and explainable.
 7. **Tracker de-duplicates by offer fingerprint** (normalised URL, or title+company for pasted text): approving the
    same offer twice updates the entry instead of creating a second one.
+8. **Default task routing differs from the spec's example.** Supervisor runs on Haiku (it only classifies an
+   ambiguous input, rarely), matching and writing on Sonnet, the judge on Opus. The spec routed the supervisor
+   to Opus; a classification call does not need it. The judge must differ from the writer (spec §10), so it is
+   the stronger model rather than the weaker one.
+9. **`temperature` and `effort` are capabilities.** Claude 5.5 models reject `temperature` (HTTP 400) and take
+   `output_config.effort` instead. The YAML keeps `temperature` per task (local and other providers use it), and
+   the router sends each parameter only to models whose catalog entry lists the capability.
+10. **`requires` reflects what the code needs.** `offer_extraction` calls its MCP tools deterministically (a URL is
+    always fetched, then parsed), so it requires only `structured_output`; `matching` runs a bounded tool loop,
+    so it requires `tools`.
+11. **Fallback is walked explicitly, not only via `.with_fallbacks`.** `get_runnable` exposes the LangChain form,
+    but task helpers iterate candidates themselves so the `UsageRecord` names the model that actually answered,
+    refusals (HTTP 200) also trigger fallback, and discarded paid attempts are still billed (`ok: false`).
+12. **An override replaces the task's fallbacks.** `model_overrides`/`MODEL__X` mean "use exactly this"; otherwise
+    a failing model in `model_matrix` would be silently replaced by a fallback. Fallbacks can be given inline:
+    `ollama:x|anthropic:claude-haiku-5-5`.
+13. **Per-run cost budget** (`MAX_COST_PER_RUN_USD`, default $1.50): checked before every model call, so a loop or
+    a misconfigured profile cannot burn money unattended.
+14. **Writer output is tagged text, not JSON** (`<cv>…</cv><message>…</message>`). Markdown inside JSON strings is
+    fragile on small models; `writing` therefore requires no capability, as the spec intended.

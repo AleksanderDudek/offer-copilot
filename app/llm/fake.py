@@ -1,0 +1,119 @@
+"""Deterministic fake chat model (provider ``fake``) for tests and key-less demos.
+
+A ``FakeChatModel`` answers through a *responder*: a callable ``(messages, schema, tools) -> reply``
+or a list of replies consumed in order. A reply may be an ``AIMessage``, a Pydantic model, a ``dict``
+(serialised to JSON) or a string. ``fail_with`` raises the listed exceptions on the first calls, which is
+how router fallback is tested without a network.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable, Sequence
+from typing import Any
+
+from langchain_core.callbacks import CallbackManagerForLLMRun
+from langchain_core.language_models import BaseChatModel, LanguageModelInput
+from langchain_core.messages import AIMessage, BaseMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
+from langchain_core.runnables import Runnable, RunnableLambda
+from pydantic import BaseModel, Field, ValidationError
+
+Responder = Callable[[list[BaseMessage], type[BaseModel] | None, list[Any] | None], Any]
+
+DEFAULT_USAGE = {"input_tokens": 1000, "output_tokens": 200, "total_tokens": 1200}
+
+
+class FakeChatModel(BaseChatModel):
+    responder: Any = None
+    fail_with: list[BaseException] = Field(default_factory=list)
+    usage: dict[str, Any] = Field(default_factory=lambda: dict(DEFAULT_USAGE))
+    calls: list[dict[str, Any]] = Field(default_factory=list)
+    bound_tools: list[Any] | None = None
+
+    @property
+    def _llm_type(self) -> str:
+        return "fake"
+
+    # -- core ---------------------------------------------------------------------------------
+
+    def respond(self, messages: list[BaseMessage], schema: type[BaseModel] | None = None) -> AIMessage:
+        self.calls.append({"messages": messages, "schema": schema, "tools": self.bound_tools})
+        if self.fail_with:
+            raise self.fail_with.pop(0)
+        if callable(self.responder):
+            out = self.responder(messages, schema, self.bound_tools)
+        elif isinstance(self.responder, list):
+            if not self.responder:
+                raise RuntimeError("FakeChatModel ran out of scripted responses")
+            out = self.responder.pop(0)
+        else:
+            out = self.responder if self.responder is not None else "ok"
+        return self._to_message(out)
+
+    def _to_message(self, out: Any) -> AIMessage:
+        if isinstance(out, AIMessage):
+            msg = out
+        elif isinstance(out, BaseModel):
+            msg = AIMessage(content=out.model_dump_json())
+        elif isinstance(out, (dict, list)):
+            msg = AIMessage(content=json.dumps(out))
+        else:
+            msg = AIMessage(content=str(out))
+        if not msg.usage_metadata:
+            msg.usage_metadata = dict(self.usage)  # type: ignore[assignment]
+        return msg
+
+    def _generate(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: CallbackManagerForLLMRun | None = None,
+        **kwargs: Any,
+    ) -> ChatResult:
+        return ChatResult(generations=[ChatGeneration(message=self.respond(messages))])
+
+    # -- tool / structured output support ------------------------------------------------------
+
+    def bind_tools(self, tools: Sequence[Any], **kwargs: Any) -> Runnable[LanguageModelInput, AIMessage]:
+        self.bound_tools = list(tools)
+        return self
+
+    def with_structured_output(
+        self, schema: Any, *, include_raw: bool = False, **kwargs: Any
+    ) -> Runnable[LanguageModelInput, Any]:
+        def run(value: LanguageModelInput) -> Any:
+            messages = self._convert_input(value).to_messages()
+            raw = self.respond(messages, schema)
+            parsed: Any = None
+            error: Exception | None = None
+            try:
+                parsed = schema.model_validate_json(raw.text)
+            except (ValidationError, ValueError) as exc:
+                error = exc
+            if include_raw:
+                return {"raw": raw, "parsed": parsed, "parsing_error": error}
+            if error is not None:
+                raise error
+            return parsed
+
+        return RunnableLambda(run)
+
+
+_FAKES: dict[str, FakeChatModel] = {}
+
+
+def register_fake(name: str, model: FakeChatModel) -> FakeChatModel:
+    _FAKES[name] = model
+    return model
+
+
+def get_fake(name: str) -> FakeChatModel:
+    try:
+        return _FAKES[name]
+    except KeyError as exc:
+        raise LookupError(f"no fake model registered as {name!r}; call register_fake() in the test") from exc
+
+
+def clear_fakes() -> None:
+    _FAKES.clear()

@@ -38,3 +38,14 @@ Stages follow `docs/spec.md` §12. Decisions that go beyond the spec are in `doc
 - `app/llm/usage.py`: cost incl. cache tokens, per-run USD budget, `llm_called` events, JSON logs.
 - `GET /models`: effective task → model mapping (what is actually sent) + validation issues.
 - 30+ unit tests on fake models (no keys); verified live against a local Ollama model.
+
+## Stage 3 — mcp-offers
+- `mcp_servers/offers`: FastMCP server with `fetch_offer(url)` and `parse_offer(html, url?)`.
+- Fetching is defensive: http(s) only, no credentials in URLs, domain allowlist (`OFFERS_ALLOWED_DOMAINS`,
+  subdomains included) re-checked on every redirect hop, hosts resolving to private/loopback/link-local
+  addresses refused (SSRF), body streamed and capped at 2 MB, 15 s timeout, content-type check.
+- Parsing: JSON-LD `JobPosting` (incl. `@graph`) → title, company, location, salary, employment type, skills,
+  description; otherwise cleaned main text (selectolax/lexbor) without nav/header/footer/scripts; 40k-char cap.
+- `mcp_servers/common.py`: shared CLI (`--transport stdio|http --host --port`) and JSON call logging.
+- Tests with mocked HTTP (respx): allowlist, redirects, SSRF, size limits, timeout, content type, parsing.
+  Verified against live justjoin.it pages (they carry JSON-LD).

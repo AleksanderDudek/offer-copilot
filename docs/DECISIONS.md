@@ -39,3 +39,6 @@ Newest last. Each entry: what, why.
     a misconfigured profile cannot burn money unattended.
 14. **Writer output is tagged text, not JSON** (`<cv>…</cv><message>…</message>`). Markdown inside JSON strings is
     fragile on small models; `writing` therefore requires no capability, as the spec intended.
+15. **SSRF guard on top of the allowlist.** The allowlist is re-checked on every redirect hop (an allowed board
+    redirecting to `169.254.169.254` is refused) and hosts must resolve to public addresses. Pasting the offer text
+    is always possible for sites outside the allowlist.

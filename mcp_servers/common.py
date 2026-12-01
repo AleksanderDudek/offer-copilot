@@ -14,7 +14,7 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 
 from app.config import get_settings
-from app.observability import setup_logging
+from app.observability import safe_extra, setup_logging
 
 P = ParamSpec("P")
 R = TypeVar("R")
@@ -66,9 +66,9 @@ def _log(server: str, tool: str, started: float, exc: Exception | None) -> None:
     }
     if exc is not None:
         extra["error"] = f"{type(exc).__name__}: {exc}"[:300]
-        log.warning("tool call failed", extra=extra)
+        log.warning("tool call failed", extra=safe_extra(extra))
     else:
-        log.info("tool call", extra=extra)
+        log.info("tool call", extra=safe_extra(extra))
 
 
 def make_server(name: str, instructions: str, lifespan: Any = None) -> FastMCP[Any]:

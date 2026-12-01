@@ -1,5 +1,30 @@
 name: offer-copilot
 
+# `docker compose up` → postgres, bootstrap (migrations + profile ingest + knowledge graph), 3 MCP servers, API.
+# `docker compose --profile local up` additionally starts Ollama for MODEL_PROFILE=local.
+# Your real profile: put *.md files in ./data/profile (mounted read-only); otherwise the demo profile is used.
+
+x-app: &app
+  image: offer-copilot:latest
+  pull_policy: never  # built locally by the bootstrap service
+  env_file:
+    - path: .env
+      required: false
+  environment: &app-env
+    DATABASE_URL: postgresql://copilot:copilot@postgres:5432/copilot
+    APPLY_MIGRATIONS: "true"
+    LOG_JSON: "true"
+    OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
+  volumes:
+    - models:/models
+    - ./data/profile:/app/data/profile:ro
+  restart: unless-stopped
+
+x-mcp-health: &mcp-health
+  interval: 5s
+  timeout: 3s
+  retries: 30
+
 services:
   postgres:
     image: pgvector/pgvector:pg16
@@ -17,5 +42,64 @@ services:
       timeout: 3s
       retries: 20
 
+  bootstrap:
+    <<: *app
+    build: .
+    pull_policy: build
+    command: ["sh", "-c", "python scripts/migrate.py && python scripts/ingest.py && python scripts/build_graph.py --extractor ${GRAPH_EXTRACTOR:-auto}"]
+    restart: "no"
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  mcp-offers:
+    <<: *app
+    command: ["python", "-m", "mcp_servers.offers.server", "--transport", "http", "--host", "0.0.0.0", "--port", "8101"]
+    healthcheck:
+      <<: *mcp-health
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8101), 2)"]
+
+  mcp-profile-kb:
+    <<: *app
+    command: ["python", "-m", "mcp_servers.profile_kb.server", "--transport", "http", "--host", "0.0.0.0", "--port", "8102"]
+    depends_on:
+      bootstrap: { condition: service_completed_successfully }
+    healthcheck:
+      <<: *mcp-health
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8102), 2)"]
+
+  mcp-tracker:
+    <<: *app
+    command: ["python", "-m", "mcp_servers.tracker.server", "--transport", "http", "--host", "0.0.0.0", "--port", "8103"]
+    depends_on:
+      bootstrap: { condition: service_completed_successfully }
+    healthcheck:
+      <<: *mcp-health
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8103), 2)"]
+
+  api:
+    <<: *app
+    environment:
+      <<: *app-env
+      MCP_TRANSPORT: streamable_http
+      MCP_OFFERS_URL: http://mcp-offers:8101/mcp
+      MCP_PROFILE_KB_URL: http://mcp-profile-kb:8102/mcp
+      MCP_TRACKER_URL: http://mcp-tracker:8103/mcp
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      mcp-offers: { condition: service_healthy }
+      mcp-profile-kb: { condition: service_healthy }
+      mcp-tracker: { condition: service_healthy }
+
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["local"]
+    volumes:
+      - ollama:/root/.ollama
+    ports:
+      - "127.0.0.1:11434:11434"
+
 volumes:
   pgdata:
+  models:
+  ollama:

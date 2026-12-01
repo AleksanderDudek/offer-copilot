@@ -22,6 +22,7 @@ from app.graph.prompts import load_prompt
 from app.llm.embeddings import Embedder
 from app.llm.structured import get_structured, get_text
 from app.models.schemas import UsageRecord
+from app.observability import safe_extra
 from kg import communities as comm
 from kg.extract import ChunkInput, Extractor, LLMExtractor, RuleExtractor
 from kg.repository import KGRepository, ProfileRepository
@@ -250,5 +251,5 @@ async def build_graph(
     )
     report.entities, report.relations, report.communities = len(entities), len(relations), len(found)
     report.cost_usd = round(_usage_cost(usage), 6)
-    log.info("knowledge graph built", extra=report.as_dict())
+    log.info("knowledge graph built", extra=safe_extra(report.as_dict()))
     return report

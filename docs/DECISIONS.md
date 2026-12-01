@@ -80,3 +80,11 @@ Newest last. Each entry: what, why.
     checkpoint instead of starting over (and paying again).
 30. **The UI never renders HTML strings.** Offer text and model output are untrusted; the page builds DOM nodes
     (including the markdown preview), so there is nothing to sanitise.
+31. **Compose has a bootstrap job.** `docker compose up` ends with a working system: migrations, profile ingest and
+    the knowledge graph run once before the MCP servers and the API start. Without a key the graph is built by the
+    rules extractor, so the UI and retrieval work immediately.
+32. **One image, several commands.** API, the three MCP servers and the bootstrap job share one image; only the
+    bootstrap service builds it, the others reference it (parallel builds of one tag race in compose).
+33. **Runs are refused, not failed, when no model is usable.** A missing key for every candidate of a run task is a
+    422 at `POST /runs` with the fix spelled out; a key that exists but fails (e.g. no credit) still falls back and
+    ends as a retryable error.

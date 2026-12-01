@@ -10,6 +10,7 @@ from typing import Any
 from psycopg_pool import AsyncConnectionPool
 
 from app.llm.embeddings import Embedder
+from app.observability import safe_extra
 from kg.chunking import chunk_doc, load_profile
 from kg.repository import ProfileRepository
 
@@ -56,5 +57,5 @@ async def ingest_profile(
             [(r["id"], v) for r, v in zip(batch, vectors, strict=True)], embedder.model_id
         )
     report.chunks_embedded = len(todo)
-    log.info("profile ingested", extra=report.as_dict())
+    log.info("profile ingested", extra=safe_extra(report.as_dict()))
     return report

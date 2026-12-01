@@ -1,0 +1,61 @@
+name: Evals
+
+# Runs the golden-set evaluation against real models. Manual only: it costs money.
+# Needs the ANTHROPIC_API_KEY secret (and other provider keys if your config uses them).
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: "Model profile (empty = defaults; cheap | quality)"
+        required: false
+        default: ""
+      max_cost:
+        description: "Stop after this much spend (USD)"
+        required: false
+        default: "3"
+      ablation:
+        description: "Also run the RAG vs GraphRAG pipeline ablation"
+        type: boolean
+        default: false
+
+jobs:
+  evals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: copilot
+          POSTGRES_PASSWORD: copilot
+          POSTGRES_DB: copilot
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U copilot -d copilot"
+          --health-interval 3s --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://copilot:copilot@localhost:5432/copilot
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      LOG_LEVEL: WARNING
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: uv run python scripts/migrate.py
+      - run: uv run python scripts/ingest.py
+      - run: uv run python scripts/build_graph.py --extractor llm
+      - run: uv run python evals/rag_ablation.py
+      - run: uv run python evals/run_evals.py --max-cost "${{ inputs.max_cost }}" ${{ inputs.profile && format('--profile {0}', inputs.profile) || '' }}
+      - if: ${{ inputs.ablation }}
+        run: uv run python evals/rag_ablation.py --mode pipeline --max-cost "${{ inputs.max_cost }}" ${{ inputs.profile && format('--profile {0}', inputs.profile) || '' }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-results
+          path: |
+            evals/results/
+            evals/report.md

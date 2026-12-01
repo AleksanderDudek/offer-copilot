@@ -24,6 +24,7 @@ models:
   "anthropic:claude-haiku-5-5":  { caps: [tools, structured_output, prompt_caching, long_context, effort], price_in: 0.10, price_out: 0.50, price_cache_read: 0.01, price_cache_write: 0.125 }
   # Local models through Ollama (`ollama pull <name>`); any other local tag matches the wildcard.
   "ollama:qwen3.5:2b":           { caps: [tools, structured_output, temperature], price_in: 0, price_out: 0 }
+  "ollama:qwen3.5:0.8b":         { caps: [tools, structured_output, temperature], price_in: 0, price_out: 0 }
   "ollama:*":                    { caps: [structured_output, temperature], price_in: 0, price_out: 0 }
   # Other providers - add the models you actually use, with current prices from the provider's page:
   # "openai:<model>":               { caps: [tools, structured_output, effort], price_in: 0, price_out: 0 }

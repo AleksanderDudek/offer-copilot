@@ -27,7 +27,7 @@ from langchain_mcp_adapters.tools import load_mcp_tools
 from mcp import ClientSession
 
 from app.config import Settings
-from app.observability import emit
+from app.observability import emit, safe_extra
 
 log = logging.getLogger(__name__)
 
@@ -207,7 +207,7 @@ class MCPToolGateway:
         if error:
             payload["error"] = error[:300]
         emit("tool_called", payload)
-        log.info("tool call", extra=payload)
+        log.info("tool call", extra=safe_extra(payload))
 
     async def langchain_tools(self, server: str, names: Sequence[str]) -> list[BaseTool]:
         slot = self._slots.get(server)

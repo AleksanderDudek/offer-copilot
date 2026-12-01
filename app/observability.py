@@ -63,6 +63,15 @@ def current_node() -> str | None:
     return _node.get()
 
 
+_RESERVED = frozenset(vars(logging.LogRecord("", 0, "", 0, "", None, None))) | {"message", "asctime"}
+
+
+def safe_extra(data: dict[str, Any]) -> dict[str, Any]:
+    """``logging`` raises KeyError for extra keys that clash with LogRecord attributes ("args", "msg",
+    "message" ...). Prefix those, so any dict can be logged as structured fields."""
+    return {(f"x_{k}" if k in _RESERVED else k): v for k, v in data.items()}
+
+
 class JsonFormatter(logging.Formatter):
     """One JSON object per line; ``extra={...}`` fields and run/node context are included."""
 

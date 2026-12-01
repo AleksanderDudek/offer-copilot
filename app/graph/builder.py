@@ -33,7 +33,10 @@ def route_after_approval(state: OfferState) -> str:
     return END
 
 
-def build_graph(checkpointer: BaseCheckpointSaver[Any] | None = None) -> Any:
+def build_graph(
+    checkpointer: BaseCheckpointSaver[Any] | None = None, interrupt_before: list[str] | None = None
+) -> Any:
+    """``interrupt_before`` stops a run early (evals that only need extraction/matching skip writing costs)."""
     g: StateGraph[OfferState, GraphContext, OfferState, OfferState] = StateGraph(
         OfferState, context_schema=GraphContext
     )
@@ -51,4 +54,4 @@ def build_graph(checkpointer: BaseCheckpointSaver[Any] | None = None) -> Any:
     g.add_conditional_edges("writer", after("reviewer"), ["reviewer", END])
     g.add_conditional_edges("reviewer", route_after_review, ["writer", "human_approval", END])
     g.add_conditional_edges("human_approval", route_after_approval, ["writer", "human_approval", END])
-    return g.compile(checkpointer=checkpointer, name="offer_copilot")
+    return g.compile(checkpointer=checkpointer, interrupt_before=interrupt_before, name="offer_copilot")

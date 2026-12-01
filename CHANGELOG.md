@@ -148,3 +148,17 @@ Stages follow `docs/spec.md` §12. Decisions that go beyond the spec are in `doc
   reject, CV download, history, application tracker with status changes, per-task model overrides, health pill.
 - E2E tests over HTTP with real Postgres and real MCP servers (fake LLM): full approve flow, revise then reject,
   errors, health, admin auth, static assets.
+
+## Stage 12 — production packaging
+- `Dockerfile`: one slim image (uv, locked deps, non-root, healthcheck) for API, MCP servers and bootstrap.
+- `docker-compose.yml`: `postgres` → `bootstrap` (migrations + ingest + knowledge graph; `--extractor auto` falls back to
+  rules without a key) → `mcp-offers`, `mcp-profile-kb`, `mcp-tracker` (streamable HTTP, healthchecks) → `api` on
+  127.0.0.1:8000; `--profile local` adds Ollama; real profile mounted read-only from `./data/profile`.
+  Verified: full stack up, API ↔ MCP over HTTP, health ok, key-less run fails gracefully.
+- CI (`.github/workflows/ci.yml`): ruff + format check + mypy strict → unit + integration tests against a pgvector
+  service (real MCP servers over stdio, fake LLM) → Docker build. `evals.yml`: manual golden-set evals with real
+  models, results uploaded as artifacts.
+- Structured logging fix found in compose: extra fields that clash with `LogRecord` attributes (`args`, `message`)
+  crashed INFO logging; `safe_extra()` prefixes them.
+- `POST /runs` refuses a run whose tasks have no usable credentials (422 with what to set or which profile to pick)
+  instead of failing mid-run.

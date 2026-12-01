@@ -139,9 +139,14 @@ async def test_revise_then_reject(client: httpx.AsyncClient) -> None:
     assert (await client.get(f"/runs/{run_id}")).json()["status"] == "rejected"
 
 
-async def test_errors_and_health(client: httpx.AsyncClient) -> None:
+async def test_errors_and_health(client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
     bad = await client.post("/runs", json={"input": OFFER, "model_overrides": {"matching": "nope:model"}})
     assert bad.status_code == 422 and "unknown provider" in bad.json()["detail"]
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    nokey = await client.post(
+        "/runs", json={"input": OFFER, "model_overrides": {"writing": "anthropic:claude-sonnet-5-5"}}
+    )
+    assert nokey.status_code == 422 and "ANTHROPIC_API_KEY not set" in nokey.json()["detail"]
     assert (await client.get("/runs/doesnotexist")).status_code == 404
 
     run_id = (await client.post("/runs", json={"input": "hi"})).json()["run_id"]

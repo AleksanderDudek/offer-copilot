@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
@@ -27,7 +28,7 @@ from app.config import Settings
 from app.graph.state import GraphContext
 from app.llm import BudgetExceededError, budget_scope, summarize_usage
 from app.llm.capabilities import errors, validate_models_config
-from app.llm.config import ConfigError, get_models_config
+from app.llm.config import ConfigError, get_models_config, split_model_id
 from app.llm.registry import resolve_profile
 from app.mcp_client import ToolGateway
 from app.observability import bind_emitter
@@ -117,12 +118,25 @@ class RunManager:
 
     # ---- commands ----------------------------------------------------------------------------
 
+    RUN_TASKS = ("supervisor", "offer_extraction", "matching", "writing", "review")
+
     def validate_models(self, profile: str | None, overrides: dict[str, str]) -> None:
         cfg = get_models_config()
-        issues = validate_models_config(cfg, profile=resolve_profile(profile), overrides=overrides)
+        active = resolve_profile(profile)
+        issues = validate_models_config(cfg, profile=active, overrides=overrides)
         errs = errors(issues)
         if errs:
             raise ConfigError("; ".join(f"{i.task or '-'} / {i.model or '-'}: {i.message}" for i in errs))
+        # A task whose primary model and every fallback lack credentials would fail mid-run: refuse up front.
+        tasks = cfg.effective_tasks(active, overrides)
+        for name in self.RUN_TASKS:
+            keys = [cfg.providers[split_model_id(m)[0]].api_key_env for m in tasks[name].candidates]
+            if keys and all(k and not os.environ.get(k) for k in keys):
+                missing = ", ".join(sorted({k for k in keys if k}))
+                raise ConfigError(
+                    f"task {name!r} has no usable model: {missing} not set. Add the key to .env, "
+                    "or pick a profile/override that uses a provider you have (e.g. model_profile 'local')."
+                )
 
     async def create(self, req: RunRequest) -> str:
         self.validate_models(req.model_profile, req.model_overrides)

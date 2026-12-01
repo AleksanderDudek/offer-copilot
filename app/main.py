@@ -26,7 +26,7 @@ from app.llm.capabilities import assert_valid
 from app.llm.config import get_models_config
 from app.llm.registry import resolve_profile
 from app.mcp_client import MCPToolGateway, ToolGateway, connections_from_settings
-from app.observability import setup_logging
+from app.observability import safe_extra, setup_logging
 
 log = logging.getLogger(__name__)
 
@@ -48,7 +48,7 @@ def create_app(settings: Settings | None = None, overrides: Overrides | None = N
         setup_logging(settings.log_level, settings.log_json)
         warnings = assert_valid(get_models_config(), profile=resolve_profile(None))
         for w in warnings:
-            log.warning("model config", extra=w.as_dict())
+            log.warning("model config", extra=safe_extra(w.as_dict()))
         if settings.apply_migrations:
             await apply_migrations(settings.database_url)
         pool = await create_pool(settings.database_url)

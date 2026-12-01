@@ -163,8 +163,8 @@ async def reviewer(state: OfferState, runtime: Runtime[GraphContext]) -> dict[st
     assessment = res.value
     issues += assessment.issues
     quoted = {(i.quote or "").casefold() for i in issues}
-    for claim in assessment.unsupported_claims:
-        if claim.casefold() not in quoted:
+    for claim in (c.strip() for c in assessment.unsupported_claims):
+        if claim and claim.casefold() not in quoted:
             issues.append(
                 ReviewIssue(
                     severity="major",

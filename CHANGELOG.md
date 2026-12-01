@@ -115,3 +115,15 @@ Stages follow `docs/spec.md` §12. Decisions that go beyond the spec are in `doc
   `<offer_document>` data.
 - 13 graph tests without keys: URL happy path to interrupt and approval with edits, review loop cap, human
   revision, ambiguous input, fetch error, hybrid mode, research loop, budget stop, auto-approve.
+
+## Stage 9 — real models and MCP tools
+- `scripts/run_offer.py`: terminal runner (URL, file or stdin) with live events (nodes, tool calls, LLM calls with
+  tokens and cost, fallbacks), match table with graph paths, review issues, draft, per-task cost; `--profile`,
+  `--override task=provider:model`, `--retrieval graph|hybrid`, `--approve/--reject`, `--out result.json`.
+- Golden set: six offers (EN/PL, strong fit to poor fit; incl. "Senior Agentic AI Engineer – Claude" in the style of
+  Just Join IT) with expected requirements, statuses and unscored optional items.
+- Verified live end to end on a local Ollama model with the real MCP servers over stdio: 8 LLM calls, review loop ran
+  twice, run paused at `awaiting_approval` with usage filled. (Anthropic key available but without credit.)
+- Fixes from that run: lenient skill-name resolution (`Model Context Protocol (MCP)`, `LLM evaluation practices`),
+  assessment↔requirement matching tolerant to numbering/renaming, explanations list projects only, recruiter
+  message explicitly first-person, empty "unsupported claims" ignored.

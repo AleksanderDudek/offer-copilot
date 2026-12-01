@@ -91,3 +91,13 @@ def test_taxonomy_rows_and_from_rows_roundtrip() -> None:
     rebuilt = Taxonomy.from_rows(tax.rows())
     assert rebuilt.canonical("lang graph") == "LangGraph"
     assert rebuilt.parent("langgraph") == "LangChain"
+
+
+def test_taxonomy_resolve_name_is_lenient() -> None:
+    tax = load_taxonomy(TAXONOMY)
+    assert tax.resolve_name("Model Context Protocol (MCP)") == "Model Context Protocol"
+    assert tax.resolve_name("LLM evaluation practices") == "LLM evaluation"
+    assert tax.resolve_name("Multi-agent systems design") == "Multi-agent systems"
+    assert tax.resolve_name("Neo4j (Knowledge graphs)") == "Neo4j"
+    assert tax.resolve_name("Vector search") == "Vector databases"
+    assert tax.resolve_name("Basket weaving") is None

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from typing import Any
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
@@ -31,6 +32,7 @@ from app.models.schemas import (
     UsageRecord,
     compute_overall_score,
 )
+from kg.resolve import squash
 from kg.taxonomy import norm
 
 FALLBACK_SCORE = {"direct": 65, "transferable": 40, "missing": 0}
@@ -150,10 +152,34 @@ def build_report(
 ) -> MatchReport:
     by_name: dict[str, RequirementAssessment] = {}
     for a in assessment.requirements:
-        by_name.setdefault(norm(a.requirement), a)
+        for key in (
+            norm(a.requirement),
+            squash(a.requirement),
+            squash(re.sub(r"^\d+\.\s*", "", a.requirement)),
+        ):
+            by_name.setdefault(key, a)
+    # Same count and no name matches at all: the model renamed items but kept the order.
+    positional = len(assessment.requirements) == len(offer_reqs)
     matches: list[RequirementMatch] = []
-    for (req, nice), res in zip(offer_reqs, results, strict=True):
-        found = by_name.get(norm(req.name)) or by_name.get(norm(req.key))
+    for i, ((req, nice), res) in enumerate(zip(offer_reqs, results, strict=True)):
+        found = next(
+            (
+                by_name[k]
+                for k in (norm(req.name), norm(req.key), squash(req.name), squash(req.key))
+                if k in by_name
+            ),
+            None,
+        )
+        if (
+            found is None
+            and positional
+            and not any(
+                squash(x.requirement) == squash(r.name)
+                for x in assessment.requirements
+                for r, _ in offer_reqs
+            )
+        ):
+            found = assessment.requirements[i]
         retrieved = [h["chunk_id"] for h in res["hits"]]
         if found is not None:
             a = found

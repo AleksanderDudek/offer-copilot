@@ -1,0 +1,39 @@
+id: pl-data-engineer-kafka-spark
+title: Data Engineer (Kafka, Spark)
+source: Synthetic Polish listing written for this eval.
+language: pl
+offer_text: |
+  Data Engineer (Kafka / Spark)
+  RetailMind Sp. z o.o. · Wrocław / hybrydowo · UoP 18 000 – 24 000 PLN brutto
+
+  Budujemy platformę danych dla sieci sklepów: strumienie zdarzeń sprzedażowych, hurtownię i modele prognoz popytu.
+
+  Obowiązki:
+  - budowa potoków strumieniowych na Kafce i Sparku,
+  - orkiestracja zadań w Apache Airflow,
+  - modelowanie danych w SQL,
+  - utrzymanie infrastruktury w AWS.
+
+  Wymagania:
+  - Python,
+  - SQL (zaawansowany),
+  - Apache Spark,
+  - Apache Kafka,
+  - Apache Airflow,
+  - AWS.
+
+  Mile widziane:
+  - dbt.
+expected:
+  optional: []   # may be extracted or not; never scored
+  required: [Python, SQL, Apache Spark, Kafka, Apache Airflow, AWS]
+  nice_to_have: [dbt]
+  statuses:
+    Python: direct
+    SQL: direct
+    Apache Spark: missing
+    Kafka: direct
+    Apache Airflow: missing
+    AWS: direct
+    dbt: missing
+  gaps: [Apache Spark, Apache Airflow]

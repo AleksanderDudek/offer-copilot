@@ -58,6 +58,26 @@ class Taxonomy:
     def canonical(self, name: str) -> str | None:
         return self.alias_map.get(norm(name))
 
+    _GENERIC = re.compile(
+        r"\b(design|practices?|experience|knowledge|development|skills?|frameworks?|concepts|fundamentals|basics|"
+        r"in production|hands-on|commercial|programming|language|platform|tools?|ecosystem)\b",
+        re.IGNORECASE,
+    )
+
+    def resolve_name(self, name: str) -> str | None:
+        """Lenient lookup for names written by people or models: exact alias, then without a parenthetical
+        ("Model Context Protocol (MCP)"), then the parenthetical itself, then without generic words
+        ("LLM evaluation practices"), then the first taxonomy skill mentioned in the name."""
+        if c := self.canonical(name):
+            return c
+        inner = re.findall(r"\(([^)]*)\)", name)
+        outer = re.sub(r"\s*\([^)]*\)", "", name).strip()
+        for cand in (outer, *inner, self._GENERIC.sub(" ", outer)):
+            if cand.strip() and (c := self.canonical(cand)):
+                return c
+        found = self.find_mentions(name)
+        return found[0] if found else None
+
     def entry(self, name: str) -> TaxonomyEntry | None:
         c = self.canonical(name)
         return self.entries.get(norm(c)) if c else None

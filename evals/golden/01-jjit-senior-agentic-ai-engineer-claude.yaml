@@ -1,0 +1,53 @@
+id: jjit-senior-agentic-ai-engineer-claude
+title: Senior Agentic AI Engineer – Claude
+source: Written in the style of a Just Join IT listing for this eval (not a copy of a real posting).
+language: en
+offer_text: |
+  Senior Agentic AI Engineer – Claude
+  Nimbus Labs · Warszawa / Remote · B2B 28 000 – 36 000 PLN net/month · UoP 23 000 – 29 000 PLN gross/month
+
+  We build AI agents for enterprise customer service on top of Anthropic's Claude. You will design multi-agent
+  systems that use tools safely, run evaluations as part of every release and own features from prototype to production.
+
+  Your responsibilities
+  - Design and build multi-agent workflows with LangGraph on the Claude API.
+  - Build and maintain Model Context Protocol (MCP) servers that expose internal systems to agents.
+  - Develop retrieval (RAG) pipelines over product documentation.
+  - Create evaluation suites (golden datasets, LLM-as-judge) and quality gates in CI.
+  - Collaborate with product and support teams; mentor engineers.
+
+  Requirements
+  - 5+ years of commercial experience with Python (advanced).
+  - Hands-on experience with the Claude API or another LLM API in production.
+  - LangGraph (or a similar agent orchestration framework).
+  - Model Context Protocol / tool calling.
+  - RAG and vector search.
+  - Multi-agent systems design.
+  - LLM evaluation practices.
+  - Docker and AWS.
+  - Very good English.
+
+  Nice to have
+  - Kubernetes
+  - TypeScript
+  - Knowledge graphs in Neo4j
+
+  We offer: 100% remote, flexible hours, budget for conferences, private medical care.
+expected:
+  optional: [English]   # may be extracted or not; never scored
+  required: [Python, Claude API, LangGraph, Model Context Protocol, RAG, Multi-agent systems, LLM evaluation, Docker, AWS]
+  nice_to_have: [Kubernetes, TypeScript, Neo4j]
+  statuses:
+    Python: direct
+    Claude API: direct
+    LangGraph: transferable
+    Model Context Protocol: direct
+    RAG: direct
+    Multi-agent systems: direct
+    LLM evaluation: direct
+    Docker: direct
+    AWS: direct
+    Kubernetes: direct
+    TypeScript: direct
+    Neo4j: missing
+  gaps: [Neo4j]

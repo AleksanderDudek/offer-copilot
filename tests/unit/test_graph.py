@@ -212,3 +212,31 @@ async def test_auto_approve_option_skips_interrupt(script: Script) -> None:
     graph, config, out = await start(OFFER_TEXT, tools, auto_approve=True)
     assert out["approved"] is True and len(tools.saved) == 1
     assert (await graph.aget_state(config)).next == ()
+
+
+def test_assessment_matched_by_order_when_model_renames_items() -> None:
+    from app.graph.evidence import EvidenceRegistry
+    from app.graph.nodes.profile_matcher import build_report
+    from app.models.schemas import MatchAssessment, Requirement, RequirementAssessment
+
+    reqs = [(Requirement(name="Python"), False), (Requirement(name="Model Context Protocol (MCP)"), False)]
+    results = [
+        {"match_type": "direct", "explanation": "", "paths": [], "hits": [CHUNKS["python"]]},
+        {"match_type": "direct", "explanation": "", "paths": [], "hits": [CHUNKS["langchain"]]},
+    ]
+    reg = EvidenceRegistry()
+    for r in results:
+        reg.add_hit(r["hits"][0])
+    assessment = MatchAssessment(
+        summary="s",
+        requirements=[
+            RequirementAssessment(
+                requirement="1. Python", status="direct", score=88, rationale="a", evidence_chunk_ids=["E1"]
+            ),
+            RequirementAssessment(
+                requirement="MCP", status="direct", score=77, rationale="b", evidence_chunk_ids=["E2"]
+            ),
+        ],
+    )
+    report = build_report(reqs, results, assessment, reg, "graph")
+    assert [r.score for r in report.requirements] == [88, 77]

@@ -12,6 +12,7 @@ CV (markdown):
   beyond what the base CV contains.
 
 Recruiter message:
+- Written BY the candidate TO the recruiter, in the first person ("I", "my"), as a short note sent with the CV.
 - Same language as the CV, at most 120 words, plain text, no subject line, no placeholders like [Name].
 - Name the role, the two or three strongest matches with one concrete result, and one honest line about the main
   gap if there is one.

@@ -1,0 +1,42 @@
+id: llm-platform-engineer-gcp
+title: LLM Platform Engineer (GCP)
+source: Synthetic listing written for this eval.
+language: en
+offer_text: |
+  LLM Platform Engineer
+  Orbital Health · Remote (EU) · €6,500 – €8,000 / month B2B
+
+  You will build the platform our product teams use to ship LLM features: model serving, retrieval
+  infrastructure and observability.
+
+  What you will do
+  - Run our LLM gateway and retrieval services on Google Cloud (GKE).
+  - Build indexing pipelines with LlamaIndex and Qdrant.
+  - Automate infrastructure with Terraform.
+  - Set up MLOps practices for prompt and model versioning.
+
+  Must have
+  - Python
+  - GCP
+  - Kubernetes
+  - Terraform
+  - LlamaIndex
+  - Qdrant
+  - MLOps experience
+
+  Nice to have
+  - Rust
+expected:
+  optional: [GKE]   # may be extracted or not; never scored
+  required: [Python, GCP, Kubernetes, Terraform, LlamaIndex, Qdrant, MLOps]
+  nice_to_have: [Rust]
+  statuses:
+    Python: direct
+    GCP: transferable
+    Kubernetes: direct
+    Terraform: direct
+    LlamaIndex: transferable
+    Qdrant: transferable
+    MLOps: missing
+    Rust: missing
+  gaps: [MLOps, Rust]

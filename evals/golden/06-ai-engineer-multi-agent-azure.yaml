@@ -1,0 +1,40 @@
+id: ai-engineer-multi-agent-azure
+title: AI Engineer – Multi-agent systems (LangGraph, Azure)
+source: Synthetic listing written for this eval.
+language: en
+offer_text: |
+  AI Engineer – Multi-agent Systems
+  Contoso Consulting · Remote (Poland) · 26 000 – 33 000 PLN net B2B
+
+  We deliver agentic automation for insurance clients on Microsoft Azure.
+
+  Responsibilities
+  - Build multi-agent workflows with LangGraph.
+  - Expose services through FastAPI.
+  - Run retrieval on Pinecone.
+  - Craft and test prompts with domain experts.
+
+  Requirements
+  - Python
+  - LangGraph
+  - Azure (Azure OpenAI, Functions)
+  - Pinecone or another vector database
+  - Prompt engineering
+  - FastAPI
+
+  Nice to have
+  - CrewAI
+  - Insurance domain knowledge
+expected:
+  optional: [Insurance, Azure OpenAI, Azure Functions]   # may be extracted or not; never scored
+  required: [Python, LangGraph, Azure, Pinecone, Prompt engineering, FastAPI]
+  nice_to_have: [CrewAI]
+  statuses:
+    Python: direct
+    LangGraph: transferable
+    Azure: transferable
+    Pinecone: transferable
+    Prompt engineering: direct
+    FastAPI: direct
+    CrewAI: transferable
+  gaps: []

@@ -1,0 +1,45 @@
+id: pl-senior-python-fastapi-fintech
+title: Senior Python Developer (FastAPI) – fintech
+source: Synthetic Polish listing written for this eval.
+language: pl
+offer_text: |
+  Senior Python Developer (FastAPI)
+  PayFlow S.A. · Kraków / zdalnie · B2B 25 000 – 32 000 PLN netto + VAT
+
+  Szukamy doświadczonego programisty Pythona do zespołu, który rozwija platformę płatności natychmiastowych.
+
+  Twoje zadania:
+  - projektowanie i rozwój mikroserwisów w Pythonie (FastAPI),
+  - integracja z systemami bankowymi przez Kafkę,
+  - optymalizacja zapytań w PostgreSQL,
+  - utrzymanie usług w Kubernetes na AWS.
+
+  Wymagania:
+  - minimum 5 lat doświadczenia komercyjnego w Pythonie,
+  - bardzo dobra znajomość FastAPI,
+  - PostgreSQL,
+  - Apache Kafka,
+  - Docker i Kubernetes,
+  - AWS,
+  - komunikatywny angielski.
+
+  Mile widziane:
+  - Go,
+  - Terraform.
+
+  Oferujemy: pracę zdalną, pakiet medyczny, budżet szkoleniowy 5 000 PLN rocznie.
+expected:
+  optional: [English]   # may be extracted or not; never scored
+  required: [Python, FastAPI, PostgreSQL, Kafka, Docker, Kubernetes, AWS]
+  nice_to_have: [Go, Terraform]
+  statuses:
+    Python: direct
+    FastAPI: direct
+    PostgreSQL: direct
+    Kafka: direct
+    Docker: direct
+    Kubernetes: direct
+    AWS: direct
+    Go: missing
+    Terraform: direct
+  gaps: [Go]

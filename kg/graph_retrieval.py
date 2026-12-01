@@ -193,7 +193,7 @@ async def graph_search(
 ) -> GraphSearchResult:
     hops = max(1, min(hops, 3))
     taxonomy = await load_taxonomy_from_db(pool)
-    canonical = taxonomy.canonical(skill)
+    canonical = taxonomy.resolve_name(skill)
     name = canonical or skill.strip()
 
     # 1. direct: the skill itself, or something more specific (requirement "Cloud", candidate has AWS)
@@ -224,6 +224,7 @@ async def graph_search(
     match_type: MatchType = "direct" if matched else ("transferable" if related else "none")
     starts = matched or sorted(related, key=lambda e: -relation_of[e["id"]][1])
     walks = _best_paths(await _walk(pool, [e["id"] for e in starts], hops), limit=k)
+    projects = sorted({w.nodes[-1] for w in walks if w.target_type == "Project"})
 
     paths: list[PathOut] = []
     for w in walks:
@@ -274,7 +275,7 @@ async def graph_search(
         paths=paths,
         hits=hits,
         chunk_ids=[h.chunk_id for h in hits],
-        explanation=_explain(name, match_type, matched, related, relation_of, paths),
+        explanation=_explain(name, match_type, matched, related, relation_of, projects),
     )
 
 
@@ -297,9 +298,8 @@ def _explain(
     matched: list[dict[str, Any]],
     related: list[dict[str, Any]],
     relation_of: dict[str, tuple[str, float]],
-    paths: list[PathOut],
+    projects: list[str],
 ) -> str:
-    projects = sorted({p.nodes[-1] for p in paths if len(p.nodes) > 1})
     if match_type == "direct":
         used = ", ".join(e["name"] for e in matched)
         return f"{name}: profile evidence for {used}" + (
@@ -412,7 +412,11 @@ async def canonicalize(pool: AsyncConnectionPool[Any], names: Sequence[str]) -> 
     taxonomy = await load_taxonomy_from_db(pool)
     out: list[CanonicalName] = []
     for n in names:
-        canonical = taxonomy.canonical(n)
+        canonical = taxonomy.resolve_name(n)
         present = bool(await _skill_entities(pool, [canonical or n]))
-        out.append(CanonicalName(name=n, canonical=canonical, parent=taxonomy.parent(n), in_profile=present))
+        out.append(
+            CanonicalName(
+                name=n, canonical=canonical, parent=taxonomy.parent(canonical or n), in_profile=present
+            )
+        )
     return out

@@ -1,0 +1,35 @@
+id: senior-react-developer
+title: Senior React Developer
+source: Synthetic listing written for this eval (a deliberately poor fit).
+language: en
+offer_text: |
+  Senior React Developer
+  Pixelcraft · Gdańsk / hybrid · 22 000 – 27 000 PLN net B2B
+
+  Join our front-end guild building a design-system-driven e-commerce storefront.
+
+  Requirements
+  - 5+ years with React and TypeScript (expert)
+  - Next.js (App Router, server components)
+  - GraphQL (Apollo Client)
+  - Advanced CSS (CSS modules, Tailwind)
+  - Testing with Jest and Playwright
+
+  Nice to have
+  - Node.js
+  - Storybook
+expected:
+  optional: [Tailwind, CSS modules, Apollo Client, Testing]   # may be extracted or not; never scored
+  required: [React, TypeScript, Next.js, GraphQL, CSS, Jest, Playwright]
+  nice_to_have: [Node.js, Storybook]
+  statuses:
+    React: direct
+    TypeScript: direct
+    Next.js: missing
+    GraphQL: missing
+    CSS: missing
+    Jest: missing
+    Playwright: missing
+    Node.js: missing
+    Storybook: missing
+  gaps: [Next.js, GraphQL, CSS]

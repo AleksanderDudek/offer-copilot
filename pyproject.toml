@@ -1,0 +1,86 @@
+[project]
+name = "offer-copilot"
+version = "0.1.0"
+description = "Multi-agent job-offer copilot: Claude + LangGraph + MCP + hybrid RAG/GraphRAG, provider-agnostic model layer, human-in-the-loop."
+requires-python = ">=3.12,<3.13"
+# Versions are pinned to compatible-release ranges here; exact versions live in uv.lock.
+dependencies = [
+    "fastapi~=0.165.0",
+    "fastembed~=0.9.1",
+    "httpx~=0.29.0",
+    "langchain~=1.5.2",
+    "langchain-anthropic~=1.7.13",
+    "langchain-core~=1.8.5",
+    "langchain-google-genai~=4.5.3",
+    "langchain-mcp-adapters~=0.3.2",
+    "langchain-ollama~=1.2.0",
+    "langchain-openai~=1.8.5",
+    "langgraph~=1.2.24",
+    "langgraph-checkpoint-postgres~=3.2.1",
+    "mcp~=1.30.0",
+    "networkx~=3.7",
+    "pgvector~=0.5.1",
+    "psycopg[binary,pool]~=3.3.9",
+    "pydantic~=2.14.4",
+    "pydantic-settings~=2.16.3",
+    "pyyaml~=6.0.4",
+    "selectolax~=1.0.2",
+    "uvicorn[standard]~=0.55.0",
+]
+
+[dependency-groups]
+dev = [
+    "mypy~=2.4.1",
+    "pytest~=9.2.0",
+    "pytest-asyncio~=1.5.0",
+    "respx~=0.23.1",
+    "ruff~=0.17.6",
+    "types-pyyaml>=6.0.12.20261122",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+extend-exclude = ["evals/results"]
+
+[tool.ruff.format]
+exclude = ["**/*.md"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "ASYNC", "S"]
+ignore = [
+    "S101",   # assert is fine in tests and for type narrowing
+    "S608",   # SQL is built from constants + bound params, never from user strings
+    "RUF001", "RUF002", "RUF003",  # Polish text and typographic quotes are intentional
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S", "B"]
+"evals/**" = ["S311"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unreachable = true
+plugins = ["pydantic.mypy"]
+mypy_path = "."
+explicit_package_bases = true
+exclude = ["^tests/", "^evals/", "^scripts/"]
+
+[[tool.mypy.overrides]]
+module = ["fastembed.*", "networkx.*", "pgvector.*", "selectolax.*", "langchain_mcp_adapters.*", "langchain_ollama.*", "langchain_google_genai.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+testpaths = ["tests"]
+markers = [
+    "integration: needs PostgreSQL with pgvector (TEST_DATABASE_URL)",
+    "live: calls real model APIs (needs provider keys); never runs in CI",
+]
+addopts = "-m 'not live'"

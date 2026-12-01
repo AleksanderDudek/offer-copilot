@@ -1,0 +1,27 @@
+# Python / tooling
+.venv/
+__pycache__/
+*.py[cod]
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Real candidate data stays local (the committed demo profile lives in data/profile.example/)
+data/profile/
+
+# Model caches
+.cache/
+.fastembed_cache/
+models_cache/
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/

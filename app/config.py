@@ -26,6 +26,10 @@ class Settings(BaseSettings):
     models_config_path: Path = ROOT / "config" / "models.yaml"
     model_profile: str | None = None
 
+    # Overrides `embeddings.model` from models.yaml (tests and CI use "hash:256": offline, deterministic).
+    embeddings_model: str | None = None
+    fastembed_cache_dir: Path = ROOT / ".cache" / "fastembed"
+
     profile_dir: Path = ROOT / "data" / "profile"
     profile_example_dir: Path = ROOT / "data" / "profile.example"
     taxonomy_path: Path = ROOT / "data" / "taxonomy" / "skills.yaml"

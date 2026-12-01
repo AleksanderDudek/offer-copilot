@@ -49,3 +49,16 @@ Stages follow `docs/spec.md` §12. Decisions that go beyond the spec are in `doc
 - `mcp_servers/common.py`: shared CLI (`--transport stdio|http --host --port`) and JSON call logging.
 - Tests with mocked HTTP (respx): allowlist, redirects, SSRF, size limits, timeout, content type, parsing.
   Verified against live justjoin.it pages (they carry JSON-LD).
+
+## Stage 4 — ingest and hybrid RAG
+- Demo candidate profile (`data/profile.example/`: CV, projects, skills, Polish preferences) and a skill
+  taxonomy seed (`data/taxonomy/skills.yaml`, 68 skills: aliases, parents, case-sensitive words like "Go").
+- `kg/chunking.py`: front matter, heading-scoped chunks (heading path kept), paragraph splitting, deterministic ids.
+- `app/llm/embeddings.py`: `fastembed:` (multilingual MiniLM, 384 d) or `hash:<dim>` (offline tests/CI),
+  selected in `models.yaml` or `EMBEDDINGS_MODEL`.
+- `kg/ingest.py` + `scripts/ingest.py`: incremental (unchanged docs skipped, only changed chunks re-embedded,
+  removed files deleted), automatic re-embedding when the embedding model changes.
+- `kg/retrieval.py`: pgvector cosine + `tsvector` (prefix OR query, `simple` config for PL/EN) fused with RRF.
+- `mcp_servers/profile_kb`: `search`, `list_documents`, `get_document`.
+- Tests: chunking, taxonomy mentions/relations, RRF, ingest idempotency; "MCP server" returns the MCP project
+  chunk (also verified with the real fastembed model, incl. a Polish query hitting the Polish chunk).

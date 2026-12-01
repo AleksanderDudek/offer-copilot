@@ -1,0 +1,80 @@
+# Seed skill taxonomy: canonical name -> aliases and parent (a broader skill).
+# Used to (1) canonicalise names in the profile graph and in offers, (2) find *transferable* skills:
+# a child is transferable to its parent and vice versa (LangGraph <-> LangChain), siblings under the same
+# parent are weakly transferable (Qdrant ~ pgvector). Aliases match whole words, case-insensitively, unless
+# `exact_case: true` (for words like "Go" that are also ordinary English).
+skills:
+  # --- languages
+  Python:            { aliases: [py, python3] }
+  SQL:               { aliases: [] }
+  TypeScript:        { aliases: [ts], parent: JavaScript }
+  JavaScript:        { aliases: [js, ecmascript] }
+  Go:                { aliases: [golang], exact_case: true }
+  Rust:              { aliases: [] }
+  Java:              { aliases: [], exact_case: true }
+  # --- LLM, agents
+  LLM frameworks:    { aliases: [] }
+  LangChain:         { aliases: [lang chain, langchain agents], parent: LLM frameworks }
+  LangGraph:         { aliases: [lang graph, langgraph], parent: LangChain }
+  LangSmith:         { aliases: [], parent: LangChain }
+  LlamaIndex:        { aliases: [llama index, llama-index], parent: LLM frameworks }
+  CrewAI:            { aliases: [crew ai], parent: LLM frameworks }
+  AutoGen:           { aliases: [], parent: LLM frameworks }
+  LLM APIs:          { aliases: [llm api, llm apis] }
+  Claude API:        { aliases: [anthropic api, anthropic claude api, claude, anthropic sdk, claude agent sdk], parent: LLM APIs }
+  OpenAI API:        { aliases: [openai, gpt-4, gpt-5], parent: LLM APIs }
+  LLM applications:  { aliases: [generative ai, genai, gen ai, llm, llms, large language models] }
+  RAG:               { aliases: [retrieval-augmented generation, retrieval augmented generation, rag pipelines], parent: LLM applications }
+  GraphRAG:          { aliases: [graph rag, knowledge graphs], parent: RAG }
+  Multi-agent systems: { aliases: [multi-agent, multi agent, multiagent, agentic ai, ai agents, agentic systems, agentic workflows, agent orchestration], parent: LLM applications }
+  Model Context Protocol: { aliases: [mcp, mcp server, mcp servers, mcp sdk], parent: LLM tool use }
+  LLM tool use:      { aliases: [function calling, tool calling, tool use], parent: LLM applications }
+  Prompt engineering: { aliases: [prompting, prompt design], parent: LLM applications }
+  LLM evaluation:    { aliases: [evals, llm evals, llm-as-judge, llm as judge, evaluation harness], parent: LLM applications }
+  Fine-tuning:       { aliases: [fine tuning, finetuning, lora], parent: Machine learning }
+  Machine learning:  { aliases: [ml] }
+  PyTorch:           { aliases: [torch], parent: Machine learning }
+  MLOps:             { aliases: [llmops], parent: Machine learning }
+  # --- backend
+  Python web frameworks: { aliases: [] }
+  FastAPI:           { aliases: [fast api], parent: Python web frameworks }
+  Django:            { aliases: [django rest framework, drf], parent: Python web frameworks }
+  Flask:             { aliases: [], parent: Python web frameworks }
+  Pydantic:          { aliases: [] }
+  Celery:            { aliases: [], parent: Task queues }
+  Task queues:       { aliases: [] }
+  REST API:          { aliases: [restful, rest apis, rest api design] }
+  # --- data
+  SQL databases:     { aliases: [relational databases, rdbms] }
+  PostgreSQL:        { aliases: [postgres, postgresql database, psql], parent: SQL databases }
+  MySQL:             { aliases: [mariadb], parent: SQL databases }
+  Vector databases:  { aliases: [vector db, vector store, vector stores, vector search] }
+  pgvector:          { aliases: [pg vector], parent: Vector databases }
+  Qdrant:            { aliases: [], parent: Vector databases }
+  Pinecone:          { aliases: [], parent: Vector databases }
+  Weaviate:          { aliases: [], parent: Vector databases }
+  Elasticsearch:     { aliases: [elastic, opensearch], parent: Search engines }
+  Search engines:    { aliases: [full-text search] }
+  Graph databases:   { aliases: [] }
+  Neo4j:             { aliases: [cypher], parent: Graph databases }
+  Redis:             { aliases: [] }
+  Message brokers:   { aliases: [] }
+  Kafka:             { aliases: [apache kafka], parent: Message brokers }
+  RabbitMQ:          { aliases: [], parent: Message brokers }
+  # --- infrastructure
+  Containers:        { aliases: [] }
+  Docker:            { aliases: [docker compose, docker-compose], parent: Containers }
+  Kubernetes:        { aliases: [k8s, kube, eks, gke, aks], parent: Containers }
+  Helm:              { aliases: [helm charts], parent: Kubernetes }
+  Cloud:             { aliases: [cloud platforms, public cloud] }
+  AWS:               { aliases: [amazon web services, ec2, ecs, lambda, s3], parent: Cloud }
+  GCP:               { aliases: [google cloud, google cloud platform], parent: Cloud }
+  Azure:             { aliases: [microsoft azure], parent: Cloud }
+  Infrastructure as Code: { aliases: [iac] }
+  Terraform:         { aliases: [], parent: Infrastructure as Code }
+  CI/CD:             { aliases: [continuous integration, ci/cd pipelines] }
+  GitHub Actions:    { aliases: [gh actions], parent: CI/CD }
+  GitLab CI:         { aliases: [], parent: CI/CD }
+  Observability:     { aliases: [monitoring, opentelemetry, tracing] }
+  # --- frontend
+  React:             { aliases: [react.js, reactjs], parent: JavaScript }

@@ -1,0 +1,64 @@
+"""MCP server ``profile-kb``: hybrid RAG + GraphRAG over the candidate profile (read-only, no LLM).
+
+Run: ``python -m mcp_servers.profile_kb.server`` (stdio) or ``... --transport http --port 8102``.
+"""
+
+from __future__ import annotations
+
+import asyncio
+
+from mcp.server.fastmcp.exceptions import ToolError
+
+from app.config import get_settings
+from app.db import apply_migrations, create_pool
+from app.llm.embeddings import get_embedder
+from mcp_servers.common import logged, make_server, run
+from mcp_servers.profile_kb.service import DocumentInfo, DocumentOut, ProfileKB, SearchResult
+
+mcp = make_server(
+    "profile-kb",
+    "Read-only knowledge base about the job candidate: hybrid search over profile documents and a "
+    "knowledge graph of skills, projects, achievements and companies. Every result carries chunk ids.",
+)
+
+_kb: ProfileKB | None = None
+_lock = asyncio.Lock()
+
+
+async def kb() -> ProfileKB:
+    global _kb
+    async with _lock:
+        if _kb is None:
+            s = get_settings()
+            if s.apply_migrations:
+                await apply_migrations(s.database_url)
+            _kb = ProfileKB(await create_pool(s.database_url, max_size=4), get_embedder())
+    return _kb
+
+
+@mcp.tool()
+@logged("profile-kb")
+async def search(query: str, k: int = 6) -> SearchResult:
+    """Hybrid search (vector + full text, fused with RRF) over profile chunks."""
+    return await (await kb()).search(query, k)
+
+
+@mcp.tool()
+@logged("profile-kb")
+async def list_documents() -> list[DocumentInfo]:
+    """All profile documents with their type (cv, projects, skills, preferences ...)."""
+    return await (await kb()).list_documents()
+
+
+@mcp.tool()
+@logged("profile-kb")
+async def get_document(doc_id: str) -> DocumentOut:
+    """Full text of one profile document, by id or path (e.g. 'cv.md')."""
+    doc = await (await kb()).get_document(doc_id)
+    if doc is None:
+        raise ToolError(f"no document {doc_id!r}")
+    return doc
+
+
+if __name__ == "__main__":
+    run(mcp, default_port=8102)

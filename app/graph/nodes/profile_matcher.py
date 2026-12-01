@@ -1,0 +1,257 @@
+"""Profile matcher: per-requirement retrieval through mcp-profile-kb, an optional bounded research loop
+(tool calling) for requirements without evidence, then one structured assessment.
+
+Guardrail: a requirement marked direct/transferable must cite evidence. If the model forgot, retrieval
+evidence that agrees with the status is attached; otherwise the requirement is downgraded to missing.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from typing import Any
+
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
+from langgraph.runtime import Runtime
+
+from app.graph.evidence import EvidenceRegistry
+from app.graph.nodes.common import llm_args, opt, traced
+from app.graph.prompts import load_prompt
+from app.graph.state import GraphContext, OfferState
+from app.llm import get_structured, get_tool_caller
+from app.mcp_client import ToolCallError
+from app.models.schemas import (
+    GraphPath,
+    MatchAssessment,
+    MatchReport,
+    OfferSpec,
+    Requirement,
+    RequirementAssessment,
+    RequirementMatch,
+    UsageRecord,
+    compute_overall_score,
+)
+from kg.taxonomy import norm
+
+FALLBACK_SCORE = {"direct": 65, "transferable": 40, "missing": 0}
+
+
+async def _retrieve(tools: Any, req: Requirement, mode: str) -> dict[str, Any]:
+    if mode == "graph":
+        r = await tools.call("profile_kb", "graph_search", {"skill": req.key, "hops": 2, "k": 4})
+        return {
+            "match_type": r["match_type"],
+            "explanation": r.get("explanation", ""),
+            "paths": r.get("paths", []),
+            "hits": r.get("hits", []),
+        }
+    query = (
+        req.name
+        if not req.canonical or norm(req.canonical) == norm(req.name)
+        else f"{req.name} {req.canonical}"
+    )
+    r = await tools.call("profile_kb", "search", {"query": query, "k": 4})
+    return {"match_type": None, "explanation": "", "paths": [], "hits": r.get("hits", [])}
+
+
+def _requirements_block(
+    reqs: list[tuple[Requirement, bool]], results: list[dict[str, Any]], reg: EvidenceRegistry
+) -> str:
+    lines = []
+    for i, ((req, nice), res) in enumerate(zip(reqs, results, strict=True), start=1):
+        kind = "nice-to-have" if nice else "required"
+        level = f", level: {req.level}" if req.level != "unspecified" else ""
+        canon = (
+            f" (canonical: {req.canonical})"
+            if req.canonical and norm(req.canonical) != norm(req.name)
+            else ""
+        )
+        head = f"{i}. {req.name}{canon} — {kind}{level}"
+        mt = f"graph match: {res['match_type']}" if res["match_type"] else "retrieval: text search only"
+        labels = [lb for h in res["hits"] if (lb := reg.label(h["chunk_id"]))]
+        paths = "; ".join(p.get("rendered") or GraphPath(**p).render() for p in res["paths"][:3])
+        parts = [head, f"   {mt}" + (f" — {res['explanation']}" if res["explanation"] else "")]
+        if paths:
+            parts.append(f"   paths: {paths}")
+        parts.append(f"   evidence: {', '.join(labels) if labels else 'none found'}")
+        lines.append("\n".join(parts))
+    return "\n".join(lines)
+
+
+def _offer_header(offer: OfferSpec) -> str:
+    return (
+        f'<offer title="{offer.title}" company="{offer.company or ""}" seniority="{offer.seniority or ""}" '
+        f'work_mode="{offer.work_mode}" language="{offer.language}"/>'
+    )
+
+
+async def _research(
+    state: OfferState, runtime: Runtime[GraphContext], reg: EvidenceRegistry, context: str, weak: list[str]
+) -> tuple[list[UsageRecord], list[BaseMessage]]:
+    tools = runtime.context.tools
+    lc_tools = await tools.langchain_tools("profile_kb", ["search", "explain_path"])
+    usage: list[UsageRecord] = []
+    convo: list[BaseMessage] = [
+        HumanMessage(content=f"{context}\n\nRequirements without evidence so far: {', '.join(weak)}")
+    ]
+    trail: list[BaseMessage] = []
+    if not lc_tools:
+        return usage, trail
+    caller = get_tool_caller("matching", lc_tools, **llm_args(state))
+    for _ in range(runtime.context.max_tool_steps):
+        res = await caller.ainvoke(
+            lambda p: [SystemMessage(content=load_prompt("matching_research", p)), *convo]
+        )
+        usage += res.usage
+        ai = res.value
+        if not ai.tool_calls:
+            break
+        convo.append(ai)
+        for call in ai.tool_calls[:3]:
+            try:
+                out = await tools.call("profile_kb", call["name"], dict(call["args"]))
+                found = out.get("hits", []) if isinstance(out, dict) else []
+                labels = [reg.add_hit(h, requirement=None) for h in found]
+                for cid in out.get("evidence_chunk_ids", []) if isinstance(out, dict) else []:
+                    if (lb := reg.label(cid)) and lb not in labels:
+                        labels.append(lb)
+                text = json.dumps(
+                    {"rendered": out.get("rendered")}
+                    if call["name"] == "explain_path"
+                    else {
+                        "results": [
+                            {
+                                "label": reg.label(h["chunk_id"]),
+                                "where": h.get("heading"),
+                                "text": h["text"][:500],
+                            }
+                            for h in found
+                        ]
+                    },
+                    ensure_ascii=False,
+                )
+            except ToolCallError as exc:
+                text = f"error: {exc.message}"
+            convo.append(ToolMessage(content=text, tool_call_id=call["id"]))
+            trail.append(
+                AIMessage(
+                    f"profile_matcher: research {call['name']}({json.dumps(call['args'], ensure_ascii=False)})"
+                )
+            )
+    return usage, trail
+
+
+def build_report(
+    offer_reqs: list[tuple[Requirement, bool]],
+    results: list[dict[str, Any]],
+    assessment: MatchAssessment,
+    reg: EvidenceRegistry,
+    mode: str,
+) -> MatchReport:
+    by_name: dict[str, RequirementAssessment] = {}
+    for a in assessment.requirements:
+        by_name.setdefault(norm(a.requirement), a)
+    matches: list[RequirementMatch] = []
+    for (req, nice), res in zip(offer_reqs, results, strict=True):
+        found = by_name.get(norm(req.name)) or by_name.get(norm(req.key))
+        retrieved = [h["chunk_id"] for h in res["hits"]]
+        if found is not None:
+            a = found
+        else:
+            status = {"direct": "direct", "transferable": "transferable"}.get(
+                res["match_type"] or "", "missing"
+            )
+            a = RequirementAssessment(
+                requirement=req.name,
+                status=status,
+                score=FALLBACK_SCORE[status],
+                rationale=res["explanation"] or "Not assessed by the model; status taken from retrieval.",
+                evidence_chunk_ids=[],
+            )
+        ids = reg.resolve(a.evidence_chunk_ids)
+        status, score, rationale = a.status, a.score, a.rationale
+        if status != "missing" and not ids:
+            agrees = res["match_type"] in (status, None) and retrieved
+            if agrees:
+                ids = retrieved[:2]
+            else:
+                status, score = "missing", min(score, 10)
+                rationale = f"{rationale} (downgraded: no supporting evidence was cited)"
+        path = (
+            next(
+                (
+                    GraphPath(
+                        nodes=p["nodes"],
+                        relations=p["relations"],
+                        evidence_chunk_ids=p.get("evidence_chunk_ids", []),
+                    )
+                    for p in res["paths"]
+                ),
+                None,
+            )
+            if status != "missing"
+            else None
+        )
+        matches.append(
+            RequirementMatch(
+                requirement=req.name,
+                canonical=req.canonical,
+                level=req.level,
+                nice_to_have=nice,
+                status=status,
+                score=score,
+                rationale=rationale,
+                evidence_chunk_ids=ids,
+                graph_path=path,
+            )
+        )
+    return MatchReport(
+        overall_score=compute_overall_score(matches),
+        summary=assessment.summary,
+        requirements=matches,
+        strengths=assessment.strengths[:5],
+        gaps=assessment.gaps[:5],
+        retrieval_mode="graph" if mode == "graph" else "hybrid",
+    )
+
+
+@traced("profile_matcher")
+async def profile_matcher(state: OfferState, runtime: Runtime[GraphContext]) -> dict[str, Any]:
+    offer = state.get("offer")
+    assert offer is not None
+    tools = runtime.context.tools
+    mode = opt(state, "retrieval_mode", "graph")
+    reqs = offer.all_requirements()[: runtime.context.max_requirements]
+    sem = asyncio.Semaphore(5)
+
+    async def one(req: Requirement) -> dict[str, Any]:
+        async with sem:
+            return await _retrieve(tools, req, mode)
+
+    results = list(await asyncio.gather(*(one(r) for r, _ in reqs)))
+    reg = EvidenceRegistry()
+    for (req, _nice), res in zip(reqs, results, strict=True):
+        for hit in res["hits"]:
+            reg.add_hit(hit, requirement=req.key, match_type=res["match_type"], paths=res["paths"])
+
+    usage: list[UsageRecord] = []
+    trail: list[BaseMessage] = []
+    context = (
+        f"{_offer_header(offer)}\n<requirements>\n{_requirements_block(reqs, results, reg)}\n</requirements>"
+    )
+    weak = [req.name for (req, _), res in zip(reqs, results, strict=True) if not res["hits"]]
+    if weak and opt(state, "research", True) and runtime.context.max_tool_steps > 0:
+        r_usage, trail = await _research(state, runtime, reg, context, weak)
+        usage += r_usage
+        context = f"{_offer_header(offer)}\n<requirements>\n{_requirements_block(reqs, results, reg)}\n</requirements>"
+
+    assessed = await get_structured("matching", MatchAssessment, **llm_args(state)).ainvoke(
+        lambda provider: [
+            SystemMessage(content=load_prompt("matching", provider)),
+            HumanMessage(content=f"{context}\n\n<evidence>\n{reg.render()}\n</evidence>"),
+        ]
+    )
+    usage += assessed.usage
+    report = build_report(reqs, results, assessed.value, reg, mode)
+    note = f"profile_matcher: score {report.overall_score}/100 — {report.counts}"
+    return {"evidence": reg.items(), "match": report, "usage": usage, "messages": [*trail, AIMessage(note)]}

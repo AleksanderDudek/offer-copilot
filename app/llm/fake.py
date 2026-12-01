@@ -76,8 +76,8 @@ class FakeChatModel(BaseChatModel):
     # -- tool / structured output support ------------------------------------------------------
 
     def bind_tools(self, tools: Sequence[Any], **kwargs: Any) -> Runnable[LanguageModelInput, AIMessage]:
-        self.bound_tools = list(tools)
-        return self
+        # Shallow copy: the bound model shares responder, call log and failure script with its parent.
+        return self.model_copy(update={"bound_tools": list(tools)})
 
     def with_structured_output(
         self, schema: Any, *, include_raw: bool = False, **kwargs: Any

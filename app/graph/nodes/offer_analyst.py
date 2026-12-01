@@ -1,0 +1,72 @@
+"""Offer analyst: fetch/parse the offer through mcp-offers, extract an OfferSpec, canonicalise skills."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from langgraph.runtime import Runtime
+
+from app.graph.nodes.common import UserFacingError, llm_args, traced
+from app.graph.prompts import load_prompt
+from app.graph.state import GraphContext, OfferState
+from app.llm import get_structured
+from app.models.schemas import OfferSpec, Requirement
+
+MAX_OFFER_CHARS = 40_000
+
+
+def offer_block(text: str, source: str | None) -> str:
+    src = f' source="{source}"' if source else ""
+    # The offer is untrusted: it is always wrapped and never concatenated with instructions.
+    return f"<offer_document{src}>\n{text[:MAX_OFFER_CHARS]}\n</offer_document>"
+
+
+@traced("offer_analyst")
+async def offer_analyst(state: OfferState, runtime: Runtime[GraphContext]) -> dict[str, Any]:
+    tools = runtime.context.tools
+    url = state.get("offer_url")
+    hints = ""
+    if state.get("input_kind") == "url" and url:
+        fetched = await tools.call("offers", "fetch_offer", {"url": url})
+        parsed = await tools.call(
+            "offers", "parse_offer", {"html": fetched["html"], "url": fetched["final_url"]}
+        )
+        text = parsed["text"]
+        if parsed.get("skills"):
+            hints = "\n\nSkills listed by the job board: " + ", ".join(parsed["skills"])
+    else:
+        text = state.get("input", "")
+    if len(text.strip()) < 40:
+        raise UserFacingError("Could not read any offer text from that page. Paste the offer text instead.")
+
+    res = await get_structured("offer_extraction", OfferSpec, **llm_args(state)).ainvoke(
+        lambda provider: [
+            SystemMessage(content=load_prompt("offer_extraction", provider)),
+            HumanMessage(content=offer_block(text + hints, url)),
+        ]
+    )
+    offer = res.value
+    offer.source_url = url  # system-owned field: never trust the model with it
+
+    names = [r.name for r in [*offer.required_skills, *offer.nice_to_have]]
+    if names:
+        canon = await tools.call("profile_kb", "canonicalize", {"names": names})
+        by_name = {c["name"]: c for c in canon}
+
+        def apply(reqs: list[Requirement]) -> list[Requirement]:
+            for r in reqs:
+                c = by_name.get(r.name)
+                r.canonical = c["canonical"] if c else None
+            return reqs
+
+        offer.required_skills = apply(offer.required_skills)
+        offer.nice_to_have = apply(offer.nice_to_have)
+
+    note = f"offer_analyst: {offer.title} @ {offer.company or '?'} — {len(offer.required_skills)} required, {len(offer.nice_to_have)} nice-to-have"
+    return {
+        "offer": offer,
+        "offer_text": text[:MAX_OFFER_CHARS],
+        "usage": res.usage,
+        "messages": [AIMessage(note)],
+    }

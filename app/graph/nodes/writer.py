@@ -1,0 +1,110 @@
+"""Writer: tailored CV (markdown) + recruiter message from the match report and evidence only."""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from langgraph.runtime import Runtime
+
+from app.graph.evidence import EvidenceRegistry
+from app.graph.nodes.common import llm_args, traced
+from app.graph.prompts import load_prompt
+from app.graph.state import GraphContext, OfferState
+from app.llm import get_text
+from app.models.schemas import Draft, MatchReport, OfferSpec
+
+_CV = re.compile(r"<cv>\s*(.*?)\s*</cv>", re.DOTALL | re.IGNORECASE)
+_MSG = re.compile(r"<message>\s*(.*?)\s*(?:</message>|$)", re.DOTALL | re.IGNORECASE)
+_FENCE = re.compile(r"^```(?:markdown|md)?\s*|\s*```$", re.IGNORECASE)
+_FRONT = re.compile(r"\A---\s*\n.*?\n---\s*\n", re.DOTALL)
+LANG_NAME = {"pl": "Polish", "en": "English"}
+
+
+def parse_draft(text: str) -> tuple[str, str]:
+    cv_m, msg_m = _CV.search(text), _MSG.search(text)
+    if cv_m:
+        cv = cv_m.group(1)
+    elif msg_m:
+        cv = text[: msg_m.start()].replace("<cv>", "")
+    else:
+        cv = text
+    message = msg_m.group(1) if msg_m else ""
+    return _FENCE.sub("", cv.strip()).strip(), _FENCE.sub("", message.strip()).strip()
+
+
+def match_block(match: MatchReport, reg: EvidenceRegistry) -> str:
+    lines = [f"overall score: {match.overall_score}/100 — {match.summary}"]
+    for r in match.requirements:
+        labels = [lb for c in r.evidence_chunk_ids if (lb := reg.label(c))]
+        kind = "nice-to-have" if r.nice_to_have else "required"
+        path = f" | path: {r.graph_path.render()}" if r.graph_path and r.status == "transferable" else ""
+        lines.append(
+            f"- {r.requirement} ({kind}): {r.status}, {r.score}/100 — {r.rationale} [{', '.join(labels)}]{path}"
+        )
+    if match.strengths:
+        lines.append("strengths: " + "; ".join(match.strengths))
+    if match.gaps:
+        lines.append("gaps: " + "; ".join(match.gaps))
+    return "\n".join(lines)
+
+
+def offer_brief(offer: OfferSpec) -> str:
+    resp = "\n".join(f"- {r}" for r in offer.responsibilities[:8])
+    return f"title: {offer.title}\ncompany: {offer.company or '-'}\nseniority: {offer.seniority or '-'}\nresponsibilities:\n{resp}"
+
+
+async def load_base_cv(state: OfferState, runtime: Runtime[GraphContext]) -> str:
+    if state.get("profile_cv"):
+        return state["profile_cv"] or ""
+    tools = runtime.context.tools
+    docs = await tools.call("profile_kb", "list_documents")
+    cv_doc = next((d for d in docs if d.get("doc_type") == "cv"), None)
+    if cv_doc is None:
+        return ""
+    doc = await tools.call("profile_kb", "get_document", {"doc_id": cv_doc["id"]})
+    return _FRONT.sub("", doc.get("content", "")).strip()
+
+
+@traced("writer")
+async def writer(state: OfferState, runtime: Runtime[GraphContext]) -> dict[str, Any]:
+    offer, match = state.get("offer"), state.get("match")
+    assert offer is not None and match is not None
+    base_cv = await load_base_cv(state, runtime)
+    reg = EvidenceRegistry(state.get("evidence", []))
+    cited = [c for r in match.requirements for c in r.evidence_chunk_ids]
+    previous, review = state.get("draft"), state.get("review")
+    revision = previous.revision + 1 if previous else 0
+
+    parts = [
+        f"<offer>\n{offer_brief(offer)}\n</offer>",
+        f"<match_report>\n{match_block(match, reg)}\n</match_report>",
+        f"<base_cv>\n{base_cv}\n</base_cv>",
+        f"<evidence>\n{reg.render(max_chars=1200, limit=30)}\n</evidence>",
+    ]
+    if previous is not None:
+        parts.append(
+            f"<previous_draft>\n<cv>\n{previous.cv_markdown}\n</cv>\n<message>\n{previous.recruiter_message}\n</message>\n</previous_draft>"
+        )
+    if review is not None and not review.passed:
+        issues = "\n".join(
+            f"- [{i.severity}/{i.category}] {i.message}" + (f' ("{i.quote}")' if i.quote else "")
+            for i in review.issues
+        )
+        parts.append(f"<review_issues>\n{issues}\n</review_issues>")
+    if state.get("human_feedback"):
+        parts.append(f"<human_feedback>\n{state.get('human_feedback')}\n</human_feedback>")
+    parts.append(f"Write the CV and the message in {LANG_NAME[offer.language]}.")
+    _ = cited  # evidence cited by the match report is rendered first by the registry order
+
+    res = await get_text("writing", **llm_args(state)).ainvoke(
+        lambda provider: [
+            SystemMessage(content=load_prompt("writing", provider)),
+            HumanMessage(content="\n\n".join(parts)),
+        ]
+    )
+    cv, message = parse_draft(res.value)
+    draft = Draft(cv_markdown=cv, recruiter_message=message, language=offer.language, revision=revision)
+    note = f"writer: draft v{revision} ({len(cv.split())} words CV, {draft.message_words}-word message)"
+    return {"draft": draft, "profile_cv": base_cv, "usage": res.usage, "messages": [AIMessage(note)]}

@@ -100,3 +100,18 @@ Stages follow `docs/spec.md` §12. Decisions that go beyond the spec are in `doc
   title + company for pasted offers) and never wipes stored fields with empty values; every status change and
   re-save is appended to `status_history`; notes accumulate.
 - Integration tests: CRUD, de-duplication, history, invalid status, tool schemas.
+
+## Stage 8 — LangGraph graph (fake LLM)
+- `app/graph/state.py` (`OfferState`, run-scoped `GraphContext` via LangGraph `Runtime`), `builder.py`,
+  `checkpoint.py` (serializer with an explicit allowlist of state classes).
+- Nodes: `supervisor` (deterministic intake; LLM only for ambiguous text; owns the routing policy),
+  `offer_analyst` (fetch/parse via MCP, `OfferSpec` extraction, skill canonicalisation, system-owned `source_url`),
+  `profile_matcher` (per-requirement `graph_search`, bounded tool-calling research loop only for requirements without
+  evidence, structured assessment with E-labels, evidence-citation guardrail, deterministic overall score),
+  `writer` (tagged CV + message, offer language, revision-aware), `reviewer` (deterministic length/language/
+  coverage/over-claim checks + LLM grounding review), `human_approval` (`interrupt`; approve with edits / reject /
+  request changes with feedback, capped).
+- Prompts in `app/graph/prompts/*.md` (per-provider variants supported); offers always wrapped as
+  `<offer_document>` data.
+- 13 graph tests without keys: URL happy path to interrupt and approval with edits, review loop cap, human
+  revision, ambiguous input, fetch error, hybrid mode, research loop, budget stop, auto-approve.

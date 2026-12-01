@@ -58,3 +58,17 @@ Newest last. Each entry: what, why.
     profile: pgvector).
 21. **When the graph says `none`, plain text similarity is not offered as evidence** for that requirement; it
     would invite the matcher to over-claim.
+22. **Workflow first, agent where it pays.** Retrieval per requirement is deterministic (every requirement is
+    always checked, in parallel). The model gets tools only in a bounded research loop (≤ 2 rounds, ≤ 3 calls each)
+    and only for requirements retrieval found nothing for. Cheaper, testable, and still agentic where judgement helps.
+23. **Short evidence labels (E1, E2 …) instead of UUIDs** in prompts; every label a model returns is validated and
+    mapped back. A direct/transferable verdict without valid evidence is downgraded to missing (or given the
+    retrieval evidence that agrees with it).
+24. **Human approval has three outcomes**, not two: approve (optionally with edits), reject, or request changes
+    with free-text feedback that goes to the writer and through review again (max 3 per run). The spec's
+    `{approved, edits}` payload is still accepted.
+25. **The matcher never sees the raw offer text**, only the extracted requirements: one less place where
+    instructions hidden in an offer could act.
+26. **Expected failures end the run cleanly** (`UserFacingError`/tool errors → `state.error` → END) with a message the
+    user can act on ("domain not on the allowlist — paste the text instead"); unexpected ones surface as `error`
+    events and keep the last checkpoint.

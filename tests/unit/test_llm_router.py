@@ -147,7 +147,8 @@ async def test_tool_caller_binds_tools(fakes: dict[str, FakeChatModel]) -> None:
     fakes["primary"].responder = [call]
     res = await get_tool_caller("matching", tools=[{"name": "search"}]).ainvoke(MSGS)
     assert res.value.tool_calls[0]["name"] == "search"
-    assert fakes["primary"].bound_tools == [{"name": "search"}]
+    assert fakes["primary"].calls[-1]["tools"] == [{"name": "search"}]
+    assert fakes["primary"].bound_tools is None  # binding does not leak into later calls
 
 
 def test_get_model_and_runnable(fakes: dict[str, FakeChatModel]) -> None:

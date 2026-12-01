@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Offer Copilot</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%234f46e5'/><path d='M9 17l5 5 9-11' stroke='white' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header>
+  <div class="brand"><div class="logo">✓</div> Offer Copilot</div>
+  <nav>
+    <button data-view="analyze" class="active">Analyze</button>
+    <button data-view="history">History</button>
+    <button data-view="applications">Applications</button>
+  </nav>
+  <div class="spacer"></div>
+  <span class="pill" title="Spend of the current run">Run cost <span class="cost" id="costTop">$0.0000</span></span>
+  <span class="pill" id="health" title="Checking…"><span class="dot"></span><span id="healthText">health</span></span>
+</header>
+
+<main>
+<section id="view-analyze">
+  <div class="grid">
+    <aside>
+      <div class="card">
+        <h2>Job offer</h2>
+        <textarea id="input" placeholder="Paste a link to the offer (justjoin.it, nofluffjobs, pracuj.pl, LinkedIn …) or the full offer text."></textarea>
+        <div class="row" style="margin-top:10px">
+          <select id="profile" title="Model profile (config/models.yaml)"><option value="">default models</option></select>
+          <button class="btn primary" id="go">Analyze</button>
+        </div>
+        <details>
+          <summary>Advanced: retrieval and per-task models</summary>
+          <div class="row" style="margin-top:8px">
+            <label class="hint" for="retrieval" style="white-space:nowrap">Retrieval</label>
+            <select id="retrieval"><option value="graph">GraphRAG (graph + hybrid search)</option><option value="hybrid">Plain hybrid RAG</option></select>
+          </div>
+          <p class="hint">Override the model for one task, e.g. <code>anthropic:claude-opus-5-5</code>, or with a fallback:
+            <code>ollama:qwen3.5:2b|anthropic:claude-haiku-5-5</code>. Empty = the profile's choice (shown as placeholder).</p>
+          <div class="overrides" id="overrides"></div>
+        </details>
+        <p class="hint" style="margin-top:10px">⌘/Ctrl + Enter to analyze. Nothing is sent to employers: you approve every application.</p>
+      </div>
+
+      <div class="card">
+        <h2>Pipeline <span class="hint right" id="runIdLabel"></span></h2>
+        <ul class="steps" id="steps"></ul>
+      </div>
+
+      <div class="card">
+        <h2>Activity</h2>
+        <div id="log"><span class="hint">Tool and model calls appear here as they happen.</span></div>
+      </div>
+    </aside>
+
+    <section id="results">
+      <div id="banner"></div>
+      <div class="card empty" id="emptyState">
+        <div class="big">🧭</div>
+        <div><b>Paste an offer to start.</b></div>
+        <div class="hint">The copilot extracts the requirements, checks each one against your profile's knowledge graph
+          (direct, transferable or missing — with evidence), writes a tailored CV and message, has them reviewed,
+          and waits for your approval before saving anything.</div>
+      </div>
+
+      <div class="card hidden" id="offerCard">
+        <h2>Offer</h2>
+        <h3 id="offerTitle"></h3>
+        <div class="hint" id="offerSub"></div>
+        <div class="facts" id="offerFacts"></div>
+      </div>
+
+      <div class="card hidden" id="matchCard">
+        <h2>Match</h2>
+        <div class="score-wrap">
+          <div class="ring" id="ring"><span id="score">–</span></div>
+          <div>
+            <div id="matchSummary"></div>
+            <div class="facts" id="matchCounts"></div>
+          </div>
+        </div>
+        <div class="split" style="margin-top:12px">
+          <div><b>Strengths</b><ul id="strengths" class="issues"></ul></div>
+          <div><b>Gaps</b><ul id="gaps" class="issues"></ul></div>
+        </div>
+        <table style="margin-top:14px">
+          <thead><tr><th>Requirement</th><th>Status</th><th>Score</th><th>Why</th></tr></thead>
+          <tbody id="reqs"></tbody>
+        </table>
+        <p class="hint">Click a row to see the profile evidence behind it.</p>
+      </div>
+
+      <div class="card hidden" id="draftCard">
+        <h2>Tailored application <span class="hint plain" id="draftMeta"></span></h2>
+        <div id="reviewBox"></div>
+        <div class="tabs" id="draftTabs">
+          <button data-tab="cv" class="active">CV</button>
+          <button data-tab="msg">Message to recruiter</button>
+        </div>
+        <div data-pane="cv">
+          <div class="split">
+            <textarea id="cvEdit" spellcheck="true" aria-label="CV markdown"></textarea>
+            <div class="md" id="cvPreview" aria-label="CV preview"></div>
+          </div>
+        </div>
+        <div data-pane="msg" class="hidden">
+          <textarea id="msgEdit" aria-label="Recruiter message"></textarea>
+          <div class="row" style="justify-content:space-between;margin-top:6px">
+            <span class="wc" id="wc"></span>
+            <button class="btn" id="copyMsg">Copy message</button>
+          </div>
+        </div>
+        <div class="actions" id="approvalActions">
+          <button class="btn good" id="approve">Approve &amp; save</button>
+          <button class="btn" id="revise">Request changes…</button>
+          <button class="btn danger" id="reject">Reject</button>
+          <span class="spacer"></span>
+          <a class="btn" id="downloadCv" href="#" download>Download .md</a>
+        </div>
+        <div id="feedbackBox">
+          <textarea id="feedback" placeholder="What should change? e.g. “Shorter summary, lead with the MCP work, Polish please.”" style="min-height:70px"></textarea>
+          <div class="row" style="margin-top:8px"><button class="btn primary" id="sendFeedback">Send to writer</button><span class="hint" id="revLeft"></span></div>
+        </div>
+      </div>
+    </section>
+  </div>
+</section>
+
+<section id="view-history" class="hidden">
+  <div class="card">
+    <h2>Recent runs</h2>
+    <table><thead><tr><th>When</th><th>Offer</th><th>Status</th><th>Match</th><th>Cost</th></tr></thead><tbody id="runsBody"></tbody></table>
+  </div>
+</section>
+
+<section id="view-applications" class="hidden">
+  <div class="card">
+    <h2>Applications</h2>
+    <table><thead><tr><th>Updated</th><th>Role</th><th>Company</th><th>Match</th><th>Status</th><th></th></tr></thead><tbody id="appsBody"></tbody></table>
+  </div>
+</section>
+</main>
+<div class="toast" id="toast"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

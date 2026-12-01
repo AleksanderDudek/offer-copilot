@@ -72,3 +72,11 @@ Newest last. Each entry: what, why.
 26. **Expected failures end the run cleanly** (`UserFacingError`/tool errors → `state.error` → END) with a message the
     user can act on ("domain not on the allowlist — paste the text instead"); unexpected ones surface as `error`
     events and keep the last checkpoint.
+27. **An SSE stream ends when the run comes to rest** (awaiting approval / done / error); the client opens a new one
+    after resuming, from the last sequence number. Streams are finite, replayable from Postgres, and testable.
+28. **Every MCP session has an owner task.** anyio cancel scopes must be exited in the task that entered them;
+    request handlers and test fixtures run in other tasks, so they only use the session and signal reconnects.
+29. **Runs interrupted by a restart become "error, retryable"**, and `POST /runs/{id}/retry` continues from the last
+    checkpoint instead of starting over (and paying again).
+30. **The UI never renders HTML strings.** Offer text and model output are untrusted; the page builds DOM nodes
+    (including the markdown preview), so there is nothing to sanitise.

@@ -1,0 +1,395 @@
+"""Run manager: drives graph runs in the background and turns them into an event stream.
+
+* Each run is a LangGraph thread (``thread_id = run_id``) checkpointed in Postgres, so an approval can be
+  resumed after a restart.
+* Events (node/tool/LLM/approval/done/error) get a per-run sequence number, are kept in memory for live
+  subscribers and persisted to ``run_events`` so the stream can be replayed later (``?after=<seq>``).
+* A stream ends when the run comes to rest (awaiting approval, done, error); the client opens a new one
+  after resuming. Spend is capped per run (``MAX_COST_PER_RUN_USD``), across resumes.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import uuid
+from collections.abc import AsyncIterator
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any, Literal
+
+from langgraph.types import Command
+from psycopg.types.json import Jsonb
+from psycopg_pool import AsyncConnectionPool
+from pydantic import BaseModel, Field, field_validator
+
+from app.config import Settings
+from app.graph.state import GraphContext
+from app.llm import BudgetExceededError, budget_scope, summarize_usage
+from app.llm.capabilities import errors, validate_models_config
+from app.llm.config import ConfigError, get_models_config
+from app.llm.registry import resolve_profile
+from app.mcp_client import ToolGateway
+from app.observability import bind_emitter
+
+log = logging.getLogger(__name__)
+
+REST_EVENTS = frozenset({"awaiting_approval", "done", "error"})
+RunStatus = Literal["running", "awaiting_approval", "done", "rejected", "error"]
+
+
+class RunOptions(BaseModel):
+    retrieval_mode: Literal["graph", "hybrid"] = "graph"
+    research: bool = True
+    auto_approve: bool | None = None
+
+
+class RunRequest(BaseModel):
+    input: str = Field(min_length=1, max_length=60_000, description="Offer URL or offer text.")
+    model_profile: str | None = None
+    model_overrides: dict[str, str] = Field(default_factory=dict)
+    options: RunOptions = Field(default_factory=RunOptions)
+
+
+class ResumeRequest(BaseModel):
+    approved: bool | None = None
+    action: Literal["approve", "reject", "revise"] | None = None
+    edits: dict[str, str] = Field(default_factory=dict)
+    feedback: str | None = Field(default=None, max_length=4000)
+
+    @field_validator("edits")
+    @classmethod
+    def _known_fields(cls, v: dict[str, str]) -> dict[str, str]:
+        unknown = set(v) - {"cv_markdown", "recruiter_message"}
+        if unknown:
+            raise ValueError(f"unknown edit fields: {sorted(unknown)}")
+        return v
+
+    def payload(self) -> dict[str, Any]:
+        action = self.action or ("approve" if self.approved else "reject")
+        return {"action": action, "edits": self.edits, "feedback": self.feedback}
+
+
+class RunConflictError(RuntimeError):
+    pass
+
+
+class RunNotFoundError(LookupError):
+    pass
+
+
+@dataclass
+class _Live:
+    events: list[dict[str, Any]] = field(default_factory=list)
+    subscribers: set[asyncio.Queue[dict[str, Any]]] = field(default_factory=set)
+    task: asyncio.Task[None] | None = None
+    seq: int = 0
+
+
+class RunManager:
+    def __init__(
+        self, pool: AsyncConnectionPool[Any], graph: Any, tools: ToolGateway, settings: Settings
+    ) -> None:
+        self.pool = pool
+        self.graph = graph
+        self.tools = tools
+        self.settings = settings
+        self._live: dict[str, _Live] = {}
+        self._writes: set[asyncio.Task[None]] = set()
+
+    # ---- lifecycle ---------------------------------------------------------------------------
+
+    async def recover(self) -> int:
+        """Runs that were mid-flight when the process stopped cannot continue by themselves."""
+        async with self.pool.connection() as conn:
+            cur = await conn.execute(
+                """UPDATE runs SET status = 'error', updated_at = now(),
+                     error = 'The server restarted during this run. Use Retry to continue from the last completed step.'
+                   WHERE status = 'running' RETURNING id"""
+            )
+            return len(await cur.fetchall())
+
+    async def shutdown(self) -> None:
+        tasks = [lv.task for lv in self._live.values() if lv.task and not lv.task.done()]
+        for t in tasks:
+            t.cancel()
+        await asyncio.gather(*tasks, *self._writes, return_exceptions=True)
+
+    # ---- commands ----------------------------------------------------------------------------
+
+    def validate_models(self, profile: str | None, overrides: dict[str, str]) -> None:
+        cfg = get_models_config()
+        issues = validate_models_config(cfg, profile=resolve_profile(profile), overrides=overrides)
+        errs = errors(issues)
+        if errs:
+            raise ConfigError("; ".join(f"{i.task or '-'} / {i.model or '-'}: {i.message}" for i in errs))
+
+    async def create(self, req: RunRequest) -> str:
+        self.validate_models(req.model_profile, req.model_overrides)
+        run_id = uuid.uuid4().hex[:16]
+        async with self.pool.connection() as conn:
+            await conn.execute(
+                """INSERT INTO runs (id, input, status, model_profile, model_overrides, options)
+                   VALUES (%s, %s, 'running', %s, %s, %s)""",
+                (
+                    run_id,
+                    req.input,
+                    req.model_profile,
+                    Jsonb(req.model_overrides),
+                    Jsonb(req.options.model_dump()),
+                ),
+            )
+        state = {
+            "run_id": run_id,
+            "input": req.input,
+            "model_overrides": req.model_overrides,
+            "model_profile": req.model_profile,
+            "options": req.options.model_dump(exclude_none=True),
+            "review_rounds": 0,
+            "human_revisions": 0,
+        }
+        self._start(run_id, state, spent=0.0)
+        return run_id
+
+    async def resume(self, run_id: str, req: ResumeRequest) -> None:
+        row = await self._row(run_id)
+        if row["status"] != "awaiting_approval":
+            raise RunConflictError(f"run is {row['status']}, not awaiting approval")
+        await self._set(run_id, status="running")
+        self._start(run_id, Command(resume=req.payload()), spent=float(row["cost_usd"]))
+
+    async def retry(self, run_id: str) -> None:
+        """Continue a failed run from its last checkpoint (re-runs the step that failed)."""
+        row = await self._row(run_id)
+        if row["status"] != "error":
+            raise RunConflictError(f"run is {row['status']}; only failed runs can be retried")
+        snapshot = await self.graph.aget_state(self._config(run_id))
+        if not snapshot.next:
+            raise RunConflictError(
+                "nothing to retry: the run finished (e.g. rejected input); start a new run"
+            )
+        await self._set(run_id, status="running", error=None)
+        self._start(run_id, None, spent=float(row["cost_usd"]))
+
+    # ---- driving -----------------------------------------------------------------------------
+
+    def _config(self, run_id: str) -> dict[str, Any]:
+        return {"configurable": {"thread_id": run_id}, "recursion_limit": self.settings.graph_recursion_limit}
+
+    def _start(self, run_id: str, graph_input: Any, spent: float) -> None:
+        live = self._live.setdefault(run_id, _Live())
+        if live.task and not live.task.done():
+            raise RunConflictError("run is already executing")
+        live.task = asyncio.create_task(self._drive(run_id, graph_input, spent), name=f"run-{run_id}")
+
+    async def _drive(self, run_id: str, graph_input: Any, spent: float) -> None:
+        config = self._config(run_id)
+        ctx = GraphContext(tools=self.tools, max_human_revisions=self.settings.max_human_revisions)
+        status: RunStatus = "error"
+        error: str | None = None
+        terminal: tuple[str, dict[str, Any]] | None = None
+        with bind_emitter(lambda t, d: self.emit(run_id, t, d), run_id):
+            await self._sync_seq(run_id)
+            try:
+                with budget_scope(self.settings.max_cost_per_run_usd, spent):
+                    async for _ in self.graph.astream(
+                        graph_input, config, context=ctx, stream_mode="updates"
+                    ):
+                        pass
+                snapshot = await self.graph.aget_state(config)
+                values = snapshot.values
+                if snapshot.interrupts:
+                    status = "awaiting_approval"
+                    terminal = ("awaiting_approval", snapshot.interrupts[0].value)
+                elif values.get("error"):
+                    error = values["error"]
+                    terminal = ("error", {"message": error, "recoverable": False})
+                else:
+                    status = "done" if values.get("approved") else "rejected"
+                    terminal = (
+                        "done",
+                        {
+                            "approved": bool(values.get("approved")),
+                            "application_id": values.get("application_id"),
+                            "cost": summarize_usage(values.get("usage", []))["total"],
+                        },
+                    )
+            except BudgetExceededError as exc:
+                error = str(exc)
+                terminal = ("error", {"message": error, "recoverable": False})
+            except asyncio.CancelledError:
+                error = "The server stopped during this run. Use Retry to continue."
+                raise
+            except Exception as exc:
+                log.exception("run failed")
+                error = f"{type(exc).__name__}: {exc}"[:1000]
+                terminal = ("error", {"message": error, "recoverable": True})
+            finally:
+                # Persist the outcome before announcing it: a client reacting to the event reads fresh state.
+                await self._finish(run_id, status, error)
+                if terminal:
+                    self.emit(run_id, *terminal)
+                    await asyncio.gather(*self._writes, return_exceptions=True)
+
+    async def _finish(self, run_id: str, status: RunStatus, error: str | None) -> None:
+        try:
+            snapshot = await self.graph.aget_state(self._config(run_id))
+            values = snapshot.values
+        except Exception:
+            values = {}
+        offer, match = values.get("offer"), values.get("match")
+        cost = summarize_usage(values.get("usage", []))["total"]["cost_usd"]
+        await self._set(
+            run_id,
+            status=status,
+            error=error,
+            title=offer.title if offer else None,
+            company=offer.company if offer else None,
+            match_score=match.overall_score if match else None,
+            cost_usd=cost,
+        )
+        await asyncio.gather(*self._writes, return_exceptions=True)
+
+    # ---- events ------------------------------------------------------------------------------
+
+    async def _sync_seq(self, run_id: str) -> None:
+        live = self._live.setdefault(run_id, _Live())
+        async with self.pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT coalesce(max(seq), 0) AS s FROM run_events WHERE run_id = %s", (run_id,)
+            )
+            row = await cur.fetchone()
+        live.seq = max(live.seq, int(row["s"]) if row else 0)
+
+    def emit(self, run_id: str, event_type: str, data: dict[str, Any]) -> None:
+        live = self._live.setdefault(run_id, _Live())
+        live.seq += 1
+        event = {
+            "seq": live.seq,
+            "type": event_type,
+            "ts": datetime.now(UTC).isoformat(timespec="milliseconds"),
+            "data": data,
+        }
+        live.events.append(event)
+        for q in list(live.subscribers):
+            q.put_nowait(event)
+        task = asyncio.get_running_loop().create_task(self._persist(run_id, event))
+        self._writes.add(task)
+        task.add_done_callback(self._writes.discard)
+
+    async def _persist(self, run_id: str, event: dict[str, Any]) -> None:
+        try:
+            async with self.pool.connection() as conn:
+                await conn.execute(
+                    "INSERT INTO run_events (run_id, seq, type, data) VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING",
+                    (run_id, event["seq"], event["type"], Jsonb(event["data"])),
+                )
+        except Exception:
+            log.exception("could not persist event")
+
+    async def events(self, run_id: str, after: int = 0) -> AsyncIterator[dict[str, Any]]:
+        """Replay events after ``after``, then follow live ones until the run comes to rest."""
+        row = await self._row(run_id)
+        live = self._live.setdefault(run_id, _Live())
+        queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+        live.subscribers.add(queue)
+        try:
+            async with self.pool.connection() as conn:
+                cur = await conn.execute(
+                    "SELECT seq, type, data, ts FROM run_events WHERE run_id = %s AND seq > %s ORDER BY seq",
+                    (run_id, after),
+                )
+                stored = [
+                    {
+                        "seq": r["seq"],
+                        "type": r["type"],
+                        "data": r["data"],
+                        "ts": r["ts"].isoformat(timespec="milliseconds"),
+                    }
+                    for r in await cur.fetchall()
+                ]
+            seen = after
+            history = {e["seq"]: e for e in stored} | {e["seq"]: e for e in live.events if e["seq"] > after}
+            last_type = None
+            for seq in sorted(history):
+                yield history[seq]
+                seen, last_type = seq, history[seq]["type"]
+            running = live.task is not None and not live.task.done()
+            if not running and (row["status"] != "running" or last_type in REST_EVENTS):
+                return
+            while True:
+                try:
+                    event = await asyncio.wait_for(queue.get(), timeout=15)
+                except TimeoutError:
+                    yield {"type": "ping"}
+                    continue
+                if event["seq"] <= seen:
+                    continue
+                seen = event["seq"]
+                yield event
+                if event["type"] in REST_EVENTS:
+                    return
+        finally:
+            live.subscribers.discard(queue)
+
+    # ---- queries -----------------------------------------------------------------------------
+
+    async def _row(self, run_id: str) -> dict[str, Any]:
+        async with self.pool.connection() as conn:
+            cur = await conn.execute("SELECT * FROM runs WHERE id = %s", (run_id,))
+            row = await cur.fetchone()
+        if row is None:
+            raise RunNotFoundError(run_id)
+        return dict(row)
+
+    async def _set(self, run_id: str, **fields: Any) -> None:
+        cols = ", ".join(f"{k} = %({k})s" for k in fields)
+        async with self.pool.connection() as conn:
+            await conn.execute(
+                f"UPDATE runs SET {cols}, updated_at = now() WHERE id = %(id)s", {**fields, "id": run_id}
+            )
+
+    async def get(self, run_id: str) -> dict[str, Any]:
+        row = await self._row(run_id)
+        snapshot = await self.graph.aget_state(self._config(run_id))
+        v = snapshot.values or {}
+
+        def dump(x: Any) -> Any:
+            return x.model_dump(mode="json") if hasattr(x, "model_dump") else x
+
+        return {
+            "run_id": run_id,
+            "status": row["status"],
+            "error": row["error"],
+            "created_at": row["created_at"].isoformat(),
+            "updated_at": row["updated_at"].isoformat(),
+            "input": row["input"],
+            "model_profile": row["model_profile"],
+            "model_overrides": row["model_overrides"],
+            "options": row["options"],
+            "next": list(snapshot.next),
+            "awaiting": snapshot.interrupts[0].value if snapshot.interrupts else None,
+            "offer": dump(v.get("offer")),
+            "match": dump(v.get("match")),
+            "evidence": [dump(e) for e in v.get("evidence", [])],
+            "draft": dump(v.get("draft")),
+            "review": dump(v.get("review")),
+            "review_rounds": v.get("review_rounds", 0),
+            "human_revisions": v.get("human_revisions", 0),
+            "decision": v.get("decision"),
+            "approved": v.get("approved"),
+            "application_id": v.get("application_id"),
+            "usage": summarize_usage(v.get("usage", [])),
+            "trail": [str(m.content) for m in v.get("messages", [])],
+        }
+
+    async def list(self, limit: int = 30) -> list[dict[str, Any]]:
+        async with self.pool.connection() as conn:
+            cur = await conn.execute(
+                """SELECT id AS run_id, status, title, company, match_score, cost_usd, error, created_at,
+                          left(input, 140) AS input
+                   FROM runs ORDER BY created_at DESC LIMIT %s""",
+                (limit,),
+            )
+            rows = await cur.fetchall()
+        return [{**r, "created_at": r["created_at"].isoformat()} for r in rows]

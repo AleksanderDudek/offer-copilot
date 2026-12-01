@@ -46,6 +46,11 @@ async def test_stdio_round_trip(clean_db: AsyncConnectionPool[Any], migrated_url
             with pytest.raises(ToolCallError, match="allowlist"):
                 await gw.call("offers", "fetch_offer", {"url": "https://evil.example.org/job"})
 
+        # a reconnect replaces the session (new subprocess) and calls keep working
+        await gw._reconnect("offers")
+        again = await gw.call("offers", "parse_offer", {"html": "<main><h1>Again</h1></main>"})
+        assert again["title"] == "Again"
+
         tools = await gw.langchain_tools("profile_kb", ["search", "explain_path"])
         assert sorted(t.name for t in tools) == ["explain_path", "search"]
         health = await gw.health()
@@ -57,4 +62,4 @@ async def test_stdio_round_trip(clean_db: AsyncConnectionPool[Any], migrated_url
         ("tool_called", "list_documents", True),
         ("tool_called", "parse_offer", True),
         ("tool_called", "fetch_offer", False),
-    ]
+    ]  # (the post-reconnect call ran outside the emitter scope)

@@ -127,3 +127,24 @@ Stages follow `docs/spec.md` §12. Decisions that go beyond the spec are in `doc
 - Fixes from that run: lenient skill-name resolution (`Model Context Protocol (MCP)`, `LLM evaluation practices`),
   assessment↔requirement matching tolerant to numbering/renaming, explanations list projects only, recruiter
   message explicitly first-person, empty "unsupported claims" ignored.
+
+## Stage 10 — API, SSE, checkpointer, web UI
+- `app/main.py`: lifespan = logging → model-config validation (invalid config stops startup) → migrations → pool →
+  `AsyncPostgresSaver` (state classes allow-listed) → MCP gateway → graph → run manager (marks runs interrupted by a
+  restart as failed-but-retryable).
+- `app/api/runs.py`: background run driver with per-run USD budget across resumes; events (`node_started`,
+  `node_finished`, `tool_called`, `llm_called` with tokens/cost, `llm_fallback`, `awaiting_approval`, `done`, `error`)
+  sequenced, persisted to `run_events`, replayable (`?after=` / `Last-Event-ID`); outcome persisted before the
+  terminal event is announced.
+- `app/api/routes.py`: `POST /runs` (profile, per-task overrides, retrieval mode), `GET /runs`, `GET /runs/{id}`
+  (state + cost per task/model), `GET /runs/{id}/events` (SSE), `POST /runs/{id}/resume` (approve with edits /
+  reject / revise with feedback), `POST /runs/{id}/retry`, `GET /runs/{id}/cv.md`, `GET/PATCH /applications`,
+  `GET /models`, `GET /health` (DB, MCP ping, model validity, knowledge-base stats, re-index warning),
+  `POST/GET /admin/rebuild-graph` (Bearer `ADMIN_TOKEN`).
+- `app/mcp_client.py`: each MCP session owned by its own task (anyio enter/exit rule), reconnect by signal.
+- Web UI (`app/api/static/`, no build step, DOM-only rendering — no HTML strings): pipeline stepper with time and cost
+  per step, live activity log, offer facts, match score ring + requirement table (status chips, score bars, graph
+  paths, evidence on click), editable CV with live preview, message with 120-word counter, approve / request changes /
+  reject, CV download, history, application tracker with status changes, per-task model overrides, health pill.
+- E2E tests over HTTP with real Postgres and real MCP servers (fake LLM): full approve flow, revise then reject,
+  errors, health, admin auth, static assets.

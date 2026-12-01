@@ -1,9 +1,12 @@
 """Tool gateway: the only way graph nodes reach data or the network (MCP servers).
 
 ``MCPToolGateway`` keeps one long-lived MCP session per server (stdio subprocesses locally, streamable
-HTTP in compose) opened through ``langchain-mcp-adapters``. Nodes call tools deterministically with
-``call(server, tool, args)`` or hand LangChain tools to a model for bounded agent loops. Each call emits
-a ``tool_called`` event and a JSON log line.
+HTTP in compose), opened through ``langchain-mcp-adapters``. Each session is owned by its own task:
+anyio requires a session to be entered and exited in the same task, so callers never touch the context
+managers - they use the live session, and a reconnect is a signal to the owner task.
+
+Nodes call tools deterministically with ``call(server, tool, args)`` or hand LangChain tools to a model
+for bounded agent loops. Each call emits a ``tool_called`` event and a JSON log line.
 """
 
 from __future__ import annotations
@@ -15,7 +18,7 @@ import os
 import sys
 import time
 from collections.abc import Sequence
-from contextlib import AsyncExitStack
+from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from langchain_core.tools import BaseTool
@@ -70,33 +73,75 @@ def _summarise(args: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+@dataclass
+class _Slot:
+    """One MCP server connection, owned by a single task."""
+
+    ready: asyncio.Event = field(default_factory=asyncio.Event)
+    wake: asyncio.Event = field(default_factory=asyncio.Event)
+    stopping: bool = False
+    session: ClientSession | None = None
+    tools: list[BaseTool] = field(default_factory=list)
+    error: BaseException | None = None
+    task: asyncio.Task[None] | None = None
+
+
 class MCPToolGateway:
-    def __init__(self, connections: dict[str, Any]) -> None:
+    def __init__(self, connections: dict[str, Any], connect_timeout: float = 60.0) -> None:
         self.connections = connections
         self.client = MultiServerMCPClient(connections)
-        self._stack: AsyncExitStack | None = None
-        self._sessions: dict[str, ClientSession] = {}
-        self._tools: dict[str, list[BaseTool]] = {}
-        self._locks = {name: asyncio.Lock() for name in connections}
+        self.connect_timeout = connect_timeout
+        self._slots: dict[str, _Slot] = {}
+
+    # ---- connection lifecycle --------------------------------------------------------------------
+
+    async def _own(self, name: str, slot: _Slot) -> None:
+        while True:
+            slot.wake.clear()
+            try:
+                async with self.client.session(name) as session:
+                    slot.tools = await load_mcp_tools(session, server_name=name)
+                    slot.session, slot.error = session, None
+                    slot.ready.set()
+                    await slot.wake.wait()
+            except Exception as exc:
+                slot.error = exc
+                slot.ready.set()
+                log.warning("mcp server unavailable", extra={"server": name, "error": repr(exc)[:300]})
+                if not slot.stopping:
+                    await slot.wake.wait()  # reconnect only when a caller asks for it
+            finally:
+                slot.session = None
+            if slot.stopping:
+                return
 
     async def start(self) -> None:
-        self._stack = AsyncExitStack()
         for name in self.connections:
-            await self._open(name)
+            slot = self._slots[name] = _Slot()
+            slot.task = asyncio.create_task(self._own(name, slot), name=f"mcp-{name}")
+        async with asyncio.timeout(self.connect_timeout):
+            await asyncio.gather(*(s.ready.wait() for s in self._slots.values()))
+        failed = {n: repr(s.error) for n, s in self._slots.items() if s.session is None}
+        if failed:
+            await self.close()
+            raise RuntimeError(f"MCP servers failed to start: {failed}")
 
-    async def _open(self, name: str) -> ClientSession:
-        assert self._stack is not None, "call start() first"
-        session = await self._stack.enter_async_context(self.client.session(name))
-        self._sessions[name] = session
-        self._tools[name] = await load_mcp_tools(session, server_name=name)
-        return session
+    async def _reconnect(self, name: str) -> ClientSession:
+        slot = self._slots[name]
+        slot.ready.clear()
+        slot.wake.set()
+        async with asyncio.timeout(self.connect_timeout):
+            await slot.ready.wait()
+        if slot.session is None:
+            raise ToolCallError(name, "-", f"reconnect failed: {slot.error!r}")
+        return slot.session
 
     async def close(self) -> None:
-        if self._stack is not None:
-            await self._stack.aclose()
-        self._stack = None
-        self._sessions.clear()
-        self._tools.clear()
+        for slot in self._slots.values():
+            slot.stopping = True
+            slot.wake.set()
+        await asyncio.gather(*(s.task for s in self._slots.values() if s.task), return_exceptions=True)
+        self._slots.clear()
 
     async def __aenter__(self) -> MCPToolGateway:
         await self.start()
@@ -105,19 +150,20 @@ class MCPToolGateway:
     async def __aexit__(self, *exc: object) -> None:
         await self.close()
 
+    # ---- calls -----------------------------------------------------------------------------------
+
     async def call(self, server: str, tool: str, args: dict[str, Any] | None = None) -> Any:
         args = args or {}
         started = time.monotonic()
         try:
             result = await self._call_once(server, tool, args)
         except ToolCallError as exc:
-            self._report(server, tool, args, started, str(exc.message))
+            self._report(server, tool, args, started, exc.message)
             raise
         except Exception as exc:  # transport failure: reopen the session once and retry
             log.warning("mcp session failed, reconnecting", extra={"server": server, "error": repr(exc)})
             try:
-                async with self._locks[server]:
-                    await self._open(server)
+                await self._reconnect(server)
                 result = await self._call_once(server, tool, args)
             except ToolCallError as exc2:
                 self._report(server, tool, args, started, exc2.message)
@@ -129,9 +175,10 @@ class MCPToolGateway:
         return result
 
     async def _call_once(self, server: str, tool: str, args: dict[str, Any]) -> Any:
-        session = self._sessions.get(server)
-        if session is None:
-            raise ToolCallError(server, tool, "server not connected")
+        slot = self._slots.get(server)
+        if slot is None:
+            raise ToolCallError(server, tool, "unknown MCP server")
+        session = slot.session or await self._reconnect(server)
         result = await session.call_tool(tool, args)
         text = "\n".join(getattr(c, "text", "") for c in result.content if getattr(c, "type", "") == "text")
         if result.isError:
@@ -150,23 +197,31 @@ class MCPToolGateway:
         self, server: str, tool: str, args: dict[str, Any], started: float, error: str | None
     ) -> None:
         ms = int((time.monotonic() - started) * 1000)
-        payload = {"server": server, "tool": tool, "args": _summarise(args), "ms": ms, "ok": error is None}
+        payload: dict[str, Any] = {
+            "server": server,
+            "tool": tool,
+            "args": _summarise(args),
+            "ms": ms,
+            "ok": error is None,
+        }
         if error:
             payload["error"] = error[:300]
         emit("tool_called", payload)
         log.info("tool call", extra=payload)
 
     async def langchain_tools(self, server: str, names: Sequence[str]) -> list[BaseTool]:
-        tools = self._tools.get(server, [])
-        return [t for t in tools if t.name in names]
+        slot = self._slots.get(server)
+        return [t for t in (slot.tools if slot else []) if t.name in names]
 
     async def health(self) -> dict[str, Any]:
         out: dict[str, Any] = {}
-        for name, session in self._sessions.items():
+        for name, slot in self._slots.items():
+            if slot.session is None:
+                continue
             try:
                 async with asyncio.timeout(5):
-                    await session.send_ping()
-                out[name] = {"ok": True, "tools": [t.name for t in self._tools.get(name, [])]}
+                    await slot.session.send_ping()
+                out[name] = {"ok": True, "tools": [t.name for t in slot.tools]}
             except Exception as exc:
                 out[name] = {"ok": False, "error": repr(exc)[:200]}
         for name in self.connections:

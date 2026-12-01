@@ -1,0 +1,1624 @@
+{
+  "kind": "ablation",
+  "created_at": "20261201T163519Z",
+  "meta": {
+    "mode": "pipeline",
+    "profile": "local",
+    "models_label": "offer_extraction=qwen3.5:2b, matching=qwen3.5:2b, writing=qwen3.5:2b",
+    "cases": 6
+  },
+  "arms": {
+    "hybrid RAG": {
+      "cases": 6,
+      "failed": 0,
+      "extraction_precision": 0.940883190883191,
+      "extraction_recall": 0.9130291005291005,
+      "extraction_f1": 0.9252421652421652,
+      "status_accuracy": 0.7281746031746031,
+      "transferable_accuracy": 0.0,
+      "grounding": 0.9553571428571428,
+      "coverage": 0.8472727272727273,
+      "cost_per_run_usd": 0.0,
+      "total_cost_usd": 0.0,
+      "latency_p50_s": 113.84252787500736,
+      "latency_p95_s": 289.6605026659963,
+      "missing_accuracy": 0.8571428571428571
+    },
+    "GraphRAG": {
+      "cases": 6,
+      "failed": 0,
+      "extraction_precision": 0.940883190883191,
+      "extraction_recall": 0.9130291005291005,
+      "extraction_f1": 0.9252421652421652,
+      "status_accuracy": 0.9206349206349206,
+      "transferable_accuracy": 1.0,
+      "grounding": 0.9825514874141876,
+      "coverage": 0.9333333333333333,
+      "cost_per_run_usd": 0.0,
+      "total_cost_usd": 0.0,
+      "latency_p50_s": 116.08715854202455,
+      "latency_p95_s": 503.4532618749945,
+      "missing_accuracy": 0.9285714285714286
+    }
+  },
+  "results": {
+    "hybrid RAG": [
+      {
+        "case_id": "jjit-senior-agentic-ai-engineer-claude",
+        "ok": true,
+        "error": null,
+        "extraction": {
+          "precision": 0.9230769230769231,
+          "recall": 1.0,
+          "f1": 0.9600000000000001
+        },
+        "status": {
+          "accuracy": 0.9166666666666666,
+          "transferable_accuracy": 0.0,
+          "rows": [
+            {
+              "skill": "Python",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "Claude API",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "LangGraph",
+              "expected": "transferable",
+              "got": "missing",
+              "ok": false
+            },
+            {
+              "skill": "Model Context Protocol",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "RAG",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "Multi-agent systems",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "LLM evaluation",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "Docker",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "AWS",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "Kubernetes",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "TypeScript",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "Neo4j",
+              "expected": "missing",
+              "got": "missing",
+              "ok": true
+            }
+          ]
+        },
+        "grounding": 1.0,
+        "unsupported_claims": [],
+        "coverage": 0.6363636363636364,
+        "overall_score": 88,
+        "review_rounds": 2,
+        "cost_usd": 0.0,
+        "latency_s": 111.59807566701784,
+        "usage": {
+          "total": {
+            "calls": 7,
+            "input_tokens": 21998,
+            "output_tokens": 11956,
+            "cost_usd": 0.0,
+            "latency_ms": 298037
+          },
+          "by_task": {
+            "offer_extraction": {
+              "calls": 1,
+              "input_tokens": 694,
+              "output_tokens": 549,
+              "cost_usd": 0.0,
+              "latency_ms": 14290
+            },
+            "matching": {
+              "calls": 1,
+              "input_tokens": 2564,
+              "output_tokens": 1517,
+              "cost_usd": 0.0,
+              "latency_ms": 37918
+            },
+            "writing": {
+              "calls": 2,
+              "input_tokens": 8180,
+              "output_tokens": 1337,
+              "cost_usd": 0.0,
+              "latency_ms": 36460
+            },
+            "review": {
+              "calls": 2,
+              "input_tokens": 7997,
+              "output_tokens": 553,
+              "cost_usd": 0.0,
+              "latency_ms": 21452
+            },
+            "judge": {
+              "calls": 1,
+              "input_tokens": 2563,
+              "output_tokens": 8000,
+              "cost_usd": 0.0,
+              "latency_ms": 187917
+            }
+          },
+          "by_model": {
+            "ollama:qwen3.5:2b": {
+              "calls": 7,
+              "input_tokens": 21998,
+              "output_tokens": 11956,
+              "cost_usd": 0.0,
+              "latency_ms": 298037
+            }
+          }
+        }
+      },
+      {
+        "case_id": "pl-senior-python-fastapi-fintech",
+        "ok": true,
+        "error": "judge failed: AllModelsFailedError: all models failed for task 'judge': ollama:qwen3.5:2b: StructuredOutputError: invalid structured output after repair: Expecting ',' delimiter: line 577 column 6 (char 29143)",
+        "extraction": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "status": {
+          "accuracy": 1.0,
+          "transferable_accuracy": null,
+          "rows": [
+            {
+              "skill": "Python",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "FastAPI",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "PostgreSQL",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "Kafka",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "Docker",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "Kubernetes",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "AWS",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "Go",
+              "expected": "missing",
+              "got": "missing",
+              "ok": true
+            },
+            {
+              "skill": "Terraform",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            }
+          ]
+        },
+        "grounding": null,
+        "unsupported_claims": [],
+        "coverage": 1.0,
+        "overall_score": 95,
+        "review_rounds": 2,
+        "cost_usd": 0.0,
+        "latency_s": 113.99216420800076,
+        "usage": {
+          "total": {
+            "calls": 6,
+            "input_tokens": 19929,
+            "output_tokens": 4355,
+            "cost_usd": 0.0,
+            "latency_ms": 113719
+          },
+          "by_task": {
+            "offer_extraction": {
+              "calls": 1,
+              "input_tokens": 617,
+              "output_tokens": 427,
+              "cost_usd": 0.0,
+              "latency_ms": 10576
+            },
+            "matching": {
+              "calls": 1,
+              "input_tokens": 2531,
+              "output_tokens": 1022,
+              "cost_usd": 0.0,
+              "latency_ms": 26591
+            },
+            "writing": {
+              "calls": 2,
+              "input_tokens": 8277,
+              "output_tokens": 2134,
+              "cost_usd": 0.0,
+              "latency_ms": 55110
+            },
+            "review": {
+              "calls": 2,
+              "input_tokens": 8504,
+              "output_tokens": 772,
+              "cost_usd": 0.0,
+              "latency_ms": 21442
+            }
+          },
+          "by_model": {
+            "ollama:qwen3.5:2b": {
+              "calls": 6,
+              "input_tokens": 19929,
+              "output_tokens": 4355,
+              "cost_usd": 0.0,
+              "latency_ms": 113719
+            }
+          }
+        }
+      },
+      {
+        "case_id": "llm-platform-engineer-gcp",
+        "ok": true,
+        "error": "judge failed: AllModelsFailedError: all models failed for task 'judge': ollama:qwen3.5:2b: StructuredOutputError: invalid structured output after repair: Expecting ',' delimiter: line 442 column 6 (char 33334)",
+        "extraction": {
+          "precision": 1.0,
+          "recall": 0.875,
+          "f1": 0.9333333333333333
+        },
+        "status": {
+          "accuracy": 0.5,
+          "transferable_accuracy": 0.0,
+          "rows": [
+            {
+              "skill": "Python",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "GCP",
+              "expected": "transferable",
+              "got": "missing",
+              "ok": false
+            },
+            {
+              "skill": "Kubernetes",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "Terraform",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "LlamaIndex",
+              "expected": "transferable",
+              "got": "missing",
+              "ok": false
+            },
+            {
+              "skill": "Qdrant",
+              "expected": "transferable",
+              "got": "direct",
+              "ok": false
+            },
+            {
+              "skill": "MLOps",
+              "expected": "missing",
+              "got": "direct",
+              "ok": false
+            },
+            {
+              "skill": "Rust",
+              "expected": "missing",
+              "got": "missing",
+              "ok": true
+            }
+          ]
+        },
+        "grounding": null,
+        "unsupported_claims": [],
+        "coverage": 0.6,
+        "overall_score": 63,
+        "review_rounds": 2,
+        "cost_usd": 0.0,
+        "latency_s": 99.2111159999913,
+        "usage": {
+          "total": {
+            "calls": 6,
+            "input_tokens": 18397,
+            "output_tokens": 3780,
+            "cost_usd": 0.0,
+            "latency_ms": 98978
+          },
+          "by_task": {
+            "offer_extraction": {
+              "calls": 1,
+              "input_tokens": 536,
+              "output_tokens": 391,
+              "cost_usd": 0.0,
+              "latency_ms": 8579
+            },
+            "matching": {
+              "calls": 1,
+              "input_tokens": 2489,
+              "output_tokens": 810,
+              "cost_usd": 0.0,
+              "latency_ms": 20290
+            },
+            "writing": {
+              "calls": 2,
+              "input_tokens": 7657,
+              "output_tokens": 1803,
+              "cost_usd": 0.0,
+              "latency_ms": 45768
+            },
+            "review": {
+              "calls": 2,
+              "input_tokens": 7715,
+              "output_tokens": 776,
+              "cost_usd": 0.0,
+              "latency_ms": 24341
+            }
+          },
+          "by_model": {
+            "ollama:qwen3.5:2b": {
+              "calls": 6,
+              "input_tokens": 18397,
+              "output_tokens": 3780,
+              "cost_usd": 0.0,
+              "latency_ms": 98978
+            }
+          }
+        }
+      },
+      {
+        "case_id": "senior-react-developer",
+        "ok": true,
+        "error": null,
+        "extraction": {
+          "precision": 0.8888888888888888,
+          "recall": 0.8888888888888888,
+          "f1": 0.8888888888888888
+        },
+        "status": {
+          "accuracy": 0.6666666666666666,
+          "transferable_accuracy": null,
+          "rows": [
+            {
+              "skill": "React",
+              "expected": "direct",
+              "got": "missing",
+              "ok": false
+            },
+            {
+              "skill": "TypeScript",
+              "expected": "direct",
+              "got": "missing",
+              "ok": false
+            },
+            {
+              "skill": "Next.js",
+              "expected": "missing",
+              "got": "missing",
+              "ok": true
+            },
+            {
+              "skill": "GraphQL",
+              "expected": "missing",
+              "got": "missing",
+              "ok": true
+            },
+            {
+              "skill": "CSS",
+              "expected": "missing",
+              "got": null,
+              "ok": false
+            },
+            {
+              "skill": "Jest",
+              "expected": "missing",
+              "got": "missing",
+              "ok": true
+            },
+            {
+              "skill": "Playwright",
+              "expected": "missing",
+              "got": "missing",
+              "ok": true
+            },
+            {
+              "skill": "Node.js",
+              "expected": "missing",
+              "got": "missing",
+              "ok": true
+            },
+            {
+              "skill": "Storybook",
+              "expected": "missing",
+              "got": "missing",
+              "ok": true
+            }
+          ]
+        },
+        "grounding": 1.0,
+        "unsupported_claims": [],
+        "coverage": null,
+        "overall_score": 0,
+        "review_rounds": 2,
+        "cost_usd": 0.0,
+        "latency_s": 113.69289154201397,
+        "usage": {
+          "total": {
+            "calls": 7,
+            "input_tokens": 22051,
+            "output_tokens": 7981,
+            "cost_usd": 0.0,
+            "latency_ms": 199065
+          },
+          "by_task": {
+            "offer_extraction": {
+              "calls": 1,
+              "input_tokens": 488,
+              "output_tokens": 512,
+              "cost_usd": 0.0,
+              "latency_ms": 11060
+            },
+            "matching": {
+              "calls": 1,
+              "input_tokens": 2534,
+              "output_tokens": 1178,
+              "cost_usd": 0.0,
+              "latency_ms": 29522
+            },
+            "writing": {
+              "calls": 2,
+              "input_tokens": 8306,
+              "output_tokens": 1781,
+              "cost_usd": 0.0,
+              "latency_ms": 46012
+            },
+            "review": {
+              "calls": 2,
+              "input_tokens": 7909,
+              "output_tokens": 916,
+              "cost_usd": 0.0,
+              "latency_ms": 26806
+            },
+            "judge": {
+              "calls": 1,
+              "input_tokens": 2814,
+              "output_tokens": 3594,
+              "cost_usd": 0.0,
+              "latency_ms": 85665
+            }
+          },
+          "by_model": {
+            "ollama:qwen3.5:2b": {
+              "calls": 7,
+              "input_tokens": 22051,
+              "output_tokens": 7981,
+              "cost_usd": 0.0,
+              "latency_ms": 199065
+            }
+          }
+        }
+      },
+      {
+        "case_id": "pl-data-engineer-kafka-spark",
+        "ok": true,
+        "error": null,
+        "extraction": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "status": {
+          "accuracy": 1.0,
+          "transferable_accuracy": null,
+          "rows": [
+            {
+              "skill": "Python",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "SQL",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "Apache Spark",
+              "expected": "missing",
+              "got": "missing",
+              "ok": true
+            },
+            {
+              "skill": "Kafka",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "Apache Airflow",
+              "expected": "missing",
+              "got": "missing",
+              "ok": true
+            },
+            {
+              "skill": "AWS",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "dbt",
+              "expected": "missing",
+              "got": "missing",
+              "ok": true
+            }
+          ]
+        },
+        "grounding": 0.8214285714285714,
+        "unsupported_claims": [
+          {
+            "claim": "Alex Kowalczyk increased the average handling time by 32% across 120 support agents within three months of launch at Fintera.",
+            "supported": false,
+            "source": ""
+          },
+          {
+            "claim": "Alex Kowalczyk raised answer grounding to 0.96 on a 300-question golden set judged by an LLM-as-judge at Fintera.",
+            "supported": false,
+            "source": ""
+          },
+          {
+            "claim": "Alex Kowalczyk lowered LLM cost per answer by 41% with Claude prompt caching and smaller models for query rewriting at Fintera.",
+            "supported": false,
+            "source": ""
+          },
+          {
+            "claim": "At InsurePoint, Alex Kowalczyk led the migration to Kubernetes (EKS) with Terraform; infrastructure cost fell by 27% at InsurePoint.",
+            "supported": false,
+            "source": ""
+          },
+          {
+            "claim": "Alex Kowalczyk uses Apache Kafka regularly in event-driven workflows.",
+            "supported": false,
+            "source": ""
+          }
+        ],
+        "coverage": 1.0,
+        "overall_score": 59,
+        "review_rounds": 2,
+        "cost_usd": 0.0,
+        "latency_s": 289.6605026659963,
+        "usage": {
+          "total": {
+            "calls": 7,
+            "input_tokens": 20941,
+            "output_tokens": 12846,
+            "cost_usd": 0.0,
+            "latency_ms": 318221
+          },
+          "by_task": {
+            "offer_extraction": {
+              "calls": 1,
+              "input_tokens": 557,
+              "output_tokens": 369,
+              "cost_usd": 0.0,
+              "latency_ms": 9003
+            },
+            "matching": {
+              "calls": 1,
+              "input_tokens": 2295,
+              "output_tokens": 864,
+              "cost_usd": 0.0,
+              "latency_ms": 19716
+            },
+            "writing": {
+              "calls": 2,
+              "input_tokens": 7682,
+              "output_tokens": 1899,
+              "cost_usd": 0.0,
+              "latency_ms": 49887
+            },
+            "review": {
+              "calls": 2,
+              "input_tokens": 7621,
+              "output_tokens": 8540,
+              "cost_usd": 0.0,
+              "latency_ms": 210836
+            },
+            "judge": {
+              "calls": 1,
+              "input_tokens": 2786,
+              "output_tokens": 1174,
+              "cost_usd": 0.0,
+              "latency_ms": 28779
+            }
+          },
+          "by_model": {
+            "ollama:qwen3.5:2b": {
+              "calls": 7,
+              "input_tokens": 20941,
+              "output_tokens": 12846,
+              "cost_usd": 0.0,
+              "latency_ms": 318221
+            }
+          }
+        }
+      },
+      {
+        "case_id": "ai-engineer-multi-agent-azure",
+        "ok": true,
+        "error": null,
+        "extraction": {
+          "precision": 0.8333333333333334,
+          "recall": 0.7142857142857143,
+          "f1": 0.7692307692307692
+        },
+        "status": {
+          "accuracy": 0.2857142857142857,
+          "transferable_accuracy": 0.0,
+          "rows": [
+            {
+              "skill": "Python",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "LangGraph",
+              "expected": "transferable",
+              "got": "missing",
+              "ok": false
+            },
+            {
+              "skill": "Azure",
+              "expected": "transferable",
+              "got": "missing",
+              "ok": false
+            },
+            {
+              "skill": "Pinecone",
+              "expected": "transferable",
+              "got": "missing",
+              "ok": false
+            },
+            {
+              "skill": "Prompt engineering",
+              "expected": "direct",
+              "got": null,
+              "ok": false
+            },
+            {
+              "skill": "FastAPI",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "CrewAI",
+              "expected": "transferable",
+              "got": "missing",
+              "ok": false
+            }
+          ]
+        },
+        "grounding": 1.0,
+        "unsupported_claims": [],
+        "coverage": 1.0,
+        "overall_score": 33,
+        "review_rounds": 2,
+        "cost_usd": 0.0,
+        "latency_s": 116.3050488330191,
+        "usage": {
+          "total": {
+            "calls": 7,
+            "input_tokens": 21205,
+            "output_tokens": 12234,
+            "cost_usd": 0.0,
+            "latency_ms": 300886
+          },
+          "by_task": {
+            "offer_extraction": {
+              "calls": 1,
+              "input_tokens": 514,
+              "output_tokens": 354,
+              "cost_usd": 0.0,
+              "latency_ms": 8713
+            },
+            "matching": {
+              "calls": 1,
+              "input_tokens": 2256,
+              "output_tokens": 914,
+              "cost_usd": 0.0,
+              "latency_ms": 23817
+            },
+            "writing": {
+              "calls": 2,
+              "input_tokens": 7598,
+              "output_tokens": 2196,
+              "cost_usd": 0.0,
+              "latency_ms": 57303
+            },
+            "review": {
+              "calls": 2,
+              "input_tokens": 7931,
+              "output_tokens": 770,
+              "cost_usd": 0.0,
+              "latency_ms": 26240
+            },
+            "judge": {
+              "calls": 1,
+              "input_tokens": 2906,
+              "output_tokens": 8000,
+              "cost_usd": 0.0,
+              "latency_ms": 184813
+            }
+          },
+          "by_model": {
+            "ollama:qwen3.5:2b": {
+              "calls": 7,
+              "input_tokens": 21205,
+              "output_tokens": 12234,
+              "cost_usd": 0.0,
+              "latency_ms": 300886
+            }
+          }
+        }
+      }
+    ],
+    "GraphRAG": [
+      {
+        "case_id": "jjit-senior-agentic-ai-engineer-claude",
+        "ok": true,
+        "error": null,
+        "extraction": {
+          "precision": 0.9230769230769231,
+          "recall": 1.0,
+          "f1": 0.9600000000000001
+        },
+        "status": {
+          "accuracy": 1.0,
+          "transferable_accuracy": 1.0,
+          "rows": [
+            {
+              "skill": "Python",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "Claude API",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "LangGraph",
+              "expected": "transferable",
+              "got": "transferable",
+              "ok": true
+            },
+            {
+              "skill": "Model Context Protocol",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "RAG",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "Multi-agent systems",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "LLM evaluation",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "Docker",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "AWS",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "Kubernetes",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "TypeScript",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "Neo4j",
+              "expected": "missing",
+              "got": "missing",
+              "ok": true
+            }
+          ]
+        },
+        "grounding": 0.9565217391304348,
+        "unsupported_claims": [
+          {
+            "claim": "The candidate uses Redis and Kafka for event-driven architecture.",
+            "supported": false,
+            "source": "[Skills > Data] - Redis, Kafka — regular"
+          }
+        ],
+        "coverage": 0.8333333333333334,
+        "overall_score": 85,
+        "review_rounds": 2,
+        "cost_usd": 0.0,
+        "latency_s": 103.65277008299017,
+        "usage": {
+          "total": {
+            "calls": 9,
+            "input_tokens": 27008,
+            "output_tokens": 5657,
+            "cost_usd": 0.0,
+            "latency_ms": 142851
+          },
+          "by_task": {
+            "offer_extraction": {
+              "calls": 1,
+              "input_tokens": 694,
+              "output_tokens": 549,
+              "cost_usd": 0.0,
+              "latency_ms": 11166
+            },
+            "matching": {
+              "calls": 3,
+              "input_tokens": 7669,
+              "output_tokens": 1627,
+              "cost_usd": 0.0,
+              "latency_ms": 37085
+            },
+            "writing": {
+              "calls": 2,
+              "input_tokens": 8079,
+              "output_tokens": 1343,
+              "cost_usd": 0.0,
+              "latency_ms": 32346
+            },
+            "review": {
+              "calls": 2,
+              "input_tokens": 7997,
+              "output_tokens": 611,
+              "cost_usd": 0.0,
+              "latency_ms": 22636
+            },
+            "judge": {
+              "calls": 1,
+              "input_tokens": 2569,
+              "output_tokens": 1527,
+              "cost_usd": 0.0,
+              "latency_ms": 39618
+            }
+          },
+          "by_model": {
+            "ollama:qwen3.5:2b": {
+              "calls": 9,
+              "input_tokens": 27008,
+              "output_tokens": 5657,
+              "cost_usd": 0.0,
+              "latency_ms": 142851
+            }
+          }
+        }
+      },
+      {
+        "case_id": "pl-senior-python-fastapi-fintech",
+        "ok": true,
+        "error": null,
+        "extraction": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "status": {
+          "accuracy": 1.0,
+          "transferable_accuracy": null,
+          "rows": [
+            {
+              "skill": "Python",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "FastAPI",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "PostgreSQL",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "Kafka",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "Docker",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "Kubernetes",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "AWS",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "Go",
+              "expected": "missing",
+              "got": "missing",
+              "ok": true
+            },
+            {
+              "skill": "Terraform",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            }
+          ]
+        },
+        "grounding": 1.0,
+        "unsupported_claims": [],
+        "coverage": 1.0,
+        "overall_score": 88,
+        "review_rounds": 2,
+        "cost_usd": 0.0,
+        "latency_s": 125.2389632090053,
+        "usage": {
+          "total": {
+            "calls": 9,
+            "input_tokens": 27235,
+            "output_tokens": 5947,
+            "cost_usd": 0.0,
+            "latency_ms": 164903
+          },
+          "by_task": {
+            "offer_extraction": {
+              "calls": 1,
+              "input_tokens": 617,
+              "output_tokens": 427,
+              "cost_usd": 0.0,
+              "latency_ms": 8949
+            },
+            "matching": {
+              "calls": 3,
+              "input_tokens": 6550,
+              "output_tokens": 1168,
+              "cost_usd": 0.0,
+              "latency_ms": 32205
+            },
+            "writing": {
+              "calls": 2,
+              "input_tokens": 8427,
+              "output_tokens": 2046,
+              "cost_usd": 0.0,
+              "latency_ms": 57899
+            },
+            "review": {
+              "calls": 2,
+              "input_tokens": 8623,
+              "output_tokens": 669,
+              "cost_usd": 0.0,
+              "latency_ms": 25720
+            },
+            "judge": {
+              "calls": 1,
+              "input_tokens": 3018,
+              "output_tokens": 1637,
+              "cost_usd": 0.0,
+              "latency_ms": 40130
+            }
+          },
+          "by_model": {
+            "ollama:qwen3.5:2b": {
+              "calls": 9,
+              "input_tokens": 27235,
+              "output_tokens": 5947,
+              "cost_usd": 0.0,
+              "latency_ms": 164903
+            }
+          }
+        }
+      },
+      {
+        "case_id": "llm-platform-engineer-gcp",
+        "ok": true,
+        "error": null,
+        "extraction": {
+          "precision": 1.0,
+          "recall": 0.875,
+          "f1": 0.9333333333333333
+        },
+        "status": {
+          "accuracy": 1.0,
+          "transferable_accuracy": 1.0,
+          "rows": [
+            {
+              "skill": "Python",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "GCP",
+              "expected": "transferable",
+              "got": "transferable",
+              "ok": true
+            },
+            {
+              "skill": "Kubernetes",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "Terraform",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "LlamaIndex",
+              "expected": "transferable",
+              "got": "transferable",
+              "ok": true
+            },
+            {
+              "skill": "Qdrant",
+              "expected": "transferable",
+              "got": "transferable",
+              "ok": true
+            },
+            {
+              "skill": "MLOps",
+              "expected": "missing",
+              "got": "missing",
+              "ok": true
+            },
+            {
+              "skill": "Rust",
+              "expected": "missing",
+              "got": "missing",
+              "ok": true
+            }
+          ]
+        },
+        "grounding": 0.9736842105263158,
+        "unsupported_claims": [
+          {
+            "claim": "Candidate has 6 years of backend experience (2017-2023) at SoftHouse.",
+            "supported": false,
+            "source": "[Experience > SoftHouse] - Python Developer (2017-01 – 2019-05)"
+          }
+        ],
+        "coverage": 0.8333333333333334,
+        "overall_score": 57,
+        "review_rounds": 2,
+        "cost_usd": 0.0,
+        "latency_s": 91.17021670899703,
+        "usage": {
+          "total": {
+            "calls": 9,
+            "input_tokens": 27301,
+            "output_tokens": 5578,
+            "cost_usd": 0.0,
+            "latency_ms": 144795
+          },
+          "by_task": {
+            "offer_extraction": {
+              "calls": 1,
+              "input_tokens": 536,
+              "output_tokens": 391,
+              "cost_usd": 0.0,
+              "latency_ms": 9678
+            },
+            "matching": {
+              "calls": 3,
+              "input_tokens": 6674,
+              "output_tokens": 1242,
+              "cost_usd": 0.0,
+              "latency_ms": 29186
+            },
+            "writing": {
+              "calls": 2,
+              "input_tokens": 8398,
+              "output_tokens": 1612,
+              "cost_usd": 0.0,
+              "latency_ms": 42322
+            },
+            "review": {
+              "calls": 2,
+              "input_tokens": 8671,
+              "output_tokens": 50,
+              "cost_usd": 0.0,
+              "latency_ms": 9383
+            },
+            "judge": {
+              "calls": 1,
+              "input_tokens": 3022,
+              "output_tokens": 2283,
+              "cost_usd": 0.0,
+              "latency_ms": 54226
+            }
+          },
+          "by_model": {
+            "ollama:qwen3.5:2b": {
+              "calls": 9,
+              "input_tokens": 27301,
+              "output_tokens": 5578,
+              "cost_usd": 0.0,
+              "latency_ms": 144795
+            }
+          }
+        }
+      },
+      {
+        "case_id": "senior-react-developer",
+        "ok": true,
+        "error": "judge failed: AllModelsFailedError: all models failed for task 'judge': ollama:qwen3.5:2b: StructuredOutputError: invalid structured output after repair: Expecting ',' delimiter: line 642 column 6 (char 28249)",
+        "extraction": {
+          "precision": 0.8888888888888888,
+          "recall": 0.8888888888888888,
+          "f1": 0.8888888888888888
+        },
+        "status": {
+          "accuracy": 0.6666666666666666,
+          "transferable_accuracy": null,
+          "rows": [
+            {
+              "skill": "React",
+              "expected": "direct",
+              "got": "missing",
+              "ok": false
+            },
+            {
+              "skill": "TypeScript",
+              "expected": "direct",
+              "got": "missing",
+              "ok": false
+            },
+            {
+              "skill": "Next.js",
+              "expected": "missing",
+              "got": "missing",
+              "ok": true
+            },
+            {
+              "skill": "GraphQL",
+              "expected": "missing",
+              "got": "missing",
+              "ok": true
+            },
+            {
+              "skill": "CSS",
+              "expected": "missing",
+              "got": null,
+              "ok": false
+            },
+            {
+              "skill": "Jest",
+              "expected": "missing",
+              "got": "missing",
+              "ok": true
+            },
+            {
+              "skill": "Playwright",
+              "expected": "missing",
+              "got": "missing",
+              "ok": true
+            },
+            {
+              "skill": "Node.js",
+              "expected": "missing",
+              "got": "missing",
+              "ok": true
+            },
+            {
+              "skill": "Storybook",
+              "expected": "missing",
+              "got": "missing",
+              "ok": true
+            }
+          ]
+        },
+        "grounding": null,
+        "unsupported_claims": [],
+        "coverage": null,
+        "overall_score": 0,
+        "review_rounds": 2,
+        "cost_usd": 0.0,
+        "latency_s": 503.4532618749945,
+        "usage": {
+          "total": {
+            "calls": 8,
+            "input_tokens": 34082,
+            "output_tokens": 20675,
+            "cost_usd": 0.0,
+            "latency_ms": 502848
+          },
+          "by_task": {
+            "offer_extraction": {
+              "calls": 1,
+              "input_tokens": 488,
+              "output_tokens": 512,
+              "cost_usd": 0.0,
+              "latency_ms": 11790
+            },
+            "matching": {
+              "calls": 3,
+              "input_tokens": 6175,
+              "output_tokens": 1771,
+              "cost_usd": 0.0,
+              "latency_ms": 42480
+            },
+            "writing": {
+              "calls": 2,
+              "input_tokens": 7692,
+              "output_tokens": 2082,
+              "cost_usd": 0.0,
+              "latency_ms": 53123
+            },
+            "review": {
+              "calls": 2,
+              "input_tokens": 19727,
+              "output_tokens": 16310,
+              "cost_usd": 0.0,
+              "latency_ms": 395455
+            }
+          },
+          "by_model": {
+            "ollama:qwen3.5:2b": {
+              "calls": 8,
+              "input_tokens": 34082,
+              "output_tokens": 20675,
+              "cost_usd": 0.0,
+              "latency_ms": 502848
+            }
+          }
+        }
+      },
+      {
+        "case_id": "pl-data-engineer-kafka-spark",
+        "ok": true,
+        "error": null,
+        "extraction": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "status": {
+          "accuracy": 1.0,
+          "transferable_accuracy": null,
+          "rows": [
+            {
+              "skill": "Python",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "SQL",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "Apache Spark",
+              "expected": "missing",
+              "got": "missing",
+              "ok": true
+            },
+            {
+              "skill": "Kafka",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "Apache Airflow",
+              "expected": "missing",
+              "got": "missing",
+              "ok": true
+            },
+            {
+              "skill": "AWS",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "dbt",
+              "expected": "missing",
+              "got": "missing",
+              "ok": true
+            }
+          ]
+        },
+        "grounding": 1.0,
+        "unsupported_claims": [],
+        "coverage": 1.0,
+        "overall_score": 60,
+        "review_rounds": 2,
+        "cost_usd": 0.0,
+        "latency_s": 106.9353538750438,
+        "usage": {
+          "total": {
+            "calls": 9,
+            "input_tokens": 24945,
+            "output_tokens": 11740,
+            "cost_usd": 0.0,
+            "latency_ms": 293233
+          },
+          "by_task": {
+            "offer_extraction": {
+              "calls": 1,
+              "input_tokens": 557,
+              "output_tokens": 369,
+              "cost_usd": 0.0,
+              "latency_ms": 9122
+            },
+            "matching": {
+              "calls": 3,
+              "input_tokens": 6334,
+              "output_tokens": 1012,
+              "cost_usd": 0.0,
+              "latency_ms": 27493
+            },
+            "writing": {
+              "calls": 2,
+              "input_tokens": 7571,
+              "output_tokens": 1896,
+              "cost_usd": 0.0,
+              "latency_ms": 49946
+            },
+            "review": {
+              "calls": 2,
+              "input_tokens": 7790,
+              "output_tokens": 463,
+              "cost_usd": 0.0,
+              "latency_ms": 19857
+            },
+            "judge": {
+              "calls": 1,
+              "input_tokens": 2693,
+              "output_tokens": 8000,
+              "cost_usd": 0.0,
+              "latency_ms": 186815
+            }
+          },
+          "by_model": {
+            "ollama:qwen3.5:2b": {
+              "calls": 9,
+              "input_tokens": 24945,
+              "output_tokens": 11740,
+              "cost_usd": 0.0,
+              "latency_ms": 293233
+            }
+          }
+        }
+      },
+      {
+        "case_id": "ai-engineer-multi-agent-azure",
+        "ok": true,
+        "error": "judge failed: AllModelsFailedError: all models failed for task 'judge': ollama:qwen3.5:2b: StructuredOutputError: invalid structured output after repair: Expecting ',' delimiter: line 786 column 6 (char 26706)",
+        "extraction": {
+          "precision": 0.8333333333333334,
+          "recall": 0.7142857142857143,
+          "f1": 0.7692307692307692
+        },
+        "status": {
+          "accuracy": 0.8571428571428571,
+          "transferable_accuracy": 1.0,
+          "rows": [
+            {
+              "skill": "Python",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "LangGraph",
+              "expected": "transferable",
+              "got": "transferable",
+              "ok": true
+            },
+            {
+              "skill": "Azure",
+              "expected": "transferable",
+              "got": "transferable",
+              "ok": true
+            },
+            {
+              "skill": "Pinecone",
+              "expected": "transferable",
+              "got": "transferable",
+              "ok": true
+            },
+            {
+              "skill": "Prompt engineering",
+              "expected": "direct",
+              "got": null,
+              "ok": false
+            },
+            {
+              "skill": "FastAPI",
+              "expected": "direct",
+              "got": "direct",
+              "ok": true
+            },
+            {
+              "skill": "CrewAI",
+              "expected": "transferable",
+              "got": "transferable",
+              "ok": true
+            }
+          ]
+        },
+        "grounding": null,
+        "unsupported_claims": [],
+        "coverage": 1.0,
+        "overall_score": 61,
+        "review_rounds": 2,
+        "cost_usd": 0.0,
+        "latency_s": 277.8352881249739,
+        "usage": {
+          "total": {
+            "calls": 8,
+            "input_tokens": 23109,
+            "output_tokens": 11679,
+            "cost_usd": 0.0,
+            "latency_ms": 277429
+          },
+          "by_task": {
+            "offer_extraction": {
+              "calls": 1,
+              "input_tokens": 514,
+              "output_tokens": 354,
+              "cost_usd": 0.0,
+              "latency_ms": 9706
+            },
+            "matching": {
+              "calls": 3,
+              "input_tokens": 6361,
+              "output_tokens": 985,
+              "cost_usd": 0.0,
+              "latency_ms": 26005
+            },
+            "writing": {
+              "calls": 2,
+              "input_tokens": 8121,
+              "output_tokens": 1917,
+              "cost_usd": 0.0,
+              "latency_ms": 47554
+            },
+            "review": {
+              "calls": 2,
+              "input_tokens": 8113,
+              "output_tokens": 8423,
+              "cost_usd": 0.0,
+              "latency_ms": 194164
+            }
+          },
+          "by_model": {
+            "ollama:qwen3.5:2b": {
+              "calls": 8,
+              "input_tokens": 23109,
+              "output_tokens": 11679,
+              "cost_usd": 0.0,
+              "latency_ms": 277429
+            }
+          }
+        }
+      }
+    ]
+  },
+  "notes": [
+    "GraphRAG − RAG status accuracy: +19 pp",
+    "GraphRAG − RAG on transferable skills: +100 pp"
+  ]
+}

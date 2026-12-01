@@ -214,6 +214,7 @@ class Runner:
         retrieval_mode: str = "graph",
         judge: bool = True,
         judge_profile: str | None = None,
+        judge_model: str | None = None,
         max_cost: float | None = None,
     ) -> CaseResult:
         assert self.tools is not None
@@ -268,7 +269,10 @@ class Runner:
                 )
                 try:
                     score, unsupported, judge_usage = await judge_grounding(
-                        draft.cv_markdown, sources, profile=judge_profile or profile, overrides=None
+                        draft.cv_markdown,
+                        sources,
+                        profile=judge_profile or profile,
+                        overrides={"judge": judge_model} if judge_model else None,
                     )
                     result.grounding, result.unsupported_claims = score, unsupported
                     usage += judge_usage
@@ -359,9 +363,15 @@ def write_report() -> None:
         "Generated from `evals/results/*.json` by the eval scripts; newest first. Thresholds (spec §10): extraction F1 ≥ 0.85,",
         "status accuracy ≥ 0.8, grounding ≥ 0.95, coverage ≥ 0.8. ✅ met, ⚠️ below threshold.",
         "",
+        "**Reading these numbers.** Runs labelled with an `ollama` model used a 2B local model for *every* task,",
+        "including the judge; their grounding score mostly measures the judge (it flags true claims and sometimes",
+        "returns malformed JSON). Spec §10 asks for a judge from a different, stronger model: use `--judge-model`.",
+        "Golden statuses and the skill taxonomy were written by the same author, so retrieval-only accuracy is an upper",
+        "bound; the *difference* between GraphRAG and plain RAG is the informative part.",
+        "",
         "## Golden-set runs (`run_evals.py`)",
         "",
-        "| When (UTC) | Models | Retrieval | Cases | Extraction F1 | Status acc. | Transferable acc. | Grounding | Coverage | Cost/run | p95 latency |",
+        "| When (UTC) | Models (judge) | Retrieval | Cases | Extraction F1 | Status acc. | Transferable acc. | Grounding | Coverage | Cost/run | p95 latency |",
         "|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for r in runs:
@@ -369,7 +379,7 @@ def write_report() -> None:
             continue
         a, m = r["aggregate"], r["meta"]
         lines.append(
-            f"| {r['created_at']} | {m.get('models_label')} | {m.get('retrieval_mode')} | {a['cases']} ({a['failed']} failed) "
+            f"| {r['created_at']} | {m.get('models_label')} ({m.get('judge_model') or 'judge task'}) | {m.get('retrieval_mode')} | {a['cases']} ({a['failed']} failed) "
             f"| {fmt(a['extraction_f1'])}{_check('extraction_f1', a['extraction_f1'])} "
             f"| {fmt(a['status_accuracy'], pct=True)}{_check('status_accuracy', a['status_accuracy'])} "
             f"| {fmt(a['transferable_accuracy'], pct=True)} "

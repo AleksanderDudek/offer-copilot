@@ -1,0 +1,28 @@
+{
+  "kind": "matrix",
+  "created_at": "20261201T164235Z",
+  "meta": {
+    "task": "matching",
+    "metric_label": "status accuracy",
+    "profile": "local",
+    "cases": 6
+  },
+  "rows": [
+    {
+      "model": "ollama:qwen3.5:2b",
+      "quality": 0.9206349206349206,
+      "cost_per_run_usd": 0.0,
+      "latency_p50_s": 31.689500000000002,
+      "latency_p95_s": 42.185,
+      "failures": 0
+    },
+    {
+      "model": "ollama:qwen3.5:0.8b",
+      "quality": 0.9576719576719577,
+      "cost_per_run_usd": 0.0,
+      "latency_p50_s": 14.8875,
+      "latency_p95_s": 32.738,
+      "failures": 0
+    }
+  ]
+}

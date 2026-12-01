@@ -38,6 +38,11 @@ async def main() -> int:
         "--judge-profile", default=None, help="model profile for the judge (default: same as runs)"
     )
     parser.add_argument(
+        "--judge-model",
+        default=None,
+        help="exact provider:model for the judge, e.g. anthropic:claude-opus-5-5",
+    )
+    parser.add_argument(
         "--max-cost", type=float, default=5.0, help="stop when the total spend passes this (USD)"
     )
     args = parser.parse_args()
@@ -59,6 +64,7 @@ async def main() -> int:
                 retrieval_mode=args.retrieval,
                 judge=not args.no_judge,
                 judge_profile=args.judge_profile,
+                judge_model=args.judge_model,
                 max_cost=args.max_cost - spent,
             )
             spent += r.cost_usd
@@ -78,6 +84,7 @@ async def main() -> int:
         "retrieval_mode": args.retrieval,
         "models_label": models_label(args.profile, overrides),
         "judge": not args.no_judge,
+        "judge_model": args.judge_model,
     }
     path = save("golden", meta, {"aggregate": agg, "results": result_dicts(results)})
     print(json.dumps(agg, indent=2))

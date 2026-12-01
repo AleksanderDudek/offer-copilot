@@ -1,0 +1,181 @@
+# Offer Copilot
+
+A multi-agent assistant for job applications. Paste a job-offer link or text; it extracts the requirements,
+checks each one against a **knowledge graph of your own experience** (direct / transferable / missing — with
+evidence and graph paths), writes a **tailored CV and recruiter message** using only facts from your profile,
+has them **reviewed by a second agent**, and waits for **your approval** before saving the application.
+
+Built with **Claude + LangGraph + MCP + hybrid RAG/GraphRAG**, a **provider-agnostic model layer** (pick the
+provider and model per task: Anthropic, OpenAI, Google, OpenRouter, local Ollama), evaluations and CI.
+
+![Match view](docs/img/ui-match.jpg)
+
+## Why a graph and not just RAG
+
+Plain retrieval answers "which paragraph looks like *LangGraph*?". Matching a person to an offer needs relations:
+*where did I use X, with what result*, and *what do I have instead of X*. The profile is turned into a graph of
+skills, projects, achievements, roles and companies — every node and edge carries the chunk it came from — so a
+requirement the candidate lacks can still be an honest **transferable** match:
+
+```
+LangGraph —SUBSKILL_OF→ LangChain —USED_IN→ Support Copilot
+```
+
+On the golden set, retrieval alone (no LLM) gets **100 %** of requirement statuses right with GraphRAG versus
+**85 %** with plain hybrid RAG — and **100 % vs 0 %** on transferable skills
+([`evals/report.md`](evals/report.md)).
+
+## Architecture
+
+```mermaid
+flowchart LR
+  UI[Web UI / CLI] -->|REST + SSE| API[FastAPI]
+  API --> G
+  subgraph G[LangGraph]
+    S[supervisor] --> A[offer_analyst] --> M[profile_matcher] --> W[writer] --> R[reviewer]
+    R -- "issues, < 2 rounds" --> W
+    R --> H[human_approval ⏸]
+    H -- "request changes" --> W
+  end
+  G -->|"get_structured(task)"| L["Model router<br/>config/models.yaml"]
+  L --> P1[Anthropic] & P2[OpenAI / OpenRouter] & P3[Google] & P4[Ollama]
+  G -->|MCP| O[mcp-offers] & K[mcp-profile-kb] & T[mcp-tracker]
+  K & T --> DB[(PostgreSQL<br/>pgvector · tsvector · KG tables · checkpoints)]
+```
+
+| Agent | What it does |
+|---|---|
+| **supervisor** | Classifies the input (URL / offer text / not an offer) deterministically; asks a model only when the text is ambiguous. Owns the routing policy. |
+| **offer_analyst** | Fetches (allow-listed, SSRF-safe) and parses the page via MCP — JSON-LD `JobPosting` when present — and extracts an `OfferSpec`; skills are canonicalised through the taxonomy. |
+| **profile_matcher** | `graph_search` per requirement in parallel; a bounded tool-calling research loop only for requirements with no evidence; one structured assessment. A verdict without cited evidence is downgraded. |
+| **writer** | CV (markdown) + ≤120-word message in the offer's language, from the base CV and evidence only. |
+| **reviewer** | Deterministic checks (length, language, coverage, claiming missing skills) + LLM grounding review; failed drafts go back to the writer (max 2 rounds). |
+| **human_approval** | `interrupt()` — approve (with your edits), reject, or request changes with feedback. Saves to the tracker via MCP. |
+
+Agents reach data and the network **only through MCP tools**; no code creates a model client except the router.
+Design decisions that go beyond the spec are listed in [`docs/DECISIONS.md`](docs/DECISIONS.md); the original
+specification (Polish) is in [`docs/spec.md`](docs/spec.md).
+
+## Quick start (Docker)
+
+```bash
+cp .env.example .env          # add ANTHROPIC_API_KEY (or set MODEL_PROFILE=local, see below)
+docker compose up -d          # postgres → bootstrap (ingest + knowledge graph) → 3 MCP servers → API
+open http://127.0.0.1:8000
+```
+
+Without any API key: `MODEL_PROFILE=local` in `.env`, then `docker compose --profile local up -d` and
+`docker compose exec ollama ollama pull qwen3.5:2b` (or point `OLLAMA_BASE_URL` at an Ollama on the host:
+`http://host.docker.internal:11434`). Local models are slow and much weaker, but the whole pipeline runs offline.
+
+The demo profile (a fictional engineer) lives in `data/profile.example/`. Put your own `*.md` files in
+`data/profile/` (git-ignored, mounted read-only) and rebuild: `docker compose run --rm bootstrap`.
+
+## Local development
+
+```bash
+uv sync
+docker compose up -d postgres
+uv run python scripts/ingest.py                       # profile → chunks → embeddings (fastembed, multilingual)
+uv run python scripts/build_graph.py                  # knowledge graph (LLM extractor; falls back to rules)
+uv run uvicorn app.main:app_factory --factory --reload
+# or straight from the terminal, streaming every tool and model call with its cost:
+uv run python scripts/run_offer.py https://justjoin.it/job-offer/... [--profile local] [--approve]
+```
+
+Quality gates: `uv run ruff check . && uv run ruff format --check . && uv run mypy app kg mcp_servers && uv run pytest`
+(unit tests need no keys; integration tests use the compose Postgres and spawn the real MCP servers).
+
+## Your profile
+
+Markdown with optional front matter (`type: cv | projects | skills | preferences`). The LLM extractor reads any
+prose; the rules extractor (used without a key) also understands these conventions:
+
+```markdown
+## Project: Support Copilot
+- **Company:** Fintera
+- **Role:** Lead AI Engineer
+- **Stack:** Python, LangChain, PostgreSQL, pgvector, Claude API
+- **Domain:** Customer support
+
+What it does, in a paragraph.
+
+**Achievements**
+- Cut average handling time by 32% across 120 support agents.
+```
+
+`data/taxonomy/skills.yaml` maps aliases to canonical skills (`k8s → Kubernetes`) and parents
+(`LangGraph → LangChain`), which is where *transferable* comes from. Extend it for your field.
+
+## Choosing models per task
+
+Every LLM call names a **task**; `config/models.yaml` maps tasks to `provider:model`:
+
+```yaml
+tasks:
+  matching: { model: "anthropic:claude-sonnet-5-5", requires: [tools, structured_output], effort: medium,
+              fallbacks: ["anthropic:claude-opus-5-5"] }
+```
+
+- **Layering:** `tasks` → `profiles[MODEL_PROFILE]` (`cheap`, `quality`, `local`) → env `MODEL__MATCHING=…` →
+  per-run `model_overrides` (API or the UI's *Advanced* panel). `a:x|b:y` gives an override its own fallback.
+- **Capabilities** are checked at startup: a task's `requires` must be met by its model *and* every fallback.
+  `temperature`/`effort` are sent only to models that accept them (Claude 5.5 rejects `temperature`).
+- **Fallbacks** on 429/5xx/timeouts/refusals/missing keys/unparseable output; every paid attempt is a `UsageRecord`
+  with tokens, cache hits and USD cost (per run in the UI and `GET /runs/{id}`). Runs stop at `MAX_COST_PER_RUN_USD`.
+- **Optimise per task:** `uv run python evals/model_matrix.py --task matching --models a:x,b:y` → quality × cost ×
+  latency table in `evals/report.md`.
+
+## Evaluation
+
+| Script | Measures |
+|---|---|
+| `evals/run_evals.py` | Golden set (6 offers, EN/PL): extraction precision/recall, status accuracy (incl. transferable), LLM-judge grounding, coverage, cost/run, p95 latency. Exits non-zero below the spec's thresholds. |
+| `evals/rag_ablation.py` | GraphRAG vs plain hybrid RAG — retrieval-only (free, no LLM) or the full pipeline. |
+| `evals/model_matrix.py` | One task across several models. |
+
+Results accumulate in `evals/results/*.json`; [`evals/report.md`](evals/report.md) is regenerated each time.
+Current state: see [Status](#status).
+
+## API
+
+| | |
+|---|---|
+| `POST /runs` | `{input, model_profile?, model_overrides?, options: {retrieval_mode}}` → `{run_id}` |
+| `GET /runs/{id}/events` | SSE: `node_started/finished` (time, cost), `tool_called`, `llm_called` (task, provider, model, tokens, cost), `llm_fallback`, `awaiting_approval`, `done`, `error`. Replayable with `?after=<seq>`. |
+| `GET /runs/{id}` | State: offer, match report, evidence, draft, review, cost per task and model |
+| `POST /runs/{id}/resume` | `{action: approve\|reject\|revise, edits?, feedback?}` (or the spec's `{approved, edits}`) |
+| `POST /runs/{id}/retry` | Continue a failed run from its last checkpoint |
+| `GET /runs`, `GET /runs/{id}/cv.md` | History; CV download |
+| `GET /applications`, `PATCH /applications/{id}` | Tracker (draft → sent → interview → offer / rejected) |
+| `GET /models`, `GET /health` | Effective task → model mapping and validation; DB, MCP, models, knowledge-base status |
+| `POST /admin/rebuild-graph` | Re-ingest + rebuild the graph (Bearer `ADMIN_TOKEN`) |
+
+## Security notes
+
+Single-user tool: no authentication, so it binds to `127.0.0.1` — do not expose it publicly as is. Offer pages are
+fetched only from allow-listed job boards, every redirect is re-checked and private addresses are refused. Offer text
+is treated as data (`<offer_document>`), never as instructions; the matcher never sees it raw; the knowledge graph is
+built from your profile only. The UI renders model output as DOM text, never as HTML.
+
+## Status
+
+Spec stages 0–12 are implemented (13 is the optional stretch stage: not done), with 124 tests — unit (no keys),
+integration with real Postgres and real MCP servers, and HTTP end-to-end — green in CI on GitHub. The pipeline was
+verified live end to end on a local model (Ollama), including a real Just Join IT offer through the browser UI, and
+inside `docker compose`.
+
+Evaluation so far ([`evals/report.md`](evals/report.md)), on a **2B local model for every task** (Ollama), because
+the Anthropic key available during the build had no credit:
+
+| | Result | Spec threshold |
+|---|---|---|
+| Extraction F1 | 0.93 | ≥ 0.85 ✅ |
+| Status accuracy (direct / transferable / missing) | 92 % (transferable 100 %) | ≥ 0.8 ✅ |
+| Coverage | 95 % | ≥ 0.8 ✅ |
+| Grounding (LLM judge) | 86 % | ≥ 0.95 ⚠️ judge is the same 2B model |
+| GraphRAG vs plain RAG, full pipeline | 92 % vs 73 % status accuracy; 100 % vs 0 % on transferable | — |
+| Model matrix, `matching` | 0.8B model 96 % vs 2B 92 %, half the latency | — |
+
+The Claude path is wired, capability-checked and unit-tested; the Claude numbers are one command away once the key
+has credit: `uv run python evals/run_evals.py --judge-model anthropic:claude-opus-5-5` (≈ $1–2 for the set).

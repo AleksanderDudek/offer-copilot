@@ -162,3 +162,18 @@ Stages follow `docs/spec.md` §12. Decisions that go beyond the spec are in `doc
   crashed INFO logging; `safe_extra()` prefixes them.
 - `POST /runs` refuses a run whose tasks have no usable credentials (422 with what to set or which profile to pick)
   instead of failing mid-run.
+
+## Stage 11 — evaluations
+- `evals/common.py`: golden loader (with unscored `optional` items), in-process runner on the real stack
+  (`auto_approve=False`, nothing written to the tracker), metrics (extraction P/R/F1 after taxonomy canonicalisation,
+  status accuracy incl. transferable, LLM-judge grounding with a claim cap, deterministic coverage, cost, p50/p95),
+  results JSON and a regenerated `evals/report.md` with caveats.
+- `evals/run_evals.py` (`--judge-model` to grade with a different, stronger model; exits non-zero below thresholds),
+  `evals/rag_ablation.py` (`--mode retrieval`: free, no LLM; `--mode pipeline`: full runs with `search` vs
+  `search + graph_search`), `evals/model_matrix.py` (stops before the writer for extraction/matching).
+- Results so far (local 2B model for every task, incl. the judge — Claude runs pending API credit):
+  - golden set: extraction F1 0.93 ✅, status accuracy 92 % ✅ (transferable 100 %), coverage 95 % ✅,
+    grounding 86 % ⚠️ (judge-limited: the 2B judge flags true claims and twice returned malformed JSON);
+  - retrieval-only ablation: GraphRAG 100 % vs plain hybrid RAG 85 % status accuracy; transferable 100 % vs 0 %;
+  - full-pipeline ablation: plain RAG falls to 50 % / 29 % on the offers that hinge on transferable skills,
+    GraphRAG stays at 100 % there.

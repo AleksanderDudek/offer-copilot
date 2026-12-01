@@ -1,0 +1,663 @@
+{
+  "kind": "ablation",
+  "created_at": "20261201T144133Z",
+  "meta": {
+    "mode": "retrieval",
+    "profile": null,
+    "models_label": "no LLM",
+    "cases": 6
+  },
+  "arms": {
+    "hybrid RAG": {
+      "status_accuracy": 0.8461538461538461,
+      "transferable_accuracy": 0.0,
+      "missing_accuracy": 1.0,
+      "direct_accuracy": 1.0,
+      "grounding": null,
+      "cost_per_run_usd": 0.0
+    },
+    "GraphRAG": {
+      "status_accuracy": 1.0,
+      "transferable_accuracy": 1.0,
+      "missing_accuracy": 1.0,
+      "direct_accuracy": 1.0,
+      "grounding": null,
+      "cost_per_run_usd": 0.0
+    }
+  },
+  "rows": {
+    "hybrid RAG": [
+      {
+        "case": "jjit-senior-agentic-ai-engineer-claude",
+        "skill": "Python",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "jjit-senior-agentic-ai-engineer-claude",
+        "skill": "Claude API",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "jjit-senior-agentic-ai-engineer-claude",
+        "skill": "LangGraph",
+        "expected": "transferable",
+        "got": "missing"
+      },
+      {
+        "case": "jjit-senior-agentic-ai-engineer-claude",
+        "skill": "Model Context Protocol",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "jjit-senior-agentic-ai-engineer-claude",
+        "skill": "RAG",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "jjit-senior-agentic-ai-engineer-claude",
+        "skill": "Multi-agent systems",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "jjit-senior-agentic-ai-engineer-claude",
+        "skill": "LLM evaluation",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "jjit-senior-agentic-ai-engineer-claude",
+        "skill": "Docker",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "jjit-senior-agentic-ai-engineer-claude",
+        "skill": "AWS",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "jjit-senior-agentic-ai-engineer-claude",
+        "skill": "Kubernetes",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "jjit-senior-agentic-ai-engineer-claude",
+        "skill": "TypeScript",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "jjit-senior-agentic-ai-engineer-claude",
+        "skill": "Neo4j",
+        "expected": "missing",
+        "got": "missing"
+      },
+      {
+        "case": "pl-senior-python-fastapi-fintech",
+        "skill": "Python",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "pl-senior-python-fastapi-fintech",
+        "skill": "FastAPI",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "pl-senior-python-fastapi-fintech",
+        "skill": "PostgreSQL",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "pl-senior-python-fastapi-fintech",
+        "skill": "Kafka",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "pl-senior-python-fastapi-fintech",
+        "skill": "Docker",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "pl-senior-python-fastapi-fintech",
+        "skill": "Kubernetes",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "pl-senior-python-fastapi-fintech",
+        "skill": "AWS",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "pl-senior-python-fastapi-fintech",
+        "skill": "Go",
+        "expected": "missing",
+        "got": "missing"
+      },
+      {
+        "case": "pl-senior-python-fastapi-fintech",
+        "skill": "Terraform",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "llm-platform-engineer-gcp",
+        "skill": "Python",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "llm-platform-engineer-gcp",
+        "skill": "GCP",
+        "expected": "transferable",
+        "got": "missing"
+      },
+      {
+        "case": "llm-platform-engineer-gcp",
+        "skill": "Kubernetes",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "llm-platform-engineer-gcp",
+        "skill": "Terraform",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "llm-platform-engineer-gcp",
+        "skill": "LlamaIndex",
+        "expected": "transferable",
+        "got": "missing"
+      },
+      {
+        "case": "llm-platform-engineer-gcp",
+        "skill": "Qdrant",
+        "expected": "transferable",
+        "got": "missing"
+      },
+      {
+        "case": "llm-platform-engineer-gcp",
+        "skill": "MLOps",
+        "expected": "missing",
+        "got": "missing"
+      },
+      {
+        "case": "llm-platform-engineer-gcp",
+        "skill": "Rust",
+        "expected": "missing",
+        "got": "missing"
+      },
+      {
+        "case": "senior-react-developer",
+        "skill": "React",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "senior-react-developer",
+        "skill": "TypeScript",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "senior-react-developer",
+        "skill": "Next.js",
+        "expected": "missing",
+        "got": "missing"
+      },
+      {
+        "case": "senior-react-developer",
+        "skill": "GraphQL",
+        "expected": "missing",
+        "got": "missing"
+      },
+      {
+        "case": "senior-react-developer",
+        "skill": "CSS",
+        "expected": "missing",
+        "got": "missing"
+      },
+      {
+        "case": "senior-react-developer",
+        "skill": "Jest",
+        "expected": "missing",
+        "got": "missing"
+      },
+      {
+        "case": "senior-react-developer",
+        "skill": "Playwright",
+        "expected": "missing",
+        "got": "missing"
+      },
+      {
+        "case": "senior-react-developer",
+        "skill": "Node.js",
+        "expected": "missing",
+        "got": "missing"
+      },
+      {
+        "case": "senior-react-developer",
+        "skill": "Storybook",
+        "expected": "missing",
+        "got": "missing"
+      },
+      {
+        "case": "pl-data-engineer-kafka-spark",
+        "skill": "Python",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "pl-data-engineer-kafka-spark",
+        "skill": "SQL",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "pl-data-engineer-kafka-spark",
+        "skill": "Apache Spark",
+        "expected": "missing",
+        "got": "missing"
+      },
+      {
+        "case": "pl-data-engineer-kafka-spark",
+        "skill": "Kafka",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "pl-data-engineer-kafka-spark",
+        "skill": "Apache Airflow",
+        "expected": "missing",
+        "got": "missing"
+      },
+      {
+        "case": "pl-data-engineer-kafka-spark",
+        "skill": "AWS",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "pl-data-engineer-kafka-spark",
+        "skill": "dbt",
+        "expected": "missing",
+        "got": "missing"
+      },
+      {
+        "case": "ai-engineer-multi-agent-azure",
+        "skill": "Python",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "ai-engineer-multi-agent-azure",
+        "skill": "LangGraph",
+        "expected": "transferable",
+        "got": "missing"
+      },
+      {
+        "case": "ai-engineer-multi-agent-azure",
+        "skill": "Azure",
+        "expected": "transferable",
+        "got": "missing"
+      },
+      {
+        "case": "ai-engineer-multi-agent-azure",
+        "skill": "Pinecone",
+        "expected": "transferable",
+        "got": "missing"
+      },
+      {
+        "case": "ai-engineer-multi-agent-azure",
+        "skill": "Prompt engineering",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "ai-engineer-multi-agent-azure",
+        "skill": "FastAPI",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "ai-engineer-multi-agent-azure",
+        "skill": "CrewAI",
+        "expected": "transferable",
+        "got": "missing"
+      }
+    ],
+    "GraphRAG": [
+      {
+        "case": "jjit-senior-agentic-ai-engineer-claude",
+        "skill": "Python",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "jjit-senior-agentic-ai-engineer-claude",
+        "skill": "Claude API",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "jjit-senior-agentic-ai-engineer-claude",
+        "skill": "LangGraph",
+        "expected": "transferable",
+        "got": "transferable"
+      },
+      {
+        "case": "jjit-senior-agentic-ai-engineer-claude",
+        "skill": "Model Context Protocol",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "jjit-senior-agentic-ai-engineer-claude",
+        "skill": "RAG",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "jjit-senior-agentic-ai-engineer-claude",
+        "skill": "Multi-agent systems",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "jjit-senior-agentic-ai-engineer-claude",
+        "skill": "LLM evaluation",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "jjit-senior-agentic-ai-engineer-claude",
+        "skill": "Docker",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "jjit-senior-agentic-ai-engineer-claude",
+        "skill": "AWS",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "jjit-senior-agentic-ai-engineer-claude",
+        "skill": "Kubernetes",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "jjit-senior-agentic-ai-engineer-claude",
+        "skill": "TypeScript",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "jjit-senior-agentic-ai-engineer-claude",
+        "skill": "Neo4j",
+        "expected": "missing",
+        "got": "missing"
+      },
+      {
+        "case": "pl-senior-python-fastapi-fintech",
+        "skill": "Python",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "pl-senior-python-fastapi-fintech",
+        "skill": "FastAPI",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "pl-senior-python-fastapi-fintech",
+        "skill": "PostgreSQL",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "pl-senior-python-fastapi-fintech",
+        "skill": "Kafka",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "pl-senior-python-fastapi-fintech",
+        "skill": "Docker",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "pl-senior-python-fastapi-fintech",
+        "skill": "Kubernetes",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "pl-senior-python-fastapi-fintech",
+        "skill": "AWS",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "pl-senior-python-fastapi-fintech",
+        "skill": "Go",
+        "expected": "missing",
+        "got": "missing"
+      },
+      {
+        "case": "pl-senior-python-fastapi-fintech",
+        "skill": "Terraform",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "llm-platform-engineer-gcp",
+        "skill": "Python",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "llm-platform-engineer-gcp",
+        "skill": "GCP",
+        "expected": "transferable",
+        "got": "transferable"
+      },
+      {
+        "case": "llm-platform-engineer-gcp",
+        "skill": "Kubernetes",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "llm-platform-engineer-gcp",
+        "skill": "Terraform",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "llm-platform-engineer-gcp",
+        "skill": "LlamaIndex",
+        "expected": "transferable",
+        "got": "transferable"
+      },
+      {
+        "case": "llm-platform-engineer-gcp",
+        "skill": "Qdrant",
+        "expected": "transferable",
+        "got": "transferable"
+      },
+      {
+        "case": "llm-platform-engineer-gcp",
+        "skill": "MLOps",
+        "expected": "missing",
+        "got": "missing"
+      },
+      {
+        "case": "llm-platform-engineer-gcp",
+        "skill": "Rust",
+        "expected": "missing",
+        "got": "missing"
+      },
+      {
+        "case": "senior-react-developer",
+        "skill": "React",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "senior-react-developer",
+        "skill": "TypeScript",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "senior-react-developer",
+        "skill": "Next.js",
+        "expected": "missing",
+        "got": "missing"
+      },
+      {
+        "case": "senior-react-developer",
+        "skill": "GraphQL",
+        "expected": "missing",
+        "got": "missing"
+      },
+      {
+        "case": "senior-react-developer",
+        "skill": "CSS",
+        "expected": "missing",
+        "got": "missing"
+      },
+      {
+        "case": "senior-react-developer",
+        "skill": "Jest",
+        "expected": "missing",
+        "got": "missing"
+      },
+      {
+        "case": "senior-react-developer",
+        "skill": "Playwright",
+        "expected": "missing",
+        "got": "missing"
+      },
+      {
+        "case": "senior-react-developer",
+        "skill": "Node.js",
+        "expected": "missing",
+        "got": "missing"
+      },
+      {
+        "case": "senior-react-developer",
+        "skill": "Storybook",
+        "expected": "missing",
+        "got": "missing"
+      },
+      {
+        "case": "pl-data-engineer-kafka-spark",
+        "skill": "Python",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "pl-data-engineer-kafka-spark",
+        "skill": "SQL",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "pl-data-engineer-kafka-spark",
+        "skill": "Apache Spark",
+        "expected": "missing",
+        "got": "missing"
+      },
+      {
+        "case": "pl-data-engineer-kafka-spark",
+        "skill": "Kafka",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "pl-data-engineer-kafka-spark",
+        "skill": "Apache Airflow",
+        "expected": "missing",
+        "got": "missing"
+      },
+      {
+        "case": "pl-data-engineer-kafka-spark",
+        "skill": "AWS",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "pl-data-engineer-kafka-spark",
+        "skill": "dbt",
+        "expected": "missing",
+        "got": "missing"
+      },
+      {
+        "case": "ai-engineer-multi-agent-azure",
+        "skill": "Python",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "ai-engineer-multi-agent-azure",
+        "skill": "LangGraph",
+        "expected": "transferable",
+        "got": "transferable"
+      },
+      {
+        "case": "ai-engineer-multi-agent-azure",
+        "skill": "Azure",
+        "expected": "transferable",
+        "got": "transferable"
+      },
+      {
+        "case": "ai-engineer-multi-agent-azure",
+        "skill": "Pinecone",
+        "expected": "transferable",
+        "got": "transferable"
+      },
+      {
+        "case": "ai-engineer-multi-agent-azure",
+        "skill": "Prompt engineering",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "ai-engineer-multi-agent-azure",
+        "skill": "FastAPI",
+        "expected": "direct",
+        "got": "direct"
+      },
+      {
+        "case": "ai-engineer-multi-agent-azure",
+        "skill": "CrewAI",
+        "expected": "transferable",
+        "got": "transferable"
+      }
+    ]
+  },
+  "graph_errors": [],
+  "notes": [
+    "GraphRAG − RAG status accuracy: +15 pp",
+    "GraphRAG − RAG on transferable skills: +100 pp"
+  ]
+}

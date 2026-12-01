@@ -93,3 +93,10 @@ Stages follow `docs/spec.md` §12. Decisions that go beyond the spec are in `doc
   `tool_called` events, one reconnect on transport failure.
 - Tests: LangGraph → transferable via LangChain with a path and evidence; k8s → direct; Cloud met by AWS;
   Qdrant → transferable via pgvector; Rust → none; explain_path; global search; a real stdio round trip.
+
+## Stage 7 — mcp-tracker
+- `mcp_servers/tracker`: `save_application`, `list_applications`, `get_application`, `update_status`.
+- Saving the same offer again updates the entry (fingerprint = normalised URL without tracking parameters, or
+  title + company for pasted offers) and never wipes stored fields with empty values; every status change and
+  re-save is appended to `status_history`; notes accumulate.
+- Integration tests: CRUD, de-duplication, history, invalid status, tool schemas.

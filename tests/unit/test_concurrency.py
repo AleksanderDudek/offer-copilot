@@ -73,3 +73,21 @@ async def test_model_calls_respect_the_provider_limit(
     assert counting.peak == peak
     # the last call queued for ~0.2 s behind the others; its recorded latency is only its own ~0.1 s
     assert max(r.usage[0].latency_ms for r in results) < 180
+
+
+async def test_budget_is_checked_again_after_waiting_for_a_slot(
+    fake_config: ModelsConfig, fakes: dict[str, FakeChatModel]
+) -> None:
+    """Three calls pass the budget check together, then queue on one slot: once the first has spent the budget,
+    the queued ones stop instead of overspending."""
+    from agentkit.llm import BudgetExceededError, budget_scope
+
+    _with_limit(fake_config, 1)
+    fakes["primary"].responder = Counting(hold_s=0.05)
+    with budget_scope(limit_usd=1e-9):
+        results = await asyncio.gather(
+            *(get_text("writing").ainvoke([HumanMessage(f"call {i}")]) for i in range(3)),
+            return_exceptions=True,
+        )
+    assert sum(not isinstance(r, BaseException) for r in results) == 1
+    assert sum(isinstance(r, BudgetExceededError) for r in results) == 2

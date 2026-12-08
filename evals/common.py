@@ -241,7 +241,13 @@ class Runner:
         tax = taxonomy()
         try:
             with budget_scope(max_cost if max_cost is not None else self.settings.max_cost_per_run_usd):
-                out = await graph.ainvoke(state, config, context=GraphContext(tools=self.tools))
+                out = await graph.ainvoke(
+                    state,
+                    config,
+                    context=GraphContext(
+                        tools=self.tools, matching_batch_size=self.settings.matching_batch_size
+                    ),
+                )
         except BudgetExceededError as exc:
             return CaseResult(case.id, ok=False, error=str(exc), latency_s=time.monotonic() - started)
         except Exception as exc:

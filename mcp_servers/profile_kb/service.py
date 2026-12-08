@@ -2,11 +2,16 @@
 
 ``search``, ``graph_search`` and ``global_search`` results are cached (ADR 0014) under the index version from
 ``kb_state`` (bumped by every write to the profile and graph tables, migration 006), read *before* the result is
-computed: an entry is never older than its key. When the version moves, this server drops its older entries.
+computed: an entry is never older than its key. When the version moves, this server drops its older entries — on
+the next call, and within ``watch_s`` seconds without one (the watcher), so a deleted document's text does not stay
+in the cache. A result whose data changed while it was computed is dropped right after it is written.
 """
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
+import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -23,6 +28,7 @@ from retrieval.retriever import Retriever, make_retriever
 
 NAMESPACE = "profile_kb"
 CACHE_SCHEMA = 1  # bump when the shape or meaning of cached results changes
+log = logging.getLogger("mcp_servers.profile_kb")
 
 
 class ChunkOut(BaseModel):
@@ -78,22 +84,55 @@ class ProfileKB:
             CACHE_SCHEMA, embedder.model_id, get_retrieval_config().model_dump(mode="json")
         )[:16]
         self._seen_version: int | None = None
+        self._watcher: asyncio.Task[None] | None = None
 
-    async def index_version(self) -> int:
+    async def index_version(self) -> int | None:
+        """The index version, or None when ``kb_state`` has no row (then nothing is cached)."""
         async with self.pool.connection() as conn:
             cur = await conn.execute("SELECT version FROM kb_state")
             row = await cur.fetchone()
-        return int(row["version"]) if row else 0
+        return int(row["version"]) if row else None
+
+    async def sync_version(self) -> int | None:
+        """Read the version; when it moved (or is unknown), drop this namespace. The version counts as seen only
+        once the drop succeeded, so a drop missed during a Redis outage is retried."""
+        version = await self.index_version()
+        seen = self._seen_version
+        if version is not None and seen is not None and version <= seen:
+            return version  # unchanged, or a read that raced a newer one: nothing to drop
+        # moved, unknown, or the first call (entries of an earlier process may still be in Redis)
+        if await self.cache.clear(f"{NAMESPACE}:"):  # older entries are unreachable: drop their text
+            self._seen_version = version
+        return version
+
+    def start_watcher(self, interval_s: float = 5.0) -> None:
+        """Drop older entries within ``interval_s`` of a change even when no tool is called (a deleted profile)."""
+        if self._watcher is None and not isinstance(self.cache, NullCache):
+            self._watcher = asyncio.get_running_loop().create_task(self._watch(interval_s))
+
+    async def _watch(self, interval_s: float) -> None:
+        while True:
+            await asyncio.sleep(interval_s)
+            try:
+                await self.sync_version()
+            except Exception as exc:  # a database blip: try again at the next tick
+                log.warning("cache version check failed", extra={"error": repr(exc)[:200]})
+
+    async def close(self) -> None:
+        if self._watcher is not None:
+            self._watcher.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._watcher
+            self._watcher = None
 
     async def _cached[M: BaseModel](
         self, tool: str, args: dict[str, Any], model: type[M], compute: Callable[[], Awaitable[M]]
     ) -> M:
         if isinstance(self.cache, NullCache):
             return await compute()
-        version = await self.index_version()  # before computing: the data can only be newer than the key
-        if self._seen_version is not None and version != self._seen_version:
-            await self.cache.clear(f"{NAMESPACE}:")  # older entries are unreachable now: drop their text
-        self._seen_version = version
+        version = await self.sync_version()  # before computing: the data can only be newer than the key
+        if version is None:
+            return await compute()
         key = f"{NAMESPACE}:{version}:{cache_key(self._fingerprint, tool, args)}"
         cached = await self.cache.get(key)
         if cached is not None:
@@ -106,6 +145,8 @@ class ProfileKB:
                 return result
         result = await compute()
         await self.cache.set(key, result.model_dump(mode="json"), self.ttl_s)
+        if await self.index_version() != version:  # the data changed while computing (e.g. a delete): drop it
+            await self.cache.clear(key)
         mark_cache("miss")
         return result
 

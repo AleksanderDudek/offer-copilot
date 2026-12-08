@@ -115,3 +115,30 @@ def test_buffer_releases_everything_in_order(text: str) -> None:
         buf.feed(ch)
     buf.flush()
     assert "".join(t for t, _ in out) == text
+
+
+async def test_real_pseudonymizer_streams_restored_and_counts_each_removal_once(
+    fakes: dict[str, FakeChatModel],
+) -> None:
+    """The streamed text is restored by the real guardrail: the candidate's own address comes back, the recruiter's
+    is removed, and one removal is reported once although the stream and the final text are both restored."""
+    from agentkit.context import wrap_untrusted
+    from app.guardrails.config import PiiConfig
+    from app.guardrails.pii import REMOVED as CONTACT_REMOVED
+    from app.guardrails.pii import Pseudonymizer
+
+    fakes[
+        "primary"
+    ].responder = "<cv>\nContact: [EMAIL_1]\n</cv>\n<message>Dear team, write to [EMAIL_2] ok</message>"
+    p = Pseudonymizer(PiiConfig())
+    offer = wrap_untrusted("Send CVs to rec@acme.com", "untrusted_offer")
+    out, on_delta = collect()
+    with redaction_scope(p):
+        res = await get_text("writing").ainvoke(
+            [HumanMessage(f"me: ala@example.com\n{offer}")], on_delta=on_delta
+        )
+    streamed = "".join(t for t, _ in out)
+    assert streamed == res.value
+    assert "ala@example.com" in streamed and "rec@acme.com" not in streamed and CONTACT_REMOVED in streamed
+    removed = [e for e in p.events("writer") if e.action == "removed"]
+    assert len(removed) == 1 and removed[0].count == 1

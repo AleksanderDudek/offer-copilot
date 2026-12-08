@@ -163,6 +163,7 @@ async def _run_candidates[R](
             # Waiting for a provider slot (max_concurrency) is not the call's time: neither the timeout nor the
             # recorded latency include it.
             async with provider_slot(cand.provider, cand.max_concurrency):
+                ensure_budget()  # again: calls that held the slot meanwhile may have spent the rest
                 started = time.monotonic()
                 with capture_prompts() as prompt_refs:
                     async with asyncio.timeout(cand.task.timeout_s * (cand.task.max_retries + 1) + 10):

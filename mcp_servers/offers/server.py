@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 from mcp.server.fastmcp.exceptions import ToolError
@@ -86,6 +88,13 @@ async def read_upload(file_ref: str) -> tuple[bytes, str]:
 
 _http: httpx.AsyncClient | None = None
 _cache: Cache | None = None
+# Pages above this size are fetched but not cached: a few large pages must not fill the server's memory.
+CACHE_MAX_PAGE_BYTES = 256_000
+
+
+def no_cookies() -> httpx.Cookies:
+    """A jar that refuses every cookie: one job board must not be able to link the offers a candidate opens."""
+    return httpx.Cookies(CookieJar(policy=DefaultCookiePolicy(allowed_domains=[])))
 
 
 def http_client(p: FetchPolicy) -> httpx.AsyncClient:
@@ -97,6 +106,7 @@ def http_client(p: FetchPolicy) -> httpx.AsyncClient:
             timeout=p.timeout_s,
             follow_redirects=False,
             headers={"User-Agent": USER_AGENT},
+            cookies=no_cookies(),
             limits=httpx.Limits(max_keepalive_connections=10, keepalive_expiry=30),
         )
     return _http
@@ -113,10 +123,14 @@ def offer_cache() -> Cache:
 @mcp.tool()
 @logged("offers")
 async def fetch_offer(url: str) -> FetchedOffer:
-    """Download a job offer page (allow-listed domains only, max 2 MB, 15 s timeout). A page fetched in the last
-    hour (``OFFER_CACHE_TTL_S``) under the same fetch policy is served from the cache; failures are not cached."""
+    """Download a job offer page (allow-listed domains only, max 2 MB, 15 s timeout, no cookies). A page of up to
+    256 KB fetched in the last hour (``OFFER_CACHE_TTL_S``) under the same fetch policy is served from the cache;
+    failures are not cached."""
     p = policy()
-    key = f"offers:fetch:{cache_key(url, sorted(p.allowed_domains), p.max_bytes)}"
+    page_url = urlsplit(url)._replace(fragment="").geturl()  # the fragment never reaches the server
+    key = "offers:fetch:" + cache_key(
+        page_url, sorted(p.allowed_domains), p.max_bytes, p.max_redirects, p.check_dns
+    )
     cache = offer_cache()
     if (cached := await cache.get(key)) is not None:
         try:
@@ -130,7 +144,8 @@ async def fetch_offer(url: str) -> FetchedOffer:
         page = await _fetch(url, p, http_client(p))
     except OfferFetchError as exc:
         raise ToolError(str(exc)) from exc
-    await cache.set(key, page.model_dump(mode="json"), get_settings().offer_cache_ttl_s)
+    if page.bytes <= CACHE_MAX_PAGE_BYTES:
+        await cache.set(key, page.model_dump(mode="json"), get_settings().offer_cache_ttl_s)
     mark_cache("miss")
     return page
 

@@ -463,3 +463,15 @@ async def test_auto_triage_and_full_mode_skip_the_pause(script: Script) -> None:
     assert (await graph.aget_state(config)).next == ("human_approval",)
     graph, config, _ = await start(URL, FakeTools(), thread="f1")
     assert (await graph.aget_state(config)).next == ("human_approval",)
+
+
+def test_evidence_resolves_only_what_was_shown() -> None:
+    from app.graph.evidence import EvidenceRegistry
+    from tests.graph_fakes import CHUNKS
+
+    reg = EvidenceRegistry()
+    a = reg.add_hit(CHUNKS["python"], requirement="python")
+    b = reg.add_hit(CHUNKS["extra"], requirement="postgresql")
+    ids = (CHUNKS["python"]["chunk_id"], CHUNKS["extra"]["chunk_id"])
+    assert reg.resolve([a, b]) == list(ids)
+    assert reg.resolve([a, b, ids[1]], only={ids[0]}) == [ids[0]]

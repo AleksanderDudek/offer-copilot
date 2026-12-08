@@ -65,10 +65,12 @@ def test_merge_keeps_order_and_rescores() -> None:
     assert 0 < merged.overall_score < 90
 
 
-async def _match(tools: FakeTools, batch_size: int, thread: str) -> dict[str, Any]:
+async def _match(
+    tools: FakeTools, batch_size: int, thread: str, options: dict[str, Any] | None = None
+) -> dict[str, Any]:
     graph = build_graph(InMemorySaver(serde=make_serde()), interrupt_before=["writer"])
     config = {"configurable": {"thread_id": thread}, "recursion_limit": 40}
-    state = {"run_id": thread, "input": URL, "options": {}}
+    state = {"run_id": thread, "input": URL, "options": options or {}}
     ctx = GraphContext(tools=tools, matching_batch_size=batch_size)
     out: dict[str, Any] = await graph.ainvoke(state, config, context=ctx)
     return out
@@ -101,3 +103,64 @@ async def test_batches_run_in_parallel_and_merge_like_one_call(fakes: dict[str, 
         (r.status, r.score, r.evidence_chunk_ids) for r in one.requirements
     ]
     assert split.overall_score == one.overall_score
+
+
+def _prompt_for(script: Script, requirement: str) -> str:
+    for prompt in _assessment_prompts(script):
+        block = re.search(r"<requirements>(.*?)</requirements>", prompt, re.S)
+        if block and re.search(rf"^\d+\. {requirement}\b", block.group(1), re.M):
+            return prompt
+    raise AssertionError(f"no batch lists {requirement}")
+
+
+async def test_a_batch_cannot_cite_evidence_it_was_not_shown(fakes: dict[str, FakeChatModel]) -> None:
+    script = Script()
+    script.assessment.requirements[2].evidence_chunk_ids = ["E1"]  # Rust cites the Python chunk's label
+    fakes["primary"].responder = script
+    one = {r.requirement: r for r in (await _match(FakeTools(), 0, "cite-one"))["match"].requirements}
+    assert one["Rust"].status == "direct"  # one call saw E1: the citation stands
+    script.seen.clear()
+    split = {r.requirement: r for r in (await _match(FakeTools(), 2, "cite-two"))["match"].requirements}
+    assert split["Rust"].status == "missing" and split["Rust"].evidence_chunk_ids == []
+    assert "E1" not in _prompt_for(script, "Rust").split("<evidence>")[1]
+
+
+async def test_research_findings_reach_every_batch(fakes: dict[str, FakeChatModel]) -> None:
+    """Research for Rust surfaces a chunk already retrieved for Python (another batch): Rust's batch sees it."""
+    from langchain_core.messages import AIMessage
+
+    from tests.graph_fakes import CHUNKS
+
+    script = Script()
+    script.tool_calls = [
+        AIMessage(content="", tool_calls=[{"name": "search", "args": {"query": "rust python"}, "id": "c1"}])
+    ]
+    fakes["primary"].responder = script
+    await _match(FakeTools(), 2, "research")
+    evidence = _prompt_for(script, "Rust").split("<evidence>")[1]
+    assert CHUNKS["python"]["text"] in evidence
+
+
+async def test_a_failed_batch_cancels_the_others(fakes: dict[str, FakeChatModel]) -> None:
+    import asyncio
+    import time
+
+    from agentkit.tracing import bind_emitter
+    from app.models.schemas import MatchAssessment
+
+    script = Script()
+
+    def responder(messages: Any, schema: Any, tools: Any) -> Any:
+        if schema is MatchAssessment:
+            if re.search(r"^\d+\. Rust\b", str(messages[-1].content), re.M):
+                raise ValueError("this batch fails")
+            time.sleep(0.3)  # the other batch is still working when the first one fails
+        return script(messages, schema, tools)
+
+    for fake in fakes.values():
+        fake.responder = responder
+    events: list[tuple[str, dict[str, Any]]] = []
+    with bind_emitter(lambda t, d: events.append((t, d))), pytest.raises(Exception, match="this batch fails"):
+        await _match(FakeTools(), 2, "fail", {"research": False})
+    await asyncio.sleep(0.5)  # an orphaned batch would have finished and reported its call by now
+    assert not [d for t, d in events if t == "llm_called" and d.get("task") == "matching"]

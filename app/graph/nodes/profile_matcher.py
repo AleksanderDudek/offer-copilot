@@ -93,7 +93,9 @@ def _offer_header(offer: OfferSpec) -> str:
 
 async def _research(
     state: OfferState, runtime: Runtime[GraphContext], reg: EvidenceRegistry, context: str, weak: list[str]
-) -> tuple[list[UsageRecord], list[BaseMessage]]:
+) -> tuple[list[UsageRecord], list[BaseMessage], set[str]]:
+    """Let the model search for the weak requirements. Returns usage, trail and every chunk id it was shown
+    (new or already retrieved for another requirement: a batch must see what research found for it)."""
     tools = runtime.context.tools
     lc_tools = await tools.langchain_tools("profile_kb", ["search", "explain_path"])
     usage: list[UsageRecord] = []
@@ -101,8 +103,9 @@ async def _research(
         HumanMessage(content=f"{context}\n\nRequirements without evidence so far: {', '.join(weak)}")
     ]
     trail: list[BaseMessage] = []
+    surfaced: set[str] = set()
     if not lc_tools:
-        return usage, trail
+        return usage, trail, surfaced
     caller = get_tool_caller("matching", lc_tools, **llm_args(state))
     for _ in range(runtime.context.max_tool_steps):
         res = await caller.ainvoke(
@@ -118,9 +121,11 @@ async def _research(
                 out = await tools.call("profile_kb", call["name"], dict(call["args"]))
                 found = out.get("hits", []) if isinstance(out, dict) else []
                 labels = [reg.add_hit(h, requirement=None) for h in found]
+                surfaced.update(h["chunk_id"] for h in found)
                 for cid in out.get("evidence_chunk_ids", []) if isinstance(out, dict) else []:
                     if (lb := reg.label(cid)) and lb not in labels:
                         labels.append(lb)
+                        surfaced.add(cid)
                 text = json.dumps(
                     {"rendered": out.get("rendered")}
                     if call["name"] == "explain_path"
@@ -144,7 +149,7 @@ async def _research(
                     f"profile_matcher: research {call['name']}({json.dumps(call['args'], ensure_ascii=False)})"
                 )
             )
-    return usage, trail
+    return usage, trail, surfaced
 
 
 def build_report(
@@ -153,6 +158,7 @@ def build_report(
     assessment: MatchAssessment,
     reg: EvidenceRegistry,
     mode: str,
+    only: set[str] | None = None,
 ) -> MatchReport:
     by_name: dict[str, RequirementAssessment] = {}
     for a in assessment.requirements:
@@ -198,7 +204,7 @@ def build_report(
                 rationale=res["explanation"] or "Not assessed by the model; status taken from retrieval.",
                 evidence_chunk_ids=[],
             )
-        ids = reg.resolve(a.evidence_chunk_ids)
+        ids = reg.resolve(a.evidence_chunk_ids, only)
         status, score, rationale = a.status, a.score, a.rationale
         if status != "missing" and not ids:
             agrees = res["match_type"] in (status, None) and retrieved
@@ -305,7 +311,7 @@ async def _assess(
             HumanMessage(content=f"{context}\n\n<evidence>\n{evidence}\n</evidence>"),
         ]
     )
-    return build_report(reqs, results, assessed.value, reg, mode), assessed.usage
+    return build_report(reqs, results, assessed.value, reg, mode, only), assessed.usage
 
 
 @traced("profile_matcher")
@@ -329,34 +335,38 @@ async def profile_matcher(state: OfferState, runtime: Runtime[GraphContext]) -> 
 
     usage: list[UsageRecord] = []
     trail: list[BaseMessage] = []
-    retrieved = {e.chunk_id for e in reg.items()}
+    researched: set[str] = set()  # what research showed for the weak ones: every batch sees it
     weak = [req.name for (req, _), res in zip(reqs, results, strict=True) if not res["hits"]]
     if weak and opt(state, "research", True) and runtime.context.max_tool_steps > 0:
         context = f"{_offer_header(offer)}\n<requirements>\n{_requirements_block(reqs, results, reg)}\n</requirements>"
-        r_usage, trail = await _research(state, runtime, reg, context, weak)
+        r_usage, trail, researched = await _research(state, runtime, reg, context, weak)
         usage += r_usage
-    researched = {e.chunk_id for e in reg.items()} - retrieved  # found for the weak ones: every batch sees it
 
     batches = split_batches(len(reqs), runtime.context.matching_batch_size)
     if len(batches) == 1:
         parts = [await _assess(state, offer, reqs, results, reg, mode, None)]
     else:
-        parts = list(
-            await asyncio.gather(
-                *(
-                    _assess(
-                        state,
-                        offer,
-                        [reqs[i] for i in b],
-                        [results[i] for i in b],
-                        reg,
-                        mode,
-                        {h["chunk_id"] for i in b for h in results[i]["hits"]} | researched,
+        # A TaskGroup: when one batch fails (all models down, budget spent), the others are cancelled instead of
+        # spending on a run that has already failed.
+        try:
+            async with asyncio.TaskGroup() as tg:
+                tasks = [
+                    tg.create_task(
+                        _assess(
+                            state,
+                            offer,
+                            [reqs[i] for i in b],
+                            [results[i] for i in b],
+                            reg,
+                            mode,
+                            {h["chunk_id"] for i in b for h in results[i]["hits"]} | researched,
+                        )
                     )
                     for b in batches
-                )
-            )
-        )
+                ]
+        except ExceptionGroup as group:  # callers expect the error itself (BudgetExceededError, ...)
+            raise group.exceptions[0] from None
+        parts = [t.result() for t in tasks]
     for _, part_usage in parts:
         usage += part_usage
     report = merge_reports([r for r, _ in parts])

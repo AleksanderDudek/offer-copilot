@@ -8,7 +8,7 @@ back to a real chunk id, unknown labels are dropped. Rendering with a token budg
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from typing import Any
 
 from agentkit.context import ContextItem, Selection, record_selection, select
@@ -70,8 +70,9 @@ class EvidenceRegistry:
     def label(self, chunk_id: str) -> str | None:
         return self._label_of.get(chunk_id)
 
-    def resolve(self, refs: Iterable[str]) -> list[str]:
-        """Labels (or raw chunk ids) from a model -> known chunk ids, de-duplicated, order kept."""
+    def resolve(self, refs: Iterable[str], only: Collection[str] | None = None) -> list[str]:
+        """Labels (or raw chunk ids) from a model -> known chunk ids, de-duplicated, order kept. With ``only``, just
+        the evidence the model was shown counts (a batch cannot cite another batch's evidence)."""
         out: list[str] = []
         for ref in refs:
             ref = ref.strip().strip("[]")
@@ -80,7 +81,7 @@ class EvidenceRegistry:
                 if _LABEL.match(ref)
                 else (ref if ref in self._by_chunk else None)
             )
-            if chunk_id and chunk_id not in out:
+            if chunk_id and chunk_id not in out and (only is None or chunk_id in only):
                 out.append(chunk_id)
         return out
 

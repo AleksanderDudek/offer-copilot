@@ -40,6 +40,7 @@ async def kb() -> ProfileKB:
                 cache=make_cache(s.cache_backend, s.redis_url),
                 ttl_s=s.profile_cache_ttl_s,
             )
+            _kb.start_watcher()
     return _kb
 
 

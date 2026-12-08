@@ -142,3 +142,33 @@ async def test_query_embeddings_are_computed_once() -> None:
     assert calls == ["LangGraph", "Rust", "Kafka", "LangGraph"]
     docs = await emb.embed_documents(["a", "b"])
     assert len(docs) == 2 and emb.hits == 1
+
+
+async def test_memory_cache_is_bounded_by_size_and_sweeps_expired_entries() -> None:
+    clock = Clock()
+    cache = MemoryCache(max_entries=100, max_chars=100, clock=clock)
+    await cache.set("a", "x" * 40, ttl_s=10)
+    await cache.set("b", "y" * 40, ttl_s=100)
+    await cache.get("a")  # a is now the most recently used
+    await cache.set("c", "z" * 40, ttl_s=100)  # over 100 characters: b (least recently used) goes
+    assert await cache.get("b") is None and await cache.get("a") is not None and cache.chars <= 100
+    await cache.set("huge", "w" * 500, ttl_s=100)  # larger than the whole cache: not stored, nothing evicted
+    assert await cache.get("huge") is None and len(cache) == 2
+    clock.now = 50  # a expired; nobody asks for it, but the next write sweeps it
+    await cache.set("d", "1", ttl_s=100)
+    assert "a" not in cache._data and cache.chars == len('"' + "z" * 40 + '"') + len('"1"')
+    await cache.set("d", "22", ttl_s=100)  # overwriting keeps the size right
+    assert cache.chars == 42 + 4
+    assert await cache.clear("") and len(cache) == 0 and cache.chars == 0
+
+
+async def test_redis_cache_treats_damaged_values_as_misses_and_reports_failed_clears() -> None:
+    redis = FakeRedis()
+    cache = RedisCache(redis)
+    redis.data[REDIS_PREFIX + "k"] = b"not json"
+    assert await cache.get("k") is None
+    assert await cache.clear("k") is True
+    redis.fail = True
+    assert await cache.clear("x") is False  # the caller keeps the old version and clears again later
+    assert await cache.clear("x") is False  # inside the retry window: not attempted
+    assert await NullCache().clear("x") is True

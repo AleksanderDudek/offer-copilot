@@ -134,7 +134,7 @@ function banner(kind, ...kids) { fill($("#banner"), kind ? h("div", { class: `ba
 
 // ---------- runs ----------
 function resetRun() {
-  ui.seq = 0; ui.steps = {}; ui.liveKey = null; ui.liveText = ""; setCost(0); renderSteps(); banner(); fill($("#log"));
+  ui.seq = 0; ui.steps = {}; ui.liveKey = null; ui.liveText = ""; ui.draftShown = null; setCost(0); renderSteps(); banner(); fill($("#log"));
   for (const id of ["#offerCard", "#matchCard", "#draftCard"]) $(id).classList.add("hidden");
   $("#emptyState").classList.add("hidden");
 }
@@ -155,6 +155,7 @@ function setRun(id) { ui.runId = id; $("#runIdLabel").textContent = id ? `run ${
 function applyEvent(type, d, live) {
   ui.seq = Math.max(ui.seq, d.seq || 0);
   if (type === "node_started") {
+    if (d.node === "writer") { ui.liveKey = null; ui.liveText = ""; }  // a retried writer starts a fresh text
     const s = (ui.steps[d.node] = { ...(ui.steps[d.node] || {}), state: "running", ms: null, error: null });
     // the approval node restarts when resumed (LangGraph interrupt semantics): that is not a second round
     if (d.node !== "human_approval" || !s.runs) s.runs = (s.runs || 0) + 1;
@@ -183,6 +184,7 @@ function applyEvent(type, d, live) {
 function showLiveDraft(d) {
   const key = `${d.revision}:${d.attempt}`;
   if (ui.liveKey !== key) { ui.liveKey = key; ui.liveText = ""; }
+  ui.draftShown = null;  // the boxes hold streamed text now, not a stored draft
   ui.liveText += d.text;
   const t = ui.liveText;
   const cv = t.replace(/^[\s\S]*?<cv>\s*/i, "").split(/<\/cv>|<message>/i)[0];
@@ -286,8 +288,12 @@ function renderDraft(run) {
   const d = run.draft, rv = run.review;
   $("#draftCard").classList.remove("hidden");
   $("#draftMeta").textContent = `· version ${d.revision + 1} · ${d.language === "pl" ? "Polish" : "English"} · ${run.review_rounds} review round(s)`;
-  if (document.activeElement !== $("#cvEdit")) $("#cvEdit").value = d.cv_markdown;
-  if (document.activeElement !== $("#msgEdit")) $("#msgEdit").value = d.recruiter_message;
+  // Keep what the user is typing only when the box already holds this stored draft: streamed (possibly partial)
+  // text or another version is always replaced, so approving never saves it.
+  const shown = `${run.run_id}:${d.revision}`, fresh = ui.draftShown !== shown;
+  if (fresh || document.activeElement !== $("#cvEdit")) $("#cvEdit").value = d.cv_markdown;
+  if (fresh || document.activeElement !== $("#msgEdit")) $("#msgEdit").value = d.recruiter_message;
+  ui.draftShown = shown;
   updatePreview();
   updateWc();
   const pct = (x) => (x != null ? Math.round(x * 100) + "%" : "–");

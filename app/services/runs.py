@@ -487,8 +487,9 @@ class RunManager:
         live = self._live.setdefault(run_id, _Live())
         if event_type in EPHEMERAL_EVENTS:
             ts = datetime.now(UTC).isoformat(timespec="milliseconds")
+            # ``after``: the stored event it follows; a subscriber still replaying older events drops it
             for q in list(live.subscribers):
-                q.put_nowait({"seq": None, "type": event_type, "ts": ts, "data": data})
+                q.put_nowait({"seq": None, "after": live.seq, "type": event_type, "ts": ts, "data": data})
             return
         live.seq += 1
         event = {
@@ -551,7 +552,8 @@ class RunManager:
                     yield {"type": "ping"}
                     continue
                 if event["seq"] is None:  # ephemeral: passed through, the replay cursor stays put
-                    yield event
+                    if event.get("after", 0) >= seen:  # not overtaken by a stored event already sent
+                        yield event
                     continue
                 if event["seq"] <= seen:
                     continue

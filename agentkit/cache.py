@@ -29,7 +29,9 @@ class Cache(Protocol):
 
     async def set(self, key: str, value: Any, ttl_s: int) -> None: ...
 
-    async def clear(self, prefix: str) -> None: ...
+    async def clear(self, prefix: str) -> bool:
+        """Drop every entry whose key starts with ``prefix``; False when that could not be done (retry later)."""
+        ...
 
 
 def cache_key(*parts: Any) -> str:
@@ -47,19 +49,31 @@ class NullCache:
     async def set(self, key: str, value: Any, ttl_s: int) -> None:
         return None
 
-    async def clear(self, prefix: str) -> None:
-        return None
+    async def clear(self, prefix: str) -> bool:
+        return True
 
 
 class MemoryCache:
-    """LRU with per-entry expiry. Values are stored as JSON text, so callers never share mutable objects."""
+    """LRU with per-entry expiry, bounded by entries and by size (characters of JSON). Values are stored as JSON
+    text, so callers never share mutable objects. Expired entries are swept on every write, so text whose time is
+    up does not stay in memory just because nobody asks for it again."""
 
     name = "memory"
 
-    def __init__(self, max_entries: int = 2048, clock: Callable[[], float] = time.monotonic) -> None:
+    def __init__(
+        self,
+        max_entries: int = 2048,
+        max_chars: int = 32_000_000,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
         self.max_entries = max_entries
+        self.max_chars = max_chars
         self.clock = clock
         self._data: OrderedDict[str, tuple[float, str]] = OrderedDict()
+        self._chars = 0
+
+    def _drop(self, key: str) -> None:
+        self._chars -= len(self._data.pop(key)[1])
 
     async def get(self, key: str) -> Any | None:
         item = self._data.get(key)
@@ -67,20 +81,33 @@ class MemoryCache:
             return None
         expires, raw = item
         if expires <= self.clock():
-            del self._data[key]
+            self._drop(key)
             return None
         self._data.move_to_end(key)
         return json.loads(raw)
 
     async def set(self, key: str, value: Any, ttl_s: int) -> None:
-        self._data[key] = (self.clock() + ttl_s, json.dumps(value, ensure_ascii=False))
-        self._data.move_to_end(key)
-        while len(self._data) > self.max_entries:
-            self._data.popitem(last=False)
+        raw = json.dumps(value, ensure_ascii=False)
+        now = self.clock()
+        for k in [k for k, (expires, _) in self._data.items() if expires <= now]:
+            self._drop(k)
+        if key in self._data:
+            self._drop(key)
+        if len(raw) > self.max_chars:
+            return  # larger than the whole cache: not worth evicting everything for
+        self._data[key] = (now + ttl_s, raw)
+        self._chars += len(raw)
+        while len(self._data) > self.max_entries or self._chars > self.max_chars:
+            self._drop(next(iter(self._data)))  # least recently used
 
-    async def clear(self, prefix: str) -> None:
+    async def clear(self, prefix: str) -> bool:
         for key in [k for k in self._data if k.startswith(prefix)]:
-            del self._data[key]
+            self._drop(key)
+        return True
+
+    @property
+    def chars(self) -> int:
+        return self._chars
 
     def __len__(self) -> int:
         return len(self._data)
@@ -116,7 +143,12 @@ class RedisCache:
         except Exception as exc:
             self._failed(exc)
             return None
-        return None if raw is None else json.loads(raw)
+        if raw is None:
+            return None
+        try:
+            return json.loads(raw)
+        except ValueError:  # not ours, or damaged: a miss (the next write replaces it)
+            return None
 
     async def set(self, key: str, value: Any, ttl_s: int) -> None:
         if not self._available():
@@ -126,9 +158,9 @@ class RedisCache:
         except Exception as exc:
             self._failed(exc)
 
-    async def clear(self, prefix: str) -> None:
+    async def clear(self, prefix: str) -> bool:
         if not self._available():
-            return
+            return False
         try:
             batch: list[Any] = []
             async for key in self.client.scan_iter(match=REDIS_PREFIX + prefix + "*", count=500):
@@ -140,6 +172,8 @@ class RedisCache:
                 await self.client.delete(*batch)
         except Exception as exc:
             self._failed(exc)
+            return False
+        return True
 
 
 def make_cache(backend: Backend = "auto", redis_url: str | None = None, max_entries: int = 2048) -> Cache:

@@ -169,7 +169,7 @@ class Pseudonymizer:
         self._foreign: set[str] = set()
         self._numbers: Counter[str] = Counter()
         self.redacted: Counter[str] = Counter()
-        self.suppressed = 0
+        self._suppressed: set[str] = set()  # placeholders: a streamed and a final restore count once
 
     # -- redact --------------------------------------------------------------------------------
 
@@ -226,13 +226,18 @@ class Pseudonymizer:
                 return ph  # not ours (the model invented it, or it came from elsewhere): leave as is
             foreign_only = ph in self._foreign and ph not in self._own
             if foreign_only and task not in self.restore_foreign_for and not ph.startswith("[PERSON_"):
-                self.suppressed += 1
+                self._suppressed.add(ph)
                 return REMOVED
             return value
 
         return _PLACEHOLDER.sub(repl, text)
 
     # -- reporting -----------------------------------------------------------------------------
+
+    @property
+    def suppressed(self) -> int:
+        """Distinct contact details of other people kept out of model output."""
+        return len(self._suppressed)
 
     def events(self, node: str) -> list[GuardrailEvent]:
         out: list[GuardrailEvent] = []

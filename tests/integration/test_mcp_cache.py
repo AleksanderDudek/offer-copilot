@@ -119,3 +119,102 @@ async def test_fetched_pages_are_cached_per_url_and_policy(monkeypatch: pytest.M
         if offers._http is not None:
             await offers._http.aclose()
             offers._http = None
+
+
+async def test_a_deleted_profile_leaves_the_cache_without_another_call(
+    indexed: AsyncConnectionPool[Any],
+) -> None:
+    """The watcher drops older entries after a change even when no tool is called (right to erasure)."""
+    import asyncio
+
+    cache = MemoryCache()
+    kb = ProfileKB(indexed, EMB, cache=cache)
+    try:
+        await kb.search("LangGraph agents", 4)
+        assert len(cache) == 1
+        kb.start_watcher(interval_s=0.05)
+        async with indexed.connection() as conn:
+            await conn.execute("DELETE FROM documents")  # DELETE /profile
+        for _ in range(100):
+            if len(cache) == 0:
+                break
+            await asyncio.sleep(0.05)
+        assert len(cache) == 0
+    finally:
+        await kb.close()
+
+
+async def test_a_result_computed_across_a_change_is_not_kept(
+    indexed: AsyncConnectionPool[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cache = MemoryCache()
+    kb = ProfileKB(indexed, EMB, cache=cache)
+    search = kb.retriever.search
+
+    async def search_then_delete(*args: Any, **kwargs: Any) -> Any:
+        result = await search(*args, **kwargs)
+        async with indexed.connection() as conn:  # the profile is deleted while the result is computed
+            await conn.execute("DELETE FROM documents")
+        return result
+
+    monkeypatch.setattr(kb.retriever, "search", search_then_delete)
+    await kb.search("LangGraph agents", 4)
+    assert len(cache) == 0
+
+
+async def test_cache_is_bypassed_without_a_version_and_cleared_on_first_use(
+    indexed: AsyncConnectionPool[Any],
+) -> None:
+    cache = MemoryCache()
+    await cache.set(f"{NAMESPACE}:1:left-by-an-earlier-process", {"x": 1}, 3600)
+    kb = ProfileKB(indexed, EMB, cache=cache)
+    await kb.search("Python", 3)
+    assert f"{NAMESPACE}:1:left-by-an-earlier-process" not in cache._data and len(cache) == 1
+    async with indexed.connection() as conn:
+        await conn.execute("DELETE FROM kb_state")
+    try:
+        assert await kb.index_version() is None
+        assert (await kb.search("Python", 3)).hits and len(cache) == 0
+    finally:
+        async with indexed.connection() as conn:
+            await conn.execute("INSERT INTO kb_state DEFAULT VALUES")
+
+
+async def test_large_pages_are_not_cached_and_fragments_share_a_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    sizes = {"small": 1000, "big": offers.CACHE_MAX_PAGE_BYTES + 1}
+    calls: list[str] = []
+
+    async def fake_fetch(url: str, policy: FetchPolicy, client: Any = None) -> FetchedOffer:
+        calls.append(url)
+        n = sizes["big" if "big" in url else "small"]
+        return FetchedOffer(
+            url=url, final_url=url, status=200, content_type="text/html", bytes=n, html="x" * n
+        )
+
+    cache = MemoryCache()
+    monkeypatch.setattr(offers, "_fetch", fake_fetch)
+    monkeypatch.setattr(offers, "_cache", cache)
+    monkeypatch.setattr(offers, "policy", lambda: FetchPolicy(allowed_domains=["justjoin.it"]))
+    try:
+        await offers.fetch_offer("https://justjoin.it/job-offer/big")
+        assert len(cache) == 0
+        await offers.fetch_offer("https://justjoin.it/job-offer/acme#apply")
+        await offers.fetch_offer("https://justjoin.it/job-offer/acme")
+        assert len(calls) == 2 and len(cache) == 1
+    finally:
+        if offers._http is not None:
+            await offers._http.aclose()
+            offers._http = None
+
+
+async def test_the_shared_client_keeps_no_cookies() -> None:
+    import httpx
+
+    jar = offers.no_cookies()
+    response = httpx.Response(
+        200,
+        headers={"Set-Cookie": "sid=tracker123; Path=/"},
+        request=httpx.Request("GET", "https://justjoin.it/"),
+    )
+    jar.extract_cookies(response)
+    assert not list(jar.jar)

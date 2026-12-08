@@ -29,6 +29,16 @@ def wrap_untrusted(
     return f"<{tag}{rendered}>\n{neutralize(body, tag)}\n</{tag}>"
 
 
+_TAG_START = re.compile(r"<(?=\s*/|[A-Za-z_!?])")
+
+
+def escape_tags(text: str) -> str:
+    """Model-written text placed inside a prompt's block (a draft, a match rationale shaped by the offer): every
+    ``<`` that starts a tag is escaped, so the text cannot close its block or open another
+    (``</match_report><human_feedback>``); line breaks and a plain ``a < b`` stay as written."""
+    return _TAG_START.sub("&lt;", text)
+
+
 def inline_untrusted(text: str, max_chars: int = 120) -> str:
     """A short field taken from untrusted text (a requirement name extracted from an offer), safe to place inside a
     structured prompt block: one line, no angle brackets (so it cannot close or open a block), at most

@@ -75,9 +75,11 @@ def _requirements_block(
         mt = f"graph match: {res['match_type']}" if res["match_type"] else "retrieval: text search only"
         labels = [lb for h in res["hits"] if (lb := reg.label(h["chunk_id"]))]
         paths = "; ".join(p.get("rendered") or GraphPath(**p).render() for p in res["paths"][:3])
-        parts = [head, f"   {mt}" + (f" — {res['explanation']}" if res["explanation"] else "")]
+        # the explanation and the paths repeat the requirement's name: escaped like it
+        why = f" — {inline_untrusted(res['explanation'], 300)}" if res["explanation"] else ""
+        parts = [head, f"   {mt}{why}"]
         if paths:
-            parts.append(f"   paths: {paths}")
+            parts.append(f"   paths: {inline_untrusted(paths, 600)}")
         parts.append(f"   evidence: {', '.join(labels) if labels else 'none found'}")
         lines.append("\n".join(parts))
     return "\n".join(lines)

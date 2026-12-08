@@ -8,14 +8,14 @@ from typing import Any
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langgraph.runtime import Runtime
 
-from agentkit.context import fit_text, inline_untrusted, remaining, wrap_untrusted
+from agentkit.context import escape_tags, fit_text, inline_untrusted, remaining, wrap_untrusted
 from agentkit.llm import context_budget, get_text
 from agentkit.prompts import load_prompt
 from agentkit.tracing import emit, has_emitter
 from app.graph.evidence import EvidenceRegistry
 from app.graph.nodes.common import llm_args, traced
 from app.graph.state import GraphContext, OfferState
-from app.models.schemas import Draft, MatchReport, OfferSpec
+from app.models.schemas import Draft, MatchReport, OfferSpec, ReviewIssue
 
 _CV = re.compile(r"<cv>\s*(.*?)\s*</cv>", re.DOTALL | re.IGNORECASE)
 _MSG = re.compile(r"<message>\s*(.*?)\s*(?:</message>|$)", re.DOTALL | re.IGNORECASE)
@@ -36,21 +36,42 @@ def parse_draft(text: str) -> tuple[str, str]:
     return _FENCE.sub("", cv.strip()).strip(), _FENCE.sub("", message.strip()).strip()
 
 
+# The matcher's own words (summary, rationale, strengths, gaps) were written while it read the offer: each is put in the
+# writer's and the reviewer's prompts on one line with its markup escaped, like the requirement names.
+MODEL_LINE_CHARS = 1000
+
+
 def match_block(match: MatchReport, reg: EvidenceRegistry) -> str:
-    lines = [f"overall score: {match.overall_score}/100 — {match.summary}"]
+    def line(text: str) -> str:
+        return inline_untrusted(text, MODEL_LINE_CHARS)
+
+    lines = [f"overall score: {match.overall_score}/100 — {line(match.summary)}"]
     for r in match.requirements:
         labels = [lb for c in r.evidence_chunk_ids if (lb := reg.label(c))]
         kind = "nice-to-have" if r.nice_to_have else "required"
-        path = f" | path: {r.graph_path.render()}" if r.graph_path and r.status == "transferable" else ""
+        path = (
+            f" | path: {inline_untrusted(r.graph_path.render(), 300)}"
+            if r.graph_path and r.status == "transferable"
+            else ""
+        )
         lines.append(
-            f"- {inline_untrusted(r.requirement)} ({kind}): {r.status}, {r.score}/100 — {r.rationale} "
+            f"- {inline_untrusted(r.requirement)} ({kind}): {r.status}, {r.score}/100 — {line(r.rationale)} "
             f"[{', '.join(labels)}]{path}"
         )
     if match.strengths:
-        lines.append("strengths: " + "; ".join(match.strengths))
+        lines.append("strengths: " + "; ".join(line(s) for s in match.strengths))
     if match.gaps:
-        lines.append("gaps: " + "; ".join(match.gaps))
+        lines.append("gaps: " + "; ".join(line(g) for g in match.gaps))
     return "\n".join(lines)
+
+
+def review_issues_block(issues: list[ReviewIssue]) -> str:
+    """The reviewer's remarks quote the draft and the requirement names: one line each, markup escaped."""
+    return "\n".join(
+        f"- [{i.severity}/{i.category}] {inline_untrusted(i.message, 500)}"
+        + (f' ("{inline_untrusted(i.quote, 300)}")' if i.quote else "")
+        for i in issues
+    )
 
 
 def offer_brief(offer: OfferSpec) -> str:
@@ -89,14 +110,11 @@ async def writer(state: OfferState, runtime: Runtime[GraphContext]) -> dict[str,
     ]
     if previous is not None:
         parts.append(
-            f"<previous_draft>\n<cv>\n{previous.cv_markdown}\n</cv>\n<message>\n{previous.recruiter_message}\n</message>\n</previous_draft>"
+            f"<previous_draft>\n<cv>\n{escape_tags(previous.cv_markdown)}\n</cv>\n"
+            f"<message>\n{escape_tags(previous.recruiter_message)}\n</message>\n</previous_draft>"
         )
     if review is not None and not review.passed:
-        issues = "\n".join(
-            f"- [{i.severity}/{i.category}] {i.message}" + (f' ("{i.quote}")' if i.quote else "")
-            for i in review.issues
-        )
-        parts.append(f"<review_issues>\n{issues}\n</review_issues>")
+        parts.append(f"<review_issues>\n{review_issues_block(review.issues)}\n</review_issues>")
     if state.get("human_feedback"):
         parts.append(f"<human_feedback>\n{state.get('human_feedback')}\n</human_feedback>")
     parts.append(f"Write the CV and the message in {LANG_NAME[offer.language]}.")

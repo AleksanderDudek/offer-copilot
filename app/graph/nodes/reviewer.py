@@ -8,7 +8,7 @@ from typing import Any
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langgraph.runtime import Runtime
 
-from agentkit.context import remaining
+from agentkit.context import escape_tags, remaining
 from agentkit.llm import context_budget, get_structured
 from agentkit.prompts import load_prompt
 from app.graph.evidence import EvidenceRegistry
@@ -189,7 +189,8 @@ async def reviewer(state: OfferState, runtime: Runtime[GraphContext]) -> dict[st
         f"Required language: {LANG_NAME[draft.language]}",
         f"<match_report>\n{match_block(match, reg)}\n</match_report>",
         f"<base_cv>\n{state.get('profile_cv') or ''}\n</base_cv>",
-        f"<draft>\n<cv>\n{draft.cv_markdown}\n</cv>\n<message>\n{draft.recruiter_message}\n</message>\n</draft>",
+        f"<draft>\n<cv>\n{escape_tags(draft.cv_markdown)}\n</cv>\n"
+        f"<message>\n{escape_tags(draft.recruiter_message)}\n</message>\n</draft>",
     ]
     evidence = reg.render(
         max_chars=1200,

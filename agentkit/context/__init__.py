@@ -11,7 +11,7 @@ from agentkit.context.budget import (
     remaining,
     select,
 )
-from agentkit.context.isolation import inline_untrusted, neutralize, wrap_untrusted
+from agentkit.context.isolation import escape_tags, inline_untrusted, neutralize, wrap_untrusted
 from agentkit.context.redaction import (
     Redactor,
     active_redactor,
@@ -28,6 +28,7 @@ __all__ = [
     "active_redactor",
     "dedupe",
     "edge_order",
+    "escape_tags",
     "estimate_tokens",
     "fit_text",
     "inline_untrusted",

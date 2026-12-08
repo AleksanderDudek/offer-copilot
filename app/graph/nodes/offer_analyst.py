@@ -46,8 +46,14 @@ MAX_SKILL_NAME = 80  # longer than any skill name; a "name" that runs on is text
 
 
 def skill_name_ok(name: str) -> bool:
-    """A requirement name the later prompts can carry: one line, no markup, at most ``MAX_SKILL_NAME`` characters."""
-    return 0 < len(name) <= MAX_SKILL_NAME and "\n" not in name and not re.search(r"[<>]", name)
+    """A requirement name the later prompts can carry: printable text on one line with single spaces, no markup,
+    at most ``MAX_SKILL_NAME`` characters (``\r``, a vertical tab or a Unicode line separator would start a line)."""
+    return (
+        0 < len(name) <= MAX_SKILL_NAME
+        and name.isprintable()
+        and name == " ".join(name.split())
+        and not re.search(r"[<>]", name)
+    )
 
 
 def appears_in(name: str, text_key: str) -> bool:

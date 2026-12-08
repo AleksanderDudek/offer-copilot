@@ -84,11 +84,21 @@ class ApiKeyAuthenticator:
         return Principal(f"key:{match}", "api_key")
 
 
+KEY_FIELDS = ("authorization", "x-api-key")
+
+
 def presented_key(headers: Mapping[str, Any]) -> str:
-    """The key in ``Authorization: Bearer <key>`` or ``X-API-Key: <key>`` (any case of the names), or ''."""
-    lowered = {str(k).lower(): str(v) for k, v in headers.items()}
-    auth = lowered.get("authorization", "")
-    return auth[7:].strip() if auth[:7].lower() == "bearer " else lowered.get("x-api-key", "").strip()
+    """The key in ``Authorization: Bearer <key>`` or ``X-API-Key: <key>`` (any case of the names), or ''.
+
+    Only those two names are read, only string values count (a WebSocket ``connection_init`` payload is any JSON),
+    and a repeated header counts by its first value, as ``Headers.get`` reads it."""
+    found: dict[str, str] = {}
+    for name, value in headers.items():
+        lowered = name.lower() if isinstance(name, str) else ""
+        if lowered in KEY_FIELDS and isinstance(value, str) and lowered not in found:
+            found[lowered] = value
+    auth = found.get("authorization", "")
+    return auth[7:].strip() if auth[:7].lower() == "bearer " else found.get("x-api-key", "").strip()
 
 
 def host_name(host_header: str) -> str:

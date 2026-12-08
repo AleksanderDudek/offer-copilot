@@ -198,15 +198,17 @@ subscription { runEvents(id: "…") { seq type ts data } }   # the SSE events; d
 Mutations: `startRun`, `resumeRun`, `updateApplicationStatus`; errors carry `extensions.code` (`NOT_FOUND`,
 `CONFLICT`, `INVALID_INPUT`, `CONFIG_ERROR`, `RATE_LIMITED`), anything unexpected is masked. Subscriptions use
 `graphql-transport-ws`; with API keys, send the key in the handshake headers or in `connection_init`
-(`{"Authorization": "Bearer <key>"}`). Limits: depth 10, 15 aliases, 2 000 tokens, no mutations over GET,
-10 subscriptions per connection; `GRAPHQL_INTROSPECTION=false` hides the schema. Uploads go through
+(`{"Authorization": "Bearer <key>"}`). Queries and mutations go over `POST` only; the WebSocket carries
+subscriptions only. Limits: depth 10, 15 aliases, 2 000 tokens, 10 subscriptions per connection; schema
+introspection is on in local mode and off with API keys (`GRAPHQL_INTROSPECTION` overrides). Uploads go through
 `POST /uploads` (then `fileRef`).
 
 **Access.** Without `API_KEYS` the API runs in *local mode*: it serves only clients on `LOCAL_NETWORKS` that call it
 as `localhost` (a `Host` check against DNS rebinding) — nothing to configure on your own machine. Set
 `API_KEYS=id:key,...` to call it from elsewhere (`Authorization: Bearer <key>` or `X-API-Key`); audit rows then
 name the key id. Every caller is rate limited per minute (reads and writes separately; Redis-backed in compose); a
-GraphQL request counts as one read and each of its mutations as one write.
+GraphQL request counts as one read, plus one for every 10 run details it loads, each subscription as one read and
+each mutation as one write. Responses forbid framing (`X-Frame-Options: DENY`, `frame-ancestors 'none'`).
 
 **Your data.** Profile documents are managed in the app (or as files in `data/profile/`). `DELETE /profile` and
 `DELETE /runs/{id}` remove your data and everything derived from it; `RETENTION_DAYS` / `AUDIT_RETENTION_DAYS`

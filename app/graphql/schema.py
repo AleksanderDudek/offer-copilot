@@ -5,7 +5,7 @@ rows and error sentences cannot drift between the two APIs."""
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator, Callable
+from collections.abc import AsyncGenerator, Callable, Iterable
 from typing import Any
 
 import strawberry
@@ -20,12 +20,18 @@ from strawberry.extensions import (
     QueryDepthLimiter,
     SchemaExtension,
 )
-from strawberry.types import ExecutionContext
+from strawberry.schema.schema import DEFAULT_ALLOWED_OPERATION_TYPES, StreamResult
+from strawberry.types import ExecutionContext, ExecutionResult
+from strawberry.types.graphql import OperationType
 
+from app.api.deps import charge
 from app.graphql.context import (
     ApiError,
+    FreshLoaders,
     GqlInfo,
     for_write,
+    parse,
+    parse_value,
     principal_of,
     service_errors,
     should_mask,
@@ -46,6 +52,7 @@ from app.services.runs import ResumeRequest, RunRequest
 
 MAX_DEPTH, MAX_ALIASES, MAX_TOKENS = 10, 15, 2000
 MAX_RUNS = 200  # as GET /runs
+MAX_APPLICATIONS = 200  # as the tracker's list_applications
 _STATUS = TypeAdapter(ApplicationStatus)
 
 
@@ -79,10 +86,12 @@ class Query:
         self, info: GqlInfo, status: str | None = None, limit: int = 200
     ) -> list[Application]:
         principal_of(info)
+        wanted: ApplicationStatus | None = None
+        if status is not None:
+            wanted = parse_value(_STATUS.validate_python, status)
         with service_errors():
-            if not 1 <= limit <= 500:
-                raise InvalidInputError("limit must be between 1 and 500")
-            wanted = _STATUS.validate_python(status) if status is not None else None
+            if not 1 <= limit <= MAX_APPLICATIONS:
+                raise InvalidInputError(f"limit must be between 1 and {MAX_APPLICATIONS}")
             rows = await info.context.applications.list(wanted, limit)
         return [Application.of(r) for r in rows]
 
@@ -106,17 +115,18 @@ class Mutation:
     )
     async def start_run(self, info: GqlInfo, input: StartRunInput) -> StartedRun | None:
         ctx = await for_write(info)
+        req = parse(
+            RunRequest,
+            _set(
+                input=input.input,
+                file_ref=input.file_ref,
+                mode=input.mode,
+                model_profile=input.model_profile,
+                model_overrides=input.model_overrides,
+                options=input.options,
+            ),
+        )
         with service_errors():
-            req = RunRequest.model_validate(
-                _set(
-                    input=input.input,
-                    file_ref=input.file_ref,
-                    mode=input.mode,
-                    model_profile=input.model_profile,
-                    model_overrides=input.model_overrides,
-                    options=input.options,
-                )
-            )
             run_id = await ctx.runs.create(req)
         return StartedRun(run_id=strawberry.ID(run_id), status="running")
 
@@ -133,16 +143,17 @@ class Mutation:
         feedback: str | None = None,
     ) -> StartedRun | None:
         ctx = await for_write(info)
+        req = parse(
+            ResumeRequest,
+            _set(
+                action=action,
+                edits=_set(cv_markdown=edits.cv_markdown, recruiter_message=edits.recruiter_message)
+                if edits
+                else None,
+                feedback=feedback,
+            ),
+        )
         with service_errors():
-            req = ResumeRequest.model_validate(
-                _set(
-                    action=action,
-                    edits=_set(cv_markdown=edits.cv_markdown, recruiter_message=edits.recruiter_message)
-                    if edits
-                    else None,
-                    feedback=feedback,
-                )
-            )
             await ctx.runs.resume(str(id), req)
         return StartedRun(run_id=id, status="running")
 
@@ -151,8 +162,8 @@ class Mutation:
         self, info: GqlInfo, id: strawberry.ID, status: str, note: str = ""
     ) -> Application | None:
         ctx = await for_write(info)
+        body = parse(StatusUpdate, {"status": status, "note": note})
         with service_errors():
-            body = StatusUpdate.model_validate({"status": status, "note": note})
             row = await ctx.applications.update_status(str(id), body.status, body.note)
         return Application.of(row)
 
@@ -166,17 +177,71 @@ class Subscription:
     async def run_events(
         self, info: GqlInfo, id: strawberry.ID, after: int = 0
     ) -> AsyncGenerator[RunEvent, None]:
-        principal_of(info)
-        runs = info.context.runs
+        principal = principal_of(info)
+        runs, conn = info.context.runs, info.context.request
         with service_errors():
+            if after < 0:
+                raise InvalidInputError("after must be 0 or more")
+            if (
+                conn is not None
+            ):  # each subscription is one read, as one SSE stream (WebSocket: subscriptions only)
+                await charge(conn, principal, write=False)
             await runs.get_row(str(id))  # NOT_FOUND before the stream starts
-        async for event in runs.events(str(id), max(after, 0)):
-            if event["type"] == "ping":
-                continue
-            yield RunEvent(seq=event["seq"], type=event["type"], ts=event["ts"], data=event["data"])
+            async for event in runs.events(str(id), after):
+                if event["type"] == "ping":
+                    continue
+                yield RunEvent(seq=event["seq"], type=event["type"], ts=event["ts"], data=event["data"])
 
 
 class Schema(strawberry.Schema):
+    """Subscriptions only over the WebSocket, queries and mutations only over HTTP.
+
+    A context lives as long as its WebSocket: queries there would escape the per-request read charge and share
+    loader caches for the connection's lifetime. Over HTTP there is no streaming transport for a subscription."""
+
+    async def execute(
+        self,
+        query: str | None,
+        variable_values: dict[str, Any] | None = None,
+        context_value: Any | None = None,
+        root_value: Any | None = None,
+        operation_name: str | None = None,
+        allowed_operation_types: Iterable[OperationType] | None = None,
+        operation_extensions: dict[str, Any] | None = None,
+    ) -> ExecutionResult:
+        allowed = set(allowed_operation_types or DEFAULT_ALLOWED_OPERATION_TYPES) - {
+            OperationType.SUBSCRIPTION
+        }
+        return await super().execute(
+            query,
+            variable_values=variable_values,
+            context_value=context_value,
+            root_value=root_value,
+            operation_name=operation_name,
+            allowed_operation_types=allowed,
+            operation_extensions=operation_extensions,
+        )
+
+    async def stream(
+        self,
+        query: str | None,
+        variable_values: dict[str, Any] | None = None,
+        context_value: Any | None = None,
+        root_value: Any | None = None,
+        operation_name: str | None = None,
+        operation_extensions: dict[str, Any] | None = None,
+        allowed_operation_types: Iterable[OperationType] | None = None,
+    ) -> StreamResult:
+        return await super().stream(
+            query,
+            variable_values=variable_values,
+            context_value=context_value,
+            root_value=root_value,
+            operation_name=operation_name,
+            operation_extensions=operation_extensions,
+            allowed_operation_types=(OperationType.SUBSCRIPTION,),
+        )
+
     def process_errors(
         self, errors: list[GraphQLError], execution_context: ExecutionContext | None = None
     ) -> None:
@@ -195,6 +260,7 @@ def build_schema(introspection: bool = True, max_depth: int = MAX_DEPTH) -> Sche
         lambda: MaxAliasesLimiter(max_alias_count=MAX_ALIASES),
         lambda: MaxTokensLimiter(max_token_count=MAX_TOKENS),
         lambda: MaskErrors(should_mask_error=should_mask),
+        FreshLoaders,
     ]
     if not introspection:
         extensions.append(lambda: AddValidationRules([NoSchemaIntrospectionCustomRule]))

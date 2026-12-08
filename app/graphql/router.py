@@ -6,6 +6,7 @@ handshake headers or from the init payload (browsers cannot set WebSocket header
 
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
 from typing import Any
 
@@ -20,18 +21,25 @@ from app.api.auth import ApiKeyAuthenticator, AuthError, LocalAuthenticator, Pri
 from app.api.deps import check_access
 from app.config import Settings
 from app.graphql.context import Context
+from app.graphql.loaders import DETAIL_CONCURRENCY
 from app.graphql.schema import build_schema
 
 PATH = "/graphql"
 MAX_SUBSCRIPTIONS = 10  # per WebSocket connection
+INIT_TIMEOUT = timedelta(seconds=5)  # an idle socket without connection_init is closed (4408)
 
 
 async def get_context(connection: HTTPConnection) -> Context:
     state = connection.app.state
     principal = None
-    if connection.scope["type"] == "http":  # a query costs one read; each mutation also one write
+    if (
+        connection.scope["type"] == "http"
+    ):  # a request costs one read (more for many run details); a mutation a write
         principal = await check_access(connection, write=False)
-    return Context(state.runs, state.applications, principal)
+    slots = getattr(state, "graphql_detail_slots", None)
+    if slots is None:  # one per app, made inside its event loop
+        slots = state.graphql_detail_slots = asyncio.Semaphore(DETAIL_CONCURRENCY)
+    return Context(state.runs, state.applications, principal, slots)
 
 
 class Router(GraphQLRouter[Context, None]):
@@ -61,13 +69,17 @@ class Router(GraphQLRouter[Context, None]):
 
 def graphql_router(settings: Settings, authenticator: Any) -> Router:
     local = isinstance(authenticator, LocalAuthenticator)
+    # schema introspection: on in local mode, off with API keys unless GRAPHQL_INTROSPECTION says otherwise
+    introspection = local if settings.graphql_introspection is None else settings.graphql_introspection
     return Router(
-        build_schema(introspection=settings.graphql_introspection),
+        build_schema(introspection=introspection),
         path=PATH,
         graphql_ide="graphiql" if local else None,  # the IDE page loads scripts from a CDN: local use only
         context_getter=get_context,
+        # POST only: a GET query can be sent cross-site by any page (an <img>) and spend the user's read budget
+        allow_queries_via_get=False,
         subscription_protocols=(GRAPHQL_TRANSPORT_WS_PROTOCOL,),
-        connection_init_wait_timeout=timedelta(seconds=10),
+        connection_init_wait_timeout=INIT_TIMEOUT,
         max_subscriptions_per_connection=MAX_SUBSCRIPTIONS,
         multipart_uploads_enabled=False,
         tags=["graphql"],

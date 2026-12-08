@@ -151,7 +151,8 @@ async def test_graphql_equals_rest_and_drives_a_run(client: httpx.AsyncClient) -
     assert decision["details"]["principal"] == "local" and decision["details"]["edited_fields"] == [
         "recruiter_message"
     ]
-    assert any(a["action"] == "application.status_changed" for a in trail)
+    changed = next(a for a in trail if a["action"] == "application.status_changed")
+    assert changed["details"]["principal"] == "local"
 
 
 async def test_start_run_validation_and_masking(
@@ -184,19 +185,81 @@ async def test_run_details_load_in_one_batch(
     batches: list[list[str]] = []
     real = loaders.run_details
 
-    async def counting(runs: Any, run_ids: list[str]) -> list[dict[str, Any] | None]:
+    async def counting(runs: Any, run_ids: list[str], *args: Any) -> list[Any]:
         batches.append(list(run_ids))
-        return await real(runs, run_ids)
+        return await real(runs, run_ids, *args)
 
     monkeypatch.setattr(loaders, "run_details", counting)
+    limiter = client.app.state.limiter  # type: ignore[attr-defined]
+    before = await limiter.count("read:local")
     body = await gql(
         client, "{ runs(limit: 5) { runId status detail { status match { overallScore } offer { title } } } }"
     )
+    # one read for the request and one for each 10 run details it loads (REST: one per GET /runs/{id})
+    assert await limiter.count("read:local") - before == 2
     rows = body["data"]["runs"]
     assert {r["runId"] for r in rows} == set(ids)
     assert all(r["detail"]["match"]["overallScore"] >= 0 and r["detail"]["offer"]["title"] for r in rows)
     assert len(batches) == 1 and sorted(batches[0]) == sorted(ids)  # one load for every run of the query
     assert codes(await gql(client, "{ runs(limit: 0) { runId } }")) == ["INVALID_INPUT"]
+    # application → run goes through the summary loader: one query for every entry
+    summaries: list[list[str]] = []
+    real_summaries = loaders.run_summaries
+
+    async def counting_summaries(runs: Any, run_ids: list[str]) -> list[Any]:
+        summaries.append(list(run_ids))
+        return await real_summaries(runs, run_ids)
+
+    monkeypatch.setattr(loaders, "run_summaries", counting_summaries)
+    await client.post(f"/runs/{ids[0]}/resume", json={"action": "approve"})
+    assert parse_sse((await client.get(f"/runs/{ids[0]}/events")).text)[-1][0] == "done"
+    service = client.app.state.applications  # type: ignore[attr-defined]
+    (row,) = await service.list(None, 10)  # the same offer twice is one tracker entry: add a second by hand
+
+    async def two(status: Any = None, limit: int = 200) -> list[dict[str, Any]]:
+        return [row, {**row, "id": "2", "run_id": ids[1]}]
+
+    monkeypatch.setattr(service, "list", two)
+    apps = await gql(client, "{ applications { id run { runId } } }")
+    assert {a["run"]["runId"] for a in apps["data"]["applications"]} == set(ids)
+    assert len(summaries) == 1 and sorted(summaries[0]) == sorted(ids)
+
+
+async def test_one_failing_run_fails_only_its_own_detail(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    good, bad = await paused_run(client), await paused_run(client)
+    runs = client.app.state.runs  # type: ignore[attr-defined]
+    real_get = runs.get
+
+    async def flaky(run_id: str) -> dict[str, Any]:
+        if run_id == bad:
+            raise RuntimeError("checkpoint could not be read")
+        return dict(await real_get(run_id))
+
+    monkeypatch.setattr(runs, "get", flaky)
+    body = (await client.post("/graphql", json={"query": "{ runs { runId detail { status } } }"})).json()
+    by_id = {r["runId"]: r["detail"] for r in body["data"]["runs"]}
+    assert by_id[good] == {"status": "awaiting_approval"} and by_id[bad] is None
+    assert [e["message"] for e in body["errors"]] == ["Unexpected error."]
+
+
+async def test_caller_mistakes_stay_readable_and_out_of_the_log(
+    client: httpx.AsyncClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A variable of the wrong type is the caller's mistake: answered as is, never logged (it may be offer text)."""
+    start = "mutation ($input: StartRunInput!) { startRun(input: $input) { runId } }"
+    secret = "Anna Nowak, anna.nowak@example.com, +48 600 100 200"
+    body = await gql(client, start, {"input": {"input": [secret]}})
+    assert body.get("data") is None and "Unexpected error." not in str(body)
+    assert "String" in body["errors"][0]["message"]
+    assert secret.split(",")[1].strip() not in caplog.text
+    # subscriptions need the WebSocket; queries over GET are refused (a page could send them cross-site)
+    sub = await client.post("/graphql", json={"query": 'subscription { runEvents(id: "x") { seq } }'})
+    assert sub.status_code == 400 and "subscriptions are not allowed" in sub.text
+    get = await client.get("/graphql", params={"query": "{ runs { runId } }"})
+    assert get.status_code == 400 and "not allowed when using GET" in get.text
+    assert "anna.nowak" not in caplog.text
 
 
 async def test_access_and_limits(
@@ -254,6 +317,10 @@ async def test_access_and_limits(
         assert intro.get("data") is None and "introspection" in str(intro["errors"]).lower()
         ide = await c.get("/graphql", headers={"Accept": "text/html"})
         assert ide.status_code == 200 and "graphiql" in ide.text.lower()
+        # no page of the app can be framed by another site (GraphiQL with a mutation filled in)
+        assert ide.headers["x-frame-options"] == "DENY"
+        assert ide.headers["content-security-policy"] == "frame-ancestors 'none'"
+        assert ide.headers["x-content-type-options"] == "nosniff"
 
 
 def _init(ws: Any, payload: dict[str, Any] | None = None) -> None:
@@ -332,6 +399,66 @@ async def test_subscription_follows_a_run(
             msg = ws.receive_json()
             assert msg["type"] in ("error", "next")
             assert "NOT_FOUND" in str(msg) or "run not found" in str(msg)
+
+
+def _until_done(ws: Any, op_id: str) -> list[dict[str, Any]]:
+    """Messages of one operation until it completes or fails."""
+    out: list[dict[str, Any]] = []
+    while True:
+        msg = ws.receive_json()
+        if msg.get("id") != op_id:
+            continue
+        out.append(msg)
+        if msg["type"] in ("complete", "error"):
+            return out
+
+
+async def test_websocket_runs_subscriptions_only_each_one_read(
+    clean_db: AsyncConnectionPool[Any], migrated_url: str, tmp_path: Path, fakes: dict[str, FakeChatModel]
+) -> None:
+    """A WebSocket context outlives its operations: queries there would escape the read limit and keep loader
+    caches for the connection's lifetime, so the socket runs subscriptions only, each charged one read."""
+    fakes["primary"].responder = Script()
+    settings = api_settings(migrated_url, tmp_path, api_keys=f"alice:{ALICE}", rate_limit_reads_per_minute=3)
+    app = create_app(settings, Overrides(tools=FakeTools()))
+    proto = ["graphql-transport-ws"]
+    sub = {"query": 'subscription { runEvents(id: "nope") { seq } }'}
+    with TestClient(app) as tc, tc.websocket_connect("/graphql", subprotocols=proto) as ws:
+        _init(ws, {"X-API-Key": ALICE})  # read 1 of 3
+        assert ws.receive_json()["type"] == "connection_ack"
+        ws.send_json({"id": "q", "type": "subscribe", "payload": {"query": "{ runs(limit: 200) { runId } }"}})
+        (refused,) = _until_done(ws, "q")
+        assert refused["type"] == "error" and "queries are not allowed" in str(refused)
+        ws.send_json(
+            {
+                "id": "m",
+                "type": "subscribe",
+                "payload": {"query": 'mutation { resumeRun(id: "x", action: "stop") { runId } }'},
+            }
+        )
+        assert "mutations are not allowed" in str(_until_done(ws, "m"))
+        outcomes = []
+        for i in range(3):
+            ws.send_json({"id": f"s{i}", "type": "subscribe", "payload": sub})
+            outcomes.append(str(_until_done(ws, f"s{i}")))
+        assert ["NOT_FOUND" in o for o in outcomes] == [True, True, False]  # reads 2 and 3
+        assert "RATE_LIMITED" in outcomes[2]
+
+
+async def test_cross_site_websocket_is_refused_at_the_handshake(
+    clean_db: AsyncConnectionPool[Any], migrated_url: str, tmp_path: Path
+) -> None:
+    app = create_app(api_settings(migrated_url, tmp_path), Overrides(tools=FakeTools()))
+    with (
+        TestClient(app) as tc,
+        pytest.raises(WebSocketDisconnect) as closed,
+        tc.websocket_connect(
+            "/graphql", subprotocols=["graphql-transport-ws"], headers={"Origin": "https://evil.example"}
+        ) as ws,
+    ):
+        _init(ws)
+        ws.receive_json()
+    assert closed.value.code == 1008  # policy violation, before connection_init is read
 
 
 async def test_depth_limit_rejects_before_resolving() -> None:

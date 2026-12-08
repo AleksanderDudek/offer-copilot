@@ -368,14 +368,6 @@ class RunEvent:
 
 
 @strawberry.type
-class ModelTask:
-    task: str
-    model: str
-    fallbacks: list[str]
-    requires: list[str]
-
-
-@strawberry.type
 class StartedRun:
     run_id: strawberry.ID
     status: str

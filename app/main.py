@@ -28,6 +28,7 @@ from agentkit.tracing import TracingConfig, configure_tracing, safe_extra, setup
 from app.api.auth import authenticator_from_settings
 from app.api.bodylimit import BodyLimit
 from app.api.errors import install_error_handlers
+from app.api.headers import SecurityHeaders
 from app.api.ratelimit import Limiter, MemoryLimiter, RedisLimiter
 from app.api.routes import STATIC, router
 from app.config import Settings, get_settings
@@ -140,6 +141,7 @@ def create_app(settings: Settings | None = None, overrides: Overrides | None = N
     app.add_middleware(
         BodyLimit, upload_paths=("/uploads", "/profile/documents"), upload_max_bytes=settings.upload_max_bytes
     )
+    app.add_middleware(SecurityHeaders)  # outermost: error responses of the body limit get the headers too
     app.include_router(router)
     app.include_router(graphql_router(settings, app.state.authenticator))
     app.mount("/static", StaticFiles(directory=STATIC), name="static")

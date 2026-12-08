@@ -138,3 +138,9 @@ Newest last. Each entry: what, why.
     "finished and old" in the same statement that deletes.
 49. **Audit rows name profile documents by a hash** (`doc_<sha256[:16]>` of the path): file names often carry the
     candidate's name, and audit rows outlive the documents and `DELETE /profile`.
+50. **`app.graphql` allows untyped decorators in mypy** (`disallow_untyped_decorators = false`, `pyproject.toml`):
+    Strawberry's `@strawberry.type` / `@strawberry.field` are untyped; every resolver and type is still fully
+    annotated and the rest of `app/` stays strict.
+51. **GraphQL over a WebSocket runs subscriptions only.** A WebSocket context outlives its operations, so queries
+    there would bypass the per-request read charge and share DataLoader caches for the connection's lifetime;
+    `Schema.stream` allows only subscriptions, `Schema.execute` (HTTP) everything else.

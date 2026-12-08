@@ -405,3 +405,18 @@ Stages follow `docs/spec.md` §12. Decisions that go beyond the spec are in `doc
 - **Access and limits:** the REST access check for HTTP and WebSocket (key in headers or `connection_init`); a
   request is one read, each mutation one write; local mode refuses cross-site WebSocket handshakes. Depth 10,
   15 aliases, 2 000 tokens, no mutations over GET, `GRAPHQL_INTROSPECTION`, GraphiQL only in local mode.
+- **After the security and constitution reviews:**
+  - The WebSocket carries subscriptions only (queries there escaped the read limit and kept DataLoader caches for
+    the connection's lifetime, so a deleted run stayed readable); each subscription costs one read. Queries and
+    mutations are `POST` only (a cross-site `<img>` could spend the read budget with a GET); a subscription over
+    HTTP is a readable 400.
+  - DataLoaders are fresh for every operation; every 10 run details cost one more read; detail loads share four
+    slots in the process (the database pool also serves running graphs); one failing run fails only its own
+    `detail`.
+  - Caller mistakes before execution (a variable of the wrong type) are answered as they are and never logged
+    (graphql-core quotes the value, which may be offer text); only request-model validation maps to
+    `INVALID_INPUT`, a validation error inside a service is masked and logged.
+  - Security headers on every response (`X-Frame-Options: DENY`, `frame-ancestors 'none'`, `nosniff`,
+    `Referrer-Policy`): GraphiQL cannot be framed with a mutation filled in. Introspection defaults to off with
+    API keys; `connection_init` within 5 s; WebSocket frames up to 1 MiB in the image; only string
+    `Authorization` / `X-API-Key` values are read, the first of repeated headers wins.

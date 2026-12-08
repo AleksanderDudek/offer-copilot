@@ -113,12 +113,16 @@ async def check_access(
     return principal
 
 
-async def charge(conn: HTTPConnection, principal: Principal, write: bool) -> None:
-    """Count one request against the principal's read or write budget (429 when it is spent)."""
+async def charge(conn: HTTPConnection, principal: Principal, write: bool, cost: int = 1) -> None:
+    """Count ``cost`` requests against the principal's read or write budget (429 when it is spent). A GraphQL
+    query that loads many run details costs more than one read (``app/graphql/context.py``)."""
     settings: Settings = conn.app.state.settings
     limiter: Limiter = conn.app.state.limiter
     limit = settings.rate_limit_writes_per_minute if write else settings.rate_limit_reads_per_minute
-    verdict = await limiter.hit(f"{'write' if write else 'read'}:{principal.id}", limit)
+    for _ in range(max(1, cost)):
+        verdict = await limiter.hit(f"{'write' if write else 'read'}:{principal.id}", limit)
+        if not verdict.allowed:
+            break
     if not verdict.allowed:
         raise HTTPException(
             429,

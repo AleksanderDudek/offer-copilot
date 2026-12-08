@@ -131,7 +131,11 @@ async def main() -> int:
         "options": {"retrieval_mode": args.retrieval},
     }
     async with MCPToolGateway(connections_from_settings(settings)) as tools:
-        ctx = GraphContext(tools=tools, max_human_revisions=settings.max_human_revisions)
+        ctx = GraphContext(
+            tools=tools,
+            max_human_revisions=settings.max_human_revisions,
+            matching_batch_size=settings.matching_batch_size,
+        )
         with bind_emitter(print_event, run_id), budget_scope(settings.max_cost_per_run_usd):
             out = await graph.ainvoke(state_in, config, context=ctx)
             snapshot = await graph.aget_state(config)

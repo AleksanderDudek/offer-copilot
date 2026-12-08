@@ -28,6 +28,7 @@ from pydantic import BaseModel, ValidationError
 
 from agentkit.context.redaction import Redactor, redact_messages, redactor_for, restore_value
 from agentkit.llm import provider_features
+from agentkit.llm.concurrency import provider_slot
 from agentkit.llm.records import UsageRecord
 from agentkit.llm.registry import (
     DEFAULT_PROFILE,
@@ -157,10 +158,15 @@ async def _run_candidates[R](
             continue
         ensure_budget()
         started = time.monotonic()
+        prompt_refs: list[str] = []
         try:
-            with capture_prompts() as prompt_refs:
-                async with asyncio.timeout(cand.task.timeout_s * (cand.task.max_retries + 1) + 10):
-                    value, paid = await attempt(cand)
+            # Waiting for a provider slot (max_concurrency) is not the call's time: neither the timeout nor the
+            # recorded latency include it.
+            async with provider_slot(cand.provider, cand.max_concurrency):
+                started = time.monotonic()
+                with capture_prompts() as prompt_refs:
+                    async with asyncio.timeout(cand.task.timeout_s * (cand.task.max_retries + 1) + 10):
+                        value, paid = await attempt(cand)
         except Exception as exc:
             elapsed = int((time.monotonic() - started) * 1000)
             if isinstance(exc, LLMOutputError) and exc.paid:

@@ -30,7 +30,8 @@
 - Defaults in `config/models.yaml`: `ollama: 2`, hosted providers 8, `fake` unlimited.
 
 ## Parallel matching (ADR 0013)
-- `Settings.matching_batch_size` (`MATCHING_BATCH_SIZE`, default 8, `0` = never split) → `GraphContext`.
+- `Settings.matching_batch_size` (`MATCHING_BATCH_SIZE`, default 12, `0` = never split) → `GraphContext`. Typical
+  offers (7–13 requirements, the golden set) stay one call; long ones (14+) are split.
 - Retrieval and the research loop stay as they are (one pass over all requirements). Assessment: requirements
   are split into consecutive batches of at most `batch_size` (the last batch is not left with a single item: it
   merges into the previous one). Each batch gets the offer header, its own requirements block and the evidence

@@ -109,6 +109,9 @@ class Settings(BaseSettings):
     max_cost_per_run_usd: float = Field(default=1.5, ge=0)
     graph_recursion_limit: int = 40
     max_human_revisions: int = 3
+    matching_batch_size: int = Field(
+        default=12, ge=0
+    )  # requirements per parallel assessment call; 0 = one call
 
     # Bearer token for /admin/* (re-index, retention). Empty = admin endpoints disabled; 16+ characters otherwise.
     admin_token: SecretStr | None = None

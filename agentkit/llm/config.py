@@ -33,6 +33,7 @@ class ProviderConfig(BaseModel):
     base_url: str | None = None
     base_url_env: str | None = None
     via: str | None = None  # e.g. openrouter speaks the openai protocol
+    max_concurrency: int | None = Field(default=None, ge=1)  # calls in flight per process; None = unlimited
 
     def resolved_base_url(self, env: Mapping[str, str] | None = None) -> str | None:
         env = os.environ if env is None else env

@@ -4,17 +4,19 @@
 # An override string may carry its own fallbacks: "openai:gpt-x|anthropic:claude-sonnet-5-5".
 # An override replaces the task's model *and* its fallbacks (an explicit choice is honoured exactly).
 
+# max_concurrency: model calls in flight to the provider at once, per process (parallel matching batches and
+# concurrent runs share it); omit for no limit. A local Ollama serves one or two requests at a time.
 providers:
-  anthropic:  { api_key_env: ANTHROPIC_API_KEY }
-  openai:     { api_key_env: OPENAI_API_KEY }
-  google:     { api_key_env: GOOGLE_API_KEY }
-  openrouter: { api_key_env: OPENROUTER_API_KEY, base_url: "https://openrouter.ai/api/v1", via: openai }
-  ollama:     { base_url: "http://localhost:11434", base_url_env: OLLAMA_BASE_URL }
+  anthropic:  { api_key_env: ANTHROPIC_API_KEY, max_concurrency: 8 }
+  openai:     { api_key_env: OPENAI_API_KEY, max_concurrency: 8 }
+  google:     { api_key_env: GOOGLE_API_KEY, max_concurrency: 8 }
+  openrouter: { api_key_env: OPENROUTER_API_KEY, base_url: "https://openrouter.ai/api/v1", via: openai, max_concurrency: 8 }
+  ollama:     { base_url: "http://localhost:11434", base_url_env: OLLAMA_BASE_URL, max_concurrency: 2 }
   # Self-hosted inference speaking the OpenAI protocol (vLLM, TGI, LM Studio ...).
-  vllm:       { base_url: "http://localhost:8001/v1", base_url_env: VLLM_BASE_URL, api_key_env: VLLM_API_KEY, via: openai }
+  vllm:       { base_url: "http://localhost:8001/v1", base_url_env: VLLM_BASE_URL, api_key_env: VLLM_API_KEY, via: openai, max_concurrency: 8 }
   # Azure AI Foundry through its OpenAI-compatible v1 endpoint: https://<resource>.openai.azure.com/openai/v1/
   # Model ids are deployment names: "azure:<deployment>".
-  azure:      { base_url_env: AZURE_AI_ENDPOINT, api_key_env: AZURE_AI_API_KEY, via: openai }
+  azure:      { base_url_env: AZURE_AI_ENDPOINT, api_key_env: AZURE_AI_API_KEY, via: openai, max_concurrency: 8 }
   fake:       {}   # deterministic scripted models for unit tests (no network, no key)
 
 # Catalog: capabilities + prices in USD per 1M tokens.

@@ -53,3 +53,4 @@ class GraphContext:
     max_tool_steps: int = 2
     max_human_revisions: int = 3
     max_requirements: int = 25
+    matching_batch_size: int = 12  # ADR 0013: longer offers are assessed in parallel batches

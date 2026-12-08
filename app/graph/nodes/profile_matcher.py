@@ -1,5 +1,6 @@
 """Profile matcher: per-requirement retrieval through mcp-profile-kb, an optional bounded research loop
-(tool calling) for requirements without evidence, then one structured assessment.
+(tool calling) for requirements without evidence, then a structured assessment — one call, or for long offers
+parallel calls over batches of ``matching_batch_size`` requirements merged into one report (ADR 0013).
 
 Guardrail: a requirement marked direct/transferable must cite evidence. If the model forgot, retrieval
 evidence that agrees with the status is attached; otherwise the requirement is downgraded to missing.
@@ -244,6 +245,69 @@ def build_report(
     )
 
 
+def split_batches(n: int, size: int) -> list[range]:
+    """Consecutive index ranges of at most ``size`` (``0`` = one batch); a lone last item joins the batch before."""
+    if size <= 0 or n <= size:
+        return [range(n)]
+    batches = [range(start, min(start + size, n)) for start in range(0, n, size)]
+    if len(batches[-1]) == 1:
+        last, prev = batches.pop(), batches.pop()
+        batches.append(range(prev.start, last.stop))
+    return batches
+
+
+def _round_robin(lists: list[list[str]], limit: int) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    for i in range(max((len(x) for x in lists), default=0)):
+        for items in lists:
+            if i < len(items) and norm(items[i]) not in seen and len(out) < limit:
+                seen.add(norm(items[i]))
+                out.append(items[i])
+    return out
+
+
+def merge_reports(parts: list[MatchReport]) -> MatchReport:
+    """One report from batch reports: requirements in offer order, the overall score over all of them, batch
+    summaries joined, strengths and gaps taken in turn from each batch (no duplicates, five at most)."""
+    if len(parts) == 1:
+        return parts[0]
+    requirements = [r for p in parts for r in p.requirements]
+    summaries = dict.fromkeys(p.summary.strip() for p in parts if p.summary.strip())
+    return MatchReport(
+        overall_score=compute_overall_score(requirements),
+        summary=" ".join(summaries),
+        requirements=requirements,
+        strengths=_round_robin([p.strengths for p in parts], 5),
+        gaps=_round_robin([p.gaps for p in parts], 5),
+        retrieval_mode=parts[0].retrieval_mode,
+    )
+
+
+async def _assess(
+    state: OfferState,
+    offer: OfferSpec,
+    reqs: list[tuple[Requirement, bool]],
+    results: list[dict[str, Any]],
+    reg: EvidenceRegistry,
+    mode: str,
+    only: set[str] | None,
+) -> tuple[MatchReport, list[UsageRecord]]:
+    """One structured assessment of ``reqs`` with the evidence in ``only`` (all evidence when ``None``)."""
+    context = (
+        f"{_offer_header(offer)}\n<requirements>\n{_requirements_block(reqs, results, reg)}\n</requirements>"
+    )
+    budget = remaining(context_budget("matching", **llm_args(state)), load_prompt("matching"), context)
+    evidence = reg.render(budget_tokens=budget, only=only)
+    assessed = await get_structured("matching", MatchAssessment, **llm_args(state)).ainvoke(
+        lambda provider: [
+            SystemMessage(content=load_prompt("matching", provider)),
+            HumanMessage(content=f"{context}\n\n<evidence>\n{evidence}\n</evidence>"),
+        ]
+    )
+    return build_report(reqs, results, assessed.value, reg, mode), assessed.usage
+
+
 @traced("profile_matcher")
 async def profile_matcher(state: OfferState, runtime: Runtime[GraphContext]) -> dict[str, Any]:
     offer = state.get("offer")
@@ -265,24 +329,37 @@ async def profile_matcher(state: OfferState, runtime: Runtime[GraphContext]) -> 
 
     usage: list[UsageRecord] = []
     trail: list[BaseMessage] = []
-    context = (
-        f"{_offer_header(offer)}\n<requirements>\n{_requirements_block(reqs, results, reg)}\n</requirements>"
-    )
+    retrieved = {e.chunk_id for e in reg.items()}
     weak = [req.name for (req, _), res in zip(reqs, results, strict=True) if not res["hits"]]
     if weak and opt(state, "research", True) and runtime.context.max_tool_steps > 0:
+        context = f"{_offer_header(offer)}\n<requirements>\n{_requirements_block(reqs, results, reg)}\n</requirements>"
         r_usage, trail = await _research(state, runtime, reg, context, weak)
         usage += r_usage
-        context = f"{_offer_header(offer)}\n<requirements>\n{_requirements_block(reqs, results, reg)}\n</requirements>"
+    researched = {e.chunk_id for e in reg.items()} - retrieved  # found for the weak ones: every batch sees it
 
-    budget = remaining(context_budget("matching", **llm_args(state)), load_prompt("matching"), context)
-    evidence = reg.render(budget_tokens=budget)
-    assessed = await get_structured("matching", MatchAssessment, **llm_args(state)).ainvoke(
-        lambda provider: [
-            SystemMessage(content=load_prompt("matching", provider)),
-            HumanMessage(content=f"{context}\n\n<evidence>\n{evidence}\n</evidence>"),
-        ]
-    )
-    usage += assessed.usage
-    report = build_report(reqs, results, assessed.value, reg, mode)
-    note = f"profile_matcher: score {report.overall_score}/100 — {report.counts}"
+    batches = split_batches(len(reqs), runtime.context.matching_batch_size)
+    if len(batches) == 1:
+        parts = [await _assess(state, offer, reqs, results, reg, mode, None)]
+    else:
+        parts = list(
+            await asyncio.gather(
+                *(
+                    _assess(
+                        state,
+                        offer,
+                        [reqs[i] for i in b],
+                        [results[i] for i in b],
+                        reg,
+                        mode,
+                        {h["chunk_id"] for i in b for h in results[i]["hits"]} | researched,
+                    )
+                    for b in batches
+                )
+            )
+        )
+    for _, part_usage in parts:
+        usage += part_usage
+    report = merge_reports([r for r, _ in parts])
+    split = f" ({len(batches)} batches in parallel)" if len(batches) > 1 else ""
+    note = f"profile_matcher: score {report.overall_score}/100 — {report.counts}{split}"
     return {"evidence": reg.items(), "match": report, "usage": usage, "messages": [*trail, AIMessage(note)]}

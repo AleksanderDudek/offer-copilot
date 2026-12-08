@@ -75,6 +75,11 @@ class Candidate:
         cfg = get_models_config().providers[self.provider]
         return provider_features.langchain_provider(self.provider, cfg)
 
+    @property
+    def max_concurrency(self) -> int | None:
+        cfg = get_models_config().providers.get(self.provider)
+        return cfg.max_concurrency if cfg else None
+
     def build(self) -> BaseChatModel:
         if self._model is None:
             self._model = build_chat_model(self.model_id, self.task)

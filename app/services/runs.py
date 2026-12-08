@@ -365,7 +365,11 @@ class RunManager:
 
     async def _drive(self, run_id: str, graph_input: Any, spent: float) -> None:
         config = self._config(run_id)
-        ctx = GraphContext(tools=self.tools, max_human_revisions=self.settings.max_human_revisions)
+        ctx = GraphContext(
+            tools=self.tools,
+            max_human_revisions=self.settings.max_human_revisions,
+            matching_batch_size=self.settings.matching_batch_size,
+        )
         status: RunStatus = "error"
         error: str | None = None
         terminal: tuple[str, dict[str, Any]] | None = None

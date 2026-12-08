@@ -393,3 +393,15 @@ Stages follow `docs/spec.md` §12. Decisions that go beyond the spec are in `doc
   others, each batch may cite only evidence it was shown and sees everything research found; the run budget is
   checked again after waiting for a provider slot; a removed contact is reported once; migration 007 takes the
   index-version lock before row locks; the UI never approves a partially streamed draft.
+
+## v3 · stage 11, part 4 — GraphQL (`specs/010-graphql`, ADR 0010)
+- **`/graphql` (Strawberry):** `run(id)`, `runs(limit)`, `applications(status)`, `application(id)`; nested offer,
+  match (requirements with their evidence and graph paths), draft, review and usage, each value the REST value
+  (contract test against `GET /runs/{id}`). Run details in lists load through DataLoaders (one batch per query).
+- **Mutations** `startRun`, `resumeRun`, `updateApplicationStatus` use the REST request models and services: same
+  validation messages, same audit rows with the caller. Errors carry `extensions.code`; unexpected ones are masked.
+- **Subscription** `runEvents(id, after)` over `graphql-transport-ws`: the SSE events (live `draft_delta` with
+  `seq: null`), complete when the run comes to rest.
+- **Access and limits:** the REST access check for HTTP and WebSocket (key in headers or `connection_init`); a
+  request is one read, each mutation one write; local mode refuses cross-site WebSocket handshakes. Depth 10,
+  15 aliases, 2 000 tokens, no mutations over GET, `GRAPHQL_INTROSPECTION`, GraphiQL only in local mode.

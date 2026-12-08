@@ -175,10 +175,38 @@ OpenAPI: `http://localhost:8000/docs`. Errors are `{"detail": "<one sentence say
 | `GET /models`, `GET /health`, `GET /healthz` | Task → model mapping; DB, MCP, models, knowledge base; liveness (public) |
 | `POST /admin/rebuild-index`, `POST /admin/retention` | Re-index the profile; run the retention sweep now (Bearer `ADMIN_TOKEN`) |
 
+### GraphQL
+
+`/graphql` (Strawberry) serves integrations that want nested data in one request, over the same services, access
+rules and audit as REST (values are the REST values; field names camelCase). GraphiQL opens at
+`http://localhost:8000/graphql` in local mode.
+
+```graphql
+query ($id: ID!) {
+  run(id: $id) {
+    status
+    offer { title company }
+    match { overallScore requirements { requirement status evidence { chunkId text } path { rendered } } }
+    usage { total { costUsd } }
+  }
+  runs(limit: 10) { runId status detail { match { overallScore } } }   # details load in one batch
+}
+mutation { resumeRun(id: "…", action: "approve", edits: { recruiterMessage: "…" }) { runId status } }
+subscription { runEvents(id: "…") { seq type ts data } }   # the SSE events; draft_delta has seq: null
+```
+
+Mutations: `startRun`, `resumeRun`, `updateApplicationStatus`; errors carry `extensions.code` (`NOT_FOUND`,
+`CONFLICT`, `INVALID_INPUT`, `CONFIG_ERROR`, `RATE_LIMITED`), anything unexpected is masked. Subscriptions use
+`graphql-transport-ws`; with API keys, send the key in the handshake headers or in `connection_init`
+(`{"Authorization": "Bearer <key>"}`). Limits: depth 10, 15 aliases, 2 000 tokens, no mutations over GET,
+10 subscriptions per connection; `GRAPHQL_INTROSPECTION=false` hides the schema. Uploads go through
+`POST /uploads` (then `fileRef`).
+
 **Access.** Without `API_KEYS` the API runs in *local mode*: it serves only clients on `LOCAL_NETWORKS` that call it
 as `localhost` (a `Host` check against DNS rebinding) — nothing to configure on your own machine. Set
 `API_KEYS=id:key,...` to call it from elsewhere (`Authorization: Bearer <key>` or `X-API-Key`); audit rows then
-name the key id. Every caller is rate limited per minute (reads and writes separately; Redis-backed in compose).
+name the key id. Every caller is rate limited per minute (reads and writes separately; Redis-backed in compose); a
+GraphQL request counts as one read and each of its mutations as one write.
 
 **Your data.** Profile documents are managed in the app (or as files in `data/profile/`). `DELETE /profile` and
 `DELETE /runs/{id}` remove your data and everything derived from it; `RETENTION_DAYS` / `AUDIT_RETENTION_DAYS`

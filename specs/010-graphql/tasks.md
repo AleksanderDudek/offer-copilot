@@ -4,7 +4,7 @@
   (tests: `tests/unit/test_api_auth.py`)
 - [x] **T2** — `app/graphql/` types, loaders, schema (queries, mutations, subscription), router + context, mount,
   limits and error mapping · AC1–AC6 (tests: `tests/integration/test_graphql.py`)
-- [ ] **T3** — README (GraphQL section), ADR 0010 links, `.env.example` (`GRAPHQL_INTROSPECTION`), CHANGELOG,
+- [x] **T3** — README (GraphQL section), ADR 0010 links, `.env.example` (`GRAPHQL_INTROSPECTION`), CHANGELOG,
   spec table, plan
 
 ## Verification

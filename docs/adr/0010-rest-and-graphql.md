@@ -26,3 +26,4 @@ Chosen: **both over shared services**. REST (+SSE) is the primary interface for 
 
 ## Links
 - docs/spec.md §9 · `app/services/`, `app/graphql/`
+- specs/010-graphql · `tests/integration/test_graphql.py` (contract REST ≡ GraphQL, DataLoader batching, subscriptions)

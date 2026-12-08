@@ -131,7 +131,7 @@ Each phase: write `specs/NNN-*/` → tests first → implementation → gates �
 - [x] `/uploads`, `file_ref` runs, `/profile/documents` CRUD + rebuild progress, `DELETE /profile`, `DELETE /runs/{id}`, retention sweep (spec 007); quick-check mode + `triage` node + `draft`/`stop` actions, `/runs/estimate`, `/metrics/summary` + SLO/alerts (spec 008).
 - [x] `draft_delta` streaming (ephemeral events) (spec 009).
 - [x] Redis cache in mcp-profile-kb and mcp-offers; parallel batched matching with per-provider concurrency (spec 009).
-- [ ] GraphQL (Strawberry) (spec 010): queries, mutations, `runEvents` subscription, DataLoaders, depth limit; contract tests REST ≡ GraphQL.
+- [x] GraphQL (Strawberry) (spec 010): queries, mutations, `runEvents` subscription, DataLoaders, depth limit; contract tests REST ≡ GraphQL.
 
 ### P9 — Next.js frontend (v3 stage 12)
 - [ ] `web/` app: new run (URL/text/file, quick/full, profile + estimate, overrides), run view (timeline, match, live draft, editor, approval/triage), history, tracker, profile, dashboard; OpenAPI client; a11y; print view.

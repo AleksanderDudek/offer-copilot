@@ -1,0 +1,71 @@
+{{- if .Values.ingress.enabled }}
+{{- $fullname := include "oc.fullname" . }}
+{{- $gke := .Values.ingress.gke }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "oc.labels" (dict "ctx" . "component" "api") | nindent 4 }}
+  annotations:
+    {{- if $gke.enabled }}
+    kubernetes.io/ingress.class: gce
+    kubernetes.io/ingress.allow-http: "false"
+    networking.gke.io/managed-certificates: {{ $fullname }}
+    {{- with $gke.staticIpName }}
+    kubernetes.io/ingress.global-static-ip-name: {{ . }}
+    {{- end }}
+    {{- end }}
+    {{- with .Values.ingress.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- with .Values.ingress.tls }}
+  tls:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    - {{- with .Values.ingress.host }}
+      host: {{ . }}
+      {{- end }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $fullname }}-api
+                port:
+                  name: http
+{{- if $gke.enabled }}
+---
+apiVersion: networking.gke.io/v1
+kind: ManagedCertificate
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "oc.labels" (dict "ctx" . "component" "api") | nindent 4 }}
+spec:
+  domains:
+    - {{ required "ingress.host is required for a managed certificate" .Values.ingress.host }}
+---
+# The load balancer's backend: long timeout (run event stream, GraphQL WebSockets), health checks on /readyz
+apiVersion: cloud.google.com/v1
+kind: BackendConfig
+metadata:
+  name: {{ $fullname }}-api
+  labels:
+    {{- include "oc.labels" (dict "ctx" . "component" "api") | nindent 4 }}
+spec:
+  timeoutSec: {{ $gke.timeoutSec }}
+  connectionDraining:
+    drainingTimeoutSec: 30
+  healthCheck:
+    type: HTTP
+    requestPath: /readyz
+    port: 8000
+{{- end }}
+{{- end }}

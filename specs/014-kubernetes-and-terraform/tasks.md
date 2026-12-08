@@ -19,7 +19,7 @@ pinned in the Makefile and the workflow.
   one replica, `Recreate`, no HPA, `replicaCount: 2` fails naming F1; no Secret with data; config files equal
   `config/*.yaml`; checksum changes with an override; `embeddings.preloaded` switches the cache directory),
   `tests/unit/test_sync_chart_config.py`
-- [ ] **T3** — MCP servers, Valkey, Postgres (kind), network policies, Ingress + BackendConfig + ManagedCertificate,
+- [x] **T3** — MCP servers, Valkey, Postgres (kind), network policies, Ingress + BackendConfig + ManagedCertificate,
   SecretStore + ExternalSecret, vendored CRD schemas · AC1, AC4, AC5, AC6 · tests: `tests/unit/test_helm_chart.py`
   (Deployment/Service/HPA/PDB per server; API env URLs and transport; allowed hosts; `APPLY_MIGRATIONS=false` on
   every app container; secrets per container: MCP pods get no provider keys; default-deny and each allow rule;

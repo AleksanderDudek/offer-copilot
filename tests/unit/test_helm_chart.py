@@ -280,3 +280,262 @@ def test_the_api_probes_use_the_public_endpoints() -> None:
     assert api["livenessProbe"]["httpGet"]["path"] == "/healthz"
     assert api["readinessProbe"]["httpGet"]["path"] == "/readyz"
     assert api["startupProbe"]["httpGet"]["path"] == "/healthz"
+
+
+# ---- AC4: the MCP servers ----------------------------------------------------------------------------------
+
+MCP = {"offers": 8101, "profile-kb": 8102, "tracker": 8103}
+# Env names the chart sets that are not the app's settings: libraries, uvicorn and the Postgres image
+NOT_APP_SETTINGS = {"HF_HOME", "HF_HUB_OFFLINE", "FASTEMBED_CACHE_DIR", "FORWARDED_ALLOW_IPS", "PGDATA"}
+NOT_APP_SETTINGS |= {"POSTGRES_USER", "POSTGRES_DB", "POSTGRES_PASSWORD"}
+
+
+def app_containers(docs: list[dict[str, Any]]) -> Iterator[tuple[str, dict[str, Any]]]:
+    for doc, spec in pods(docs):
+        component = doc["metadata"]["labels"]["app.kubernetes.io/component"]
+        if component in {"valkey", "postgres"}:
+            continue
+        for c in containers(spec):
+            yield f"{doc['metadata']['name']}/{c['name']}", c
+
+
+@pytest.mark.parametrize("name", VALUES)
+def test_each_mcp_server_is_a_scaled_service(name: str) -> None:
+    docs = render(name)
+    for server, port in MCP.items():
+        dep = one(docs, "Deployment", f"-mcp-{server}")
+        c = pod_spec(dep)["containers"][0]
+        assert c["command"][:3] == ["python", "-m", f"mcp_servers.{server.replace('-', '_')}.server"]
+        assert c["command"][3:] == ["--transport", "http", "--host", "0.0.0.0", "--port", str(port)]
+        svc = one(docs, "Service", f"-mcp-{server}")
+        assert svc["spec"]["ports"][0]["port"] == port
+        hpa = one(docs, "HorizontalPodAutoscaler", f"-mcp-{server}")
+        assert hpa["spec"]["scaleTargetRef"]["name"] == dep["metadata"]["name"]
+        assert hpa["spec"]["minReplicas"] >= 2
+        pdb = one(docs, "PodDisruptionBudget", f"-mcp-{server}")
+        assert pdb["spec"]["minAvailable"] == 1
+        assert pdb["spec"]["selector"]["matchLabels"] == dep["spec"]["selector"]["matchLabels"]
+        hosts = env_of(c)["MCP_ALLOWED_HOSTS"].split(",")
+        assert f"{svc['metadata']['name']}:*" in hosts
+        assert f"{svc['metadata']['name']}.copilot.svc.cluster.local:*" in hosts
+
+
+def test_the_api_reaches_the_mcp_servers_over_http_at_their_services() -> None:
+    docs = render()
+    env = env_of(api_container(docs))
+    assert env["MCP_TRANSPORT"] == "streamable_http"
+    for server, port in MCP.items():
+        svc = one(docs, "Service", f"-mcp-{server}")["metadata"]["name"]
+        assert env[f"MCP_{server.upper().replace('-', '_')}_URL"] == f"http://{svc}:{port}/mcp"
+    assert env["REDIS_URL"] == f"redis://{one(docs, 'Service', '-valkey')['metadata']['name']}:6379/0"
+
+
+@pytest.mark.parametrize("name", VALUES)
+def test_every_env_name_is_a_setting_the_app_reads(name: str) -> None:
+    """A misspelt name would be ignored silently; every plain name is a field of the app's settings."""
+    from agentkit.settings import AgentkitSettings
+    from app.config import Settings
+
+    fields = {f.upper() for f in (*Settings.model_fields, *AgentkitSettings.model_fields)}
+    for where, c in app_containers(render(name)):
+        unknown = {e["name"] for e in c.get("env", [])} - fields - NOT_APP_SETTINGS - SECRET_KEYS
+        assert not unknown, (where, unknown)
+
+
+@pytest.mark.parametrize("name", VALUES)
+def test_only_the_migration_step_migrates(name: str) -> None:
+    for where, c in app_containers(render(name)):
+        if c["name"] != "migrate":
+            assert env_of(c)["APPLY_MIGRATIONS"] == "false", where
+
+
+def _secret_keys(c: dict[str, Any]) -> set[str]:
+    return {
+        e["valueFrom"]["secretKeyRef"]["key"]
+        for e in c.get("env", [])
+        if "secretKeyRef" in e.get("valueFrom", {})
+    }
+
+
+@pytest.mark.parametrize("name", VALUES)
+def test_each_container_gets_only_the_secrets_it_uses(name: str) -> None:
+    docs = render(name)
+    for server in MCP:
+        c = pod_spec(one(docs, "Deployment", f"-mcp-{server}"))["containers"][0]
+        assert _secret_keys(c) == {"DATABASE_URL", "MCP_AUTH_TOKEN"}, server
+    for kind, suffix in (("Deployment", "-valkey"),):
+        assert not _secret_keys(pod_spec(one(docs, kind, suffix))["containers"][0])
+    if name == "kind":
+        pg = pod_spec(one(docs, "StatefulSet", "-postgres"))["containers"][0]
+        assert _secret_keys(pg) == {"POSTGRES_PASSWORD"}
+
+
+def test_only_offers_reads_the_uploads_and_only_read_only() -> None:
+    docs = render("kind")
+    for server in MCP:
+        mounts = {
+            m["mountPath"]: m
+            for m in pod_spec(one(docs, "Deployment", f"-mcp-{server}"))["containers"][0]["volumeMounts"]
+        }
+        assert "/app/data/profile" not in mounts, server
+        if server == "offers":
+            assert mounts["/app/data/uploads"]["readOnly"] is True
+        else:
+            assert "/app/data/uploads" not in mounts, server
+
+
+# ---- Valkey and Postgres ----------------------------------------------------------------------------------
+
+
+def test_valkey_keeps_nothing_on_disk() -> None:
+    c = pod_spec(one(render(), "Deployment", "-valkey"))["containers"][0]
+    args = c["args"]
+    assert args[args.index("--save") + 1] == "" and args[args.index("--appendonly") + 1] == "no"
+
+
+def test_postgres_runs_only_on_kind_with_its_data_in_a_subdirectory() -> None:
+    assert not [d for d in render() if d["kind"] == "StatefulSet"]
+    sts = one(render("kind"), "StatefulSet", "-postgres")
+    c = pod_spec(sts)["containers"][0]
+    mount = next(m["mountPath"] for m in c["volumeMounts"] if m["name"] == "data")
+    pgdata = env_of(c)["PGDATA"]
+    assert pgdata.startswith(mount + "/") and pgdata != mount
+    assert {m["mountPath"] for m in c["volumeMounts"]} >= {"/var/run/postgresql", "/tmp"}
+
+
+# ---- AC5: network policies ---------------------------------------------------------------------------------
+
+
+def _policies(docs: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    return {d["metadata"]["name"]: d for d in docs if d["kind"] == "NetworkPolicy"}
+
+
+def _selects(selector: dict[str, Any], labels: dict[str, str]) -> bool:
+    if any(labels.get(k) != v for k, v in selector.get("matchLabels", {}).items()):
+        return False
+    for expr in selector.get("matchExpressions", []):
+        if expr["operator"] != "In" or labels.get(expr["key"]) not in expr["values"]:
+            return False
+    return True
+
+
+def _pod_labels(doc: dict[str, Any]) -> dict[str, str]:
+    template = (
+        doc["spec"]["jobTemplate"]["spec"]["template"]
+        if doc["kind"] == "CronJob"
+        else doc["spec"]["template"]
+    )
+    labels: dict[str, str] = template["metadata"]["labels"]
+    return labels
+
+
+def _admitted(docs: list[dict[str, Any]], target: dict[str, str], source: dict[str, str], port: int) -> bool:
+    """Whether some policy selecting the target pod lets the source pod in on the port."""
+    for pol in _policies(docs).values():
+        if not _selects(pol["spec"]["podSelector"], target):
+            continue
+        for rule in pol["spec"].get("ingress", []):
+            ports = {p["port"] for p in rule.get("ports", [])}
+            if ports and port not in ports:
+                continue
+            peers = rule.get("from")
+            if peers is None or any("podSelector" in p and _selects(p["podSelector"], source) for p in peers):
+                return True
+    return False
+
+
+@pytest.mark.parametrize("name", VALUES)
+def test_ingress_is_denied_by_default_and_allowed_only_on_the_paths_the_app_uses(name: str) -> None:
+    docs = render(name)
+    deny = next(p for p in _policies(docs).values() if p["metadata"]["name"].endswith("-default-deny"))
+    assert deny["spec"]["policyTypes"] == ["Ingress"] and "ingress" not in deny["spec"]
+    labels = {
+        d["metadata"]["labels"]["app.kubernetes.io/component"]: _pod_labels(d)
+        for d in docs
+        if d["kind"] in POD_KINDS
+    }
+    for component, pod in labels.items():
+        assert _selects(deny["spec"]["podSelector"], pod), component
+    api, outsider = labels["api"], {"app": "debug"}
+    job = {**api, "app.kubernetes.io/component": "index"}  # a pod of the release that is not the API
+    assert _admitted(docs, api, outsider, 8000)
+    for server, port in MCP.items():
+        target = labels[f"mcp-{server}"]
+        assert _admitted(docs, target, api, port), server
+        assert not _admitted(docs, target, outsider, port), server
+        assert not _admitted(docs, target, job, port), server
+    assert _admitted(docs, labels["valkey"], api, 6379)
+    assert not _admitted(docs, labels["valkey"], labels["mcp-offers"], 6379)
+    if "postgres" in labels:
+        for component in ("api", *(f"mcp-{s}" for s in MCP)):
+            assert _admitted(docs, labels["postgres"], labels[component], 5432), component
+        assert not _admitted(docs, labels["postgres"], outsider, 5432)
+        assert not _admitted(docs, labels["postgres"], labels["valkey"], 5432)
+
+
+# ---- AC6: External Secrets ----------------------------------------------------------------------------------
+
+
+def test_external_secrets_are_rendered_only_when_enabled() -> None:
+    assert not [d for d in render() if d["kind"] in {"ExternalSecret", "SecretStore"}]
+
+
+def test_secret_manager_feeds_the_secret_through_workload_identity() -> None:
+    docs = render("gke")
+    values = yaml.safe_load((CHART / "values.yaml").read_text())
+    store = one(docs, "SecretStore", "-gcp")
+    sa = one(docs, "ServiceAccount", "")
+    assert store["spec"]["provider"]["gcpsm"]["auth"]["workloadIdentity"]["serviceAccountRef"] == {
+        "name": sa["metadata"]["name"]
+    }
+    assert "iam.gke.io/gcp-service-account" in sa["metadata"]["annotations"]
+    es = next(d for d in docs if d["kind"] == "ExternalSecret")
+    assert es["spec"]["target"]["name"] == values["secrets"]["existingSecret"]
+    assert es["spec"]["secretStoreRef"] == {"kind": "SecretStore", "name": store["metadata"]["name"]}
+    data = {d["secretKey"]: d["remoteRef"]["key"] for d in es["spec"]["data"]}
+    keys = values["externalSecrets"]["keys"]
+    assert list(data) == keys
+    assert all(remote == f"offer-copilot-{key}" for key, remote in data.items())
+    assert set(keys) <= SECRET_KEYS and {"DATABASE_URL", "MCP_AUTH_TOKEN", "API_KEYS", "ADMIN_TOKEN"} <= set(
+        keys
+    )
+    with_evals = next(
+        d for d in render("gke", "--set", "evals.enabled=true") if d["kind"] == "ExternalSecret"
+    )
+    assert [d["secretKey"] for d in with_evals["spec"]["data"]] == [*keys, "EVAL_DATABASE_URL"]
+
+
+# ---- GKE Ingress ---------------------------------------------------------------------------------------------
+
+
+def test_the_gke_load_balancer_keeps_streams_open_and_checks_readiness() -> None:
+    docs = render("gke")
+    bc = one(docs, "BackendConfig", "-api")
+    assert bc["spec"]["timeoutSec"] >= 3600
+    assert bc["spec"]["healthCheck"]["requestPath"] == "/readyz"
+    svc = one(docs, "Service", "-api")
+    assert yaml.safe_load(svc["metadata"]["annotations"]["cloud.google.com/backend-config"]) == {
+        "default": bc["metadata"]["name"]
+    }
+    ing = one(docs, "Ingress", "")
+    assert ing["metadata"]["annotations"]["kubernetes.io/ingress.allow-http"] == "false"
+    cert = one(docs, "ManagedCertificate", "")
+    assert (
+        ing["metadata"]["annotations"]["networking.gke.io/managed-certificates"] == cert["metadata"]["name"]
+    )
+    assert cert["spec"]["domains"] == [ing["spec"]["rules"][0]["host"]]
+    assert (
+        ing["spec"]["rules"][0]["http"]["paths"][0]["backend"]["service"]["name"] == svc["metadata"]["name"]
+    )
+
+
+def test_every_custom_resource_the_chart_renders_has_a_vendored_schema() -> None:
+    """kubeconform (make helm-check) validates custom resources only against deploy/helm/schemas/."""
+    core = {"", "apps", "batch", "policy", "autoscaling", "networking.k8s.io"}
+    docs = [*render("gke", "--set", "evals.enabled=true"), *render("kind")]
+    for doc in docs:
+        group, _, version = doc["apiVersion"].rpartition("/")
+        if group in core:
+            continue
+        schema = ROOT / "deploy" / "helm" / "schemas" / group / f"{doc['kind'].lower()}_{version}.json"
+        assert schema.is_file(), f"{doc['kind']} ({doc['apiVersion']}): no {schema.relative_to(ROOT)}"

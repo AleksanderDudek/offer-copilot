@@ -1,0 +1,119 @@
+{{- /* The MCP servers: one Deployment, Service, HPA and PDB each (specs/014 AC4). */}}
+{{- range $name, $s := .Values.mcp.servers }}
+{{- $svc := include "oc.mcpName" (dict "ctx" $ "name" $name) }}
+{{- $component := printf "mcp-%s" $name }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $svc }}
+  labels:
+    {{- include "oc.labels" (dict "ctx" $ "component" $component) | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "oc.selectorLabels" (dict "ctx" $ "component" $component) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "oc.labels" (dict "ctx" $ "component" $component) | nindent 8 }}
+      annotations:
+        {{- include "oc.podAnnotations" (dict "ctx" $ "data" $s.uploads) | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "oc.serviceAccountName" $ }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {{- include "oc.podSecurity" (dict "uid" 1000 "gid" 1000) | nindent 8 }}
+      containers:
+        - name: mcp
+          image: {{ include "oc.image" $ }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          command: ["python", "-m", {{ $s.module | quote }}, "--transport", "http", "--host", "0.0.0.0", "--port", {{ $s.port | toString | quote }}]
+          securityContext:
+            {{- include "oc.containerSecurity" $ | nindent 12 }}
+          ports:
+            - name: mcp
+              containerPort: {{ $s.port }}
+          env:
+            {{- include "oc.appEnv" $ | trim | nindent 12 }}
+            # Host headers this server accepts (DNS-rebinding protection): its Service, short and qualified
+            - name: MCP_ALLOWED_HOSTS
+              value: {{ printf "%s:*,%s.%s:*,%s.%s.svc:*,%s.%s.svc.cluster.local:*" $svc $svc $.Release.Namespace $svc $.Release.Namespace $svc $.Release.Namespace | quote }}
+            {{- include "oc.secretEnv" (dict "ctx" $ "keys" (list "DATABASE_URL" "MCP_AUTH_TOKEN")) | trim | nindent 12 }}
+          readinessProbe:
+            tcpSocket: { port: mcp }
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket: { port: mcp }
+            periodSeconds: 10
+            failureThreshold: 3
+          {{- if $s.embeddings }}
+          startupProbe:
+            tcpSocket: { port: mcp }
+            periodSeconds: 5
+            failureThreshold: 60
+          {{- end }}
+          resources:
+            {{- toYaml (ternary $.Values.mcp.embeddingsResources $.Values.mcp.resources (default false $s.embeddings)) | nindent 12 }}
+          volumeMounts:
+            {{- include "oc.scratchMounts" $ | trim | nindent 12 }}
+            {{- include "oc.configMounts" $ | trim | nindent 12 }}
+            {{- if $s.uploads }}
+            {{- include "oc.dataMounts" (dict "ctx" $ "readOnly" true "only" (list "uploads")) | trim | nindent 12 }}
+            {{- end }}
+      volumes:
+        {{- include "oc.scratchVolumes" $ | trim | nindent 8 }}
+        {{- include "oc.configVolume" $ | trim | nindent 8 }}
+        {{- if $s.uploads }}
+        {{- include "oc.dataVolumes" (dict "ctx" $ "readOnly" true "only" (list "uploads")) | trim | nindent 8 }}
+        {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $svc }}
+  labels:
+    {{- include "oc.labels" (dict "ctx" $ "component" $component) | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "oc.selectorLabels" (dict "ctx" $ "component" $component) | nindent 4 }}
+  ports:
+    - name: mcp
+      port: {{ $s.port }}
+      targetPort: mcp
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $svc }}
+  labels:
+    {{- include "oc.labels" (dict "ctx" $ "component" $component) | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ $svc }}
+  minReplicas: {{ max 2 (int $.Values.mcp.autoscaling.minReplicas) }}
+  maxReplicas: {{ $.Values.mcp.autoscaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ $.Values.mcp.autoscaling.targetCPUUtilizationPercentage }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $svc }}
+  labels:
+    {{- include "oc.labels" (dict "ctx" $ "component" $component) | nindent 4 }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      {{- include "oc.selectorLabels" (dict "ctx" $ "component" $component) | nindent 6 }}
+{{- end }}

@@ -1,0 +1,112 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- /* Default-deny ingress for the release's pods, then the allowed paths (specs/014 AC5). Egress stays open:
+       the API calls model providers and mcp-offers fetches offers; plain NetworkPolicy cannot name FQDNs. */}}
+{{- $fullname := include "oc.fullname" . }}
+{{- $base := dict "app.kubernetes.io/name" (include "oc.name" .) "app.kubernetes.io/instance" .Release.Name }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fullname }}-default-deny
+  labels:
+    {{- include "oc.labels" (dict "ctx" . "component" "network") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- toYaml $base | nindent 6 }}
+  policyTypes: [Ingress]
+---
+# The API: its port from anywhere (the Ingress controller or load balancer, the index job, port-forward)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fullname }}-api
+  labels:
+    {{- include "oc.labels" (dict "ctx" . "component" "network") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "oc.selectorLabels" (dict "ctx" . "component" "api") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - port: 8000
+          protocol: TCP
+{{- range $name, $s := .Values.mcp.servers }}
+---
+# mcp-{{ $name }}: from the API only (the index job and other pods cannot call tools)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "oc.mcpName" (dict "ctx" $ "name" $name) }}
+  labels:
+    {{- include "oc.labels" (dict "ctx" $ "component" "network") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "oc.selectorLabels" (dict "ctx" $ "component" (printf "mcp-%s" $name)) | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "oc.selectorLabels" (dict "ctx" $ "component" "api") | nindent 14 }}
+      ports:
+        - port: {{ $s.port }}
+          protocol: TCP
+{{- end }}
+{{- if .Values.valkey.enabled }}
+---
+# Valkey: from the API only (no other pod can reset the rate-limit counters)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fullname }}-valkey
+  labels:
+    {{- include "oc.labels" (dict "ctx" . "component" "network") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "oc.selectorLabels" (dict "ctx" . "component" "valkey") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "oc.selectorLabels" (dict "ctx" . "component" "api") | nindent 14 }}
+      ports:
+        - port: 6379
+          protocol: TCP
+{{- end }}
+{{- if .Values.postgresql.enabled }}
+---
+# In-cluster Postgres: from the app's pods that use the database (API with its migrations, MCP servers, evals)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fullname }}-postgres
+  labels:
+    {{- include "oc.labels" (dict "ctx" . "component" "network") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "oc.selectorLabels" (dict "ctx" . "component" "postgres") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- toYaml $base | nindent 14 }}
+            matchExpressions:
+              - key: app.kubernetes.io/component
+                operator: In
+                values:
+                  - api
+                  {{- range $name, $_ := .Values.mcp.servers }}
+                  - {{ printf "mcp-%s" $name }}
+                  {{- end }}
+                  - evals
+      ports:
+        - port: 5432
+          protocol: TCP
+{{- end }}
+{{- end }}

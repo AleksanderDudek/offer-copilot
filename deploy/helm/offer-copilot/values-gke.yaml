@@ -1,18 +1,32 @@
-# GKE Autopilot (deploy/terraform/gcp, docs/deploy.md). Values in <angle brackets> come from `terraform output`.
+# GKE Autopilot (deploy/terraform/gcp, docs/deploy.md). The example values below (example-project, example.com,
+# the documentation address 203.0.113.10) show the shape only: `terraform output -raw helm_values` writes the real
+# ones for your project, and the pipeline passes that file after this one.
 image:
-  repository: <region>-docker.pkg.dev/<project>/offer-copilot/offer-copilot
+  repository: europe-west1-docker.pkg.dev/example-project/offer-copilot/offer-copilot
   tag: ""                  # set by the pipeline: --set image.tag=$GITHUB_SHA
   pullPolicy: IfNotPresent
 
 serviceAccount:
   annotations:
-    iam.gke.io/gcp-service-account: <workload_service_account>
+    iam.gke.io/gcp-service-account: offer-copilot-workload@example-project.iam.gserviceaccount.com
 
 persistence:
   mode: gcsfuse
   gcsfuse:
-    bucket: <files_bucket>
+    bucket: example-project-offer-copilot-files
 
 api:
   # Google's front ends and the load balancer's own address (it appends both to X-Forwarded-For)
-  forwardedAllowIps: "130.211.0.0/22,35.191.0.0/16,<ingress_address>"
+  forwardedAllowIps: "130.211.0.0/22,35.191.0.0/16,203.0.113.10"
+
+ingress:
+  enabled: true
+  host: copilot.example.com
+  gke:
+    enabled: true
+    staticIpName: offer-copilot-ingress
+
+externalSecrets:
+  enabled: true
+  gcp:
+    projectID: example-project

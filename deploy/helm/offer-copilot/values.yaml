@@ -68,3 +68,84 @@ api:
   resources:
     requests: { cpu: 250m, memory: 768Mi }
     limits: { memory: 2Gi }
+
+mcp:
+  # One Deployment, Service, HPA and PDB per server; the API is their only client (network policy).
+  servers:
+    offers:
+      module: mcp_servers.offers.server
+      port: 8101
+      uploads: true        # reads offer files the API stored (read-only)
+    profile-kb:
+      module: mcp_servers.profile_kb.server
+      port: 8102
+      embeddings: true     # embeds search queries
+    tracker:
+      module: mcp_servers.tracker.server
+      port: 8103
+  # The stateless HTTP transport lets any replica answer; at least 2 for availability (specs/014 AC4)
+  autoscaling:
+    minReplicas: 2
+    maxReplicas: 4
+    targetCPUUtilizationPercentage: 70
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 512Mi }
+  embeddingsResources:     # profile-kb holds the embedding model in memory
+    requests: { cpu: 100m, memory: 512Mi }
+    limits: { memory: 1536Mi }
+
+valkey:
+  # Rate-limit counters shared by the API (nothing durable); reachable from the API only
+  enabled: true
+  image: valkey/valkey:8-alpine
+  maxmemory: 64mb
+  resources:
+    requests: { cpu: 25m, memory: 32Mi }
+    limits: { memory: 128Mi }
+
+postgresql:
+  # In-cluster pgvector for kind; on GKE the database is Cloud SQL and DATABASE_URL points there
+  enabled: false
+  image: pgvector/pgvector:pg16
+  database: copilot
+  user: copilot
+  storage: 2Gi
+  storageClassName: ""
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 1Gi }
+
+networkPolicy:
+  # Default-deny ingress for every pod of the release, then one rule per allowed path (specs/014 AC5).
+  # Egress stays open: the API calls model providers and mcp-offers fetches offers (docs/deploy.md).
+  enabled: true
+
+ingress:
+  enabled: false
+  className: ""
+  host: ""
+  annotations: {}
+  tls: []                  # generic controllers: [{secretName: ..., hosts: [...]}]
+  gke:
+    # GKE Ingress: a ManagedCertificate for the host, HTTP disabled, the reserved global address, and a
+    # BackendConfig with a long timeout (the run event stream and GraphQL WebSockets) and /readyz health checks
+    enabled: false
+    staticIpName: ""
+    timeoutSec: 3600
+
+externalSecrets:
+  # The External Secrets Operator (installed by the operator, docs/deploy.md) writes `secrets.existingSecret`
+  # from GCP Secret Manager secrets named <prefix><KEY>, authenticating as this chart's service account.
+  enabled: false
+  refreshInterval: 1h
+  prefix: offer-copilot-
+  gcp:
+    projectID: ""
+  # Keys to sync; Terraform creates a secret for each (and EVAL_DATABASE_URL, synced when evals are enabled).
+  # Keep only the provider keys you fill: a secret without a version stops the sync.
+  keys: [DATABASE_URL, MCP_AUTH_TOKEN, API_KEYS, ADMIN_TOKEN, ANTHROPIC_API_KEY]
+
+evals:
+  # Nightly golden smoke set against its own database (spec 014 T4)
+  enabled: false

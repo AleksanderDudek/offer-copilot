@@ -108,7 +108,10 @@ flowchart LR
   global static address Terraform reserves) with a `ManagedCertificate`, and a `BackendConfig` on the API Service
   with a long `timeoutSec` (the default 30 s would cut the run event stream and GraphQL WebSockets).
   `api.forwardedAllowIps`: Google's front-end ranges `130.211.0.0/22`, `35.191.0.0/16` and the static address (the
-  load balancer appends both the client and its own address to `X-Forwarded-For`).
+  load balancer appends both the client and its own address to `X-Forwarded-For`). The project-specific values in
+  this file are documentation examples (`example-project`, `copilot.example.com`, `203.0.113.10`) that pass schema
+  validation; the Terraform module's `helm_values` output holds the real ones, and the pipeline passes it after
+  `values-gke.yaml` (one GitHub variable, `HELM_VALUES_GKE`).
 
 ### API change: `/readyz`
 `GET /readyz` on the public router: `SELECT 1` on the pool with a short timeout (`READYZ_TIMEOUT_S`); 200
@@ -146,7 +149,9 @@ Identity binding for the chart's KSA; no Cloud SQL role, the app connects by pri
 `attribute_condition` on `assertion.repository`, `assertion.ref == "refs/heads/main"` and `assertion.environment
 == "staging"`; a deployer service account the provider's principal may impersonate, with
 `artifactregistry.writer` on the repository and `container.developer` on the project), `outputs.tf` (the provider
-name and deployer email for the pipeline's variables, the static address), `.tflint.hcl` (google ruleset),
+name and deployer email for the pipeline's variables, the static address, and `helm_values`: a YAML document with
+the image repository, the workload service account, the bucket, the Ingress address and name, the project and
+the forwarded ranges, for `helm -f`), `.tflint.hcl` (google ruleset),
 `tests/plan.tftest.hcl` (`mock_provider "google"`, `command = plan`, the assertions of AC10). Checkov skips, each
 with a reason, as `#checkov:skip=` comments next to the resource.
 

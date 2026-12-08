@@ -28,7 +28,7 @@ spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
       securityContext:
-        {{- include "oc.podSecurity" 1000 | nindent 8 }}
+        {{- include "oc.podSecurity" (dict "uid" 1000 "gid" 1000) | nindent 8 }}
       terminationGracePeriodSeconds: {{ .Values.api.terminationGracePeriodSeconds }}
       containers:
         - name: api
@@ -41,6 +41,17 @@ spec:
               containerPort: 8000
           env:
             {{- include "oc.appEnv" . | trim | nindent 12 }}
+            # the MCP servers run as their own Deployments; the API reaches them over streamable HTTP
+            - name: MCP_TRANSPORT
+              value: streamable_http
+            {{- range $name, $s := .Values.mcp.servers }}
+            - name: {{ printf "MCP_%s_URL" ($name | upper | replace "-" "_") }}
+              value: {{ printf "http://%s:%d/mcp" (include "oc.mcpName" (dict "ctx" $ "name" $name)) (int $s.port) | quote }}
+            {{- end }}
+            {{- if .Values.valkey.enabled }}
+            - name: REDIS_URL
+              value: {{ printf "redis://%s-valkey:6379/0" $fullname | quote }}
+            {{- end }}
             {{- with .Values.api.forwardedAllowIps }}
             # uvicorn trusts X-Forwarded-For only from these peers, so rate limits key on the real client
             - name: FORWARDED_ALLOW_IPS
@@ -83,9 +94,17 @@ metadata:
   name: {{ $fullname }}-api
   labels:
     {{- include "oc.labels" (dict "ctx" . "component" "api") | nindent 4 }}
-  {{- with .Values.api.service.annotations }}
+  {{- $gke := and .Values.ingress.enabled .Values.ingress.gke.enabled }}
+  {{- if or $gke .Values.api.service.annotations }}
   annotations:
+    {{- if $gke }}
+    # container-native load balancing, with the BackendConfig of templates/ingress.yaml
+    cloud.google.com/neg: '{"ingress": true}'
+    cloud.google.com/backend-config: {{ printf "{\"default\": \"%s-api\"}" $fullname | squote }}
+    {{- end }}
+    {{- with .Values.api.service.annotations }}
     {{- toYaml . | nindent 4 }}
+    {{- end }}
   {{- end }}
 spec:
   type: ClusterIP

@@ -37,18 +37,23 @@ app.kubernetes.io/part-of: offer-copilot
 {{- end -}}
 {{- end -}}
 
+{{/* Service name of one MCP server: (dict "ctx" $ "name" "offers") */}}
+{{- define "oc.mcpName" -}}
+{{- printf "%s-mcp-%s" (include "oc.fullname" .ctx) .name | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+
 {{- define "oc.image" -}}
 {{- printf "%s:%s" .Values.image.repository (default .Chart.AppVersion .Values.image.tag) -}}
 {{- end -}}
 
 {{/* Security: one definition for every pod and container (specs/014 AC2) -------------------------------- */}}
 
-{{/* Pod security context; the argument is the image's non-root user id. */}}
+{{/* Pod security context with the image's non-root user: (dict "uid" 1000 "gid" 1000) */}}
 {{- define "oc.podSecurity" -}}
 runAsNonRoot: true
-runAsUser: {{ . }}
-runAsGroup: {{ . }}
-fsGroup: {{ . }}
+runAsUser: {{ .uid }}
+runAsGroup: {{ .gid }}
+fsGroup: {{ .gid }}
 fsGroupChangePolicy: OnRootMismatch
 seccompProfile:
   type: RuntimeDefault

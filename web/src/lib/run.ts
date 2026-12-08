@@ -1,5 +1,7 @@
 // What the run page shows, folded from the event stream. Pure: (view, event) -> new view.
 
+import type { RunDetail } from "./types";
+
 export const STEPS = [
   { key: "supervisor", label: "Intake", sub: "URL or text? Is it an offer?", quickOnly: false },
   { key: "offer_analyst", label: "Offer analysis", sub: "fetch · parse · extract requirements", quickOnly: false },
@@ -138,3 +140,8 @@ export function countWords(text: string): number {
 }
 
 export const MESSAGE_WORD_LIMIT = 120;
+
+/** The models a run has called so far (`provider:model`, sorted), for the note that says who wrote the draft. */
+export function draftModels(run: Pick<RunDetail, "usage">): string[] {
+  return Object.keys(run.usage?.by_model ?? {}).sort();
+}

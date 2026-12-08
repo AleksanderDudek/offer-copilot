@@ -31,7 +31,7 @@ tick the box and commit.
 - [ ] **T7** — AI Act assessment + ADR 0017 (candidate-only scope) · AC4 · test:
   `tests/unit/test_governance_docs.py` (sections, verification date not in the future, every source a link, one on
   eur-lex)
-- [ ] **T8** — AI note at the draft · AC6 · `web/src/components/AiNote.tsx`, `web/src/lib/run.ts::draftModels` · test:
+- [x] **T8** — AI note at the draft · AC6 · `web/src/components/AiNote.tsx`, `web/src/lib/run.ts::draftModels` · test:
   `web/src/components/AiNote.test.tsx` (models, none, an HTML-looking id escaped; `draftModels`), `web/e2e/flow.e2e.ts`
   (note and the fake model id at approval), `web/e2e/a11y.e2e.ts` green
 - [ ] **T9** — review: `reviewer` and `security-reviewer` on the stage's diff; fix what they find

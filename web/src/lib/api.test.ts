@@ -25,6 +25,18 @@ describe("describe", () => {
   });
 });
 
+describe("the stored key", () => {
+  it("keeps the key in this browser and forgets it on request", () => {
+    expect(getKey()).toBeNull();
+    setKey("k-1");
+    expect(getKey()).toBe("k-1");
+    expect(localStorage.getItem("offer-copilot.api-key")).toBe("k-1");
+    setKey(null); // "Remove stored key" in the key dialog
+    expect(getKey()).toBeNull();
+    expect(localStorage.getItem("offer-copilot.api-key")).toBeNull();
+  });
+});
+
 describe("authFetch", () => {
   it("sends the stored key", async () => {
     setKey("k-1");

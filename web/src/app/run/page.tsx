@@ -14,7 +14,7 @@ import { Timeline } from "@/components/Timeline";
 import { TriageBar } from "@/components/TriageBar";
 import { api, type ResumeRequest } from "@/lib/api";
 import { errorText, safeHref, usd, when } from "@/lib/format";
-import { initialView, reduce, STEPS } from "@/lib/run";
+import { draftModels, initialView, reduce, STEPS } from "@/lib/run";
 import { followRun, REST_EVENTS, type StreamState } from "@/lib/sse";
 import type { RunDetail } from "@/lib/types";
 
@@ -317,7 +317,7 @@ function RunScreen({ id }: { id: string }) {
           {run.offer ? <OfferCard offer={run.offer} /> : null}
           {run.match ? <MatchTable match={run.match} evidence={run.evidence} /> : null}
           {live ? (
-            <LiveDraft text={view.live.text} />
+            <LiveDraft text={view.live.text} models={draftModels(run)} />
           ) : run.draft ? (
             <DraftEditor
               key={`${run.run_id}:${run.draft.revision}:${run.status}`}

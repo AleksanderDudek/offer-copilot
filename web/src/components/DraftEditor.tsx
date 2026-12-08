@@ -5,9 +5,10 @@
 // print. A streamed (possibly partial) draft is never editable: see LiveDraft.
 import Link from "next/link";
 import { useState } from "react";
-import { countWords, MESSAGE_WORD_LIMIT, splitDraft } from "@/lib/run";
+import { countWords, draftModels, MESSAGE_WORD_LIMIT, splitDraft } from "@/lib/run";
 import { pct } from "@/lib/format";
 import type { RunDetail } from "@/lib/types";
+import { AiNote } from "./AiNote";
 import { Markdown } from "./Markdown";
 
 export type Decision =
@@ -55,6 +56,8 @@ export function DraftEditor({
         </div>
         {waiting && Object.keys(edits).length ? <span className="badge tone-info">Edited</span> : null}
       </div>
+
+      <AiNote models={draftModels(run)} />
 
       {review ? (
         <div className={`banner tone-${review.passed ? "ok" : "warn"}`} role="note">
@@ -212,7 +215,7 @@ export function DraftEditor({
 }
 
 /** The draft as the writer writes it: read-only, replaced by the stored draft when the run comes to rest. */
-export function LiveDraft({ text }: { text: string }) {
+export function LiveDraft({ text, models }: { text: string; models: string[] }) {
   const { cv, message } = splitDraft(text);
   return (
     <section className="card" aria-labelledby="live-title" aria-busy="true">
@@ -220,6 +223,7 @@ export function LiveDraft({ text }: { text: string }) {
         <h2 id="live-title">The draft</h2>
         <span className="writing">writing</span>
       </div>
+      <AiNote models={models} />
       <div className="editor">
         <div>
           <label htmlFor="cv-live">CV (Markdown)</label>

@@ -1,9 +1,32 @@
-# Offer Copilot — system multi-agentowy: Claude + LangGraph + MCP + GraphRAG
+# Offer Copilot — produkcyjny system Agentic AI (spec v3.1)
 
-> Specyfikacja do zbudowania przez **Claude Code**. Buduj etapami (sekcja 12).
-> Każdy etap kończy się zielonymi testami i commitem.
+> Specyfikacja do zbudowania przez **Claude Code**, prowadzona metodą **Spec-Driven Development** (sekcja 13).
+> Buduj etapami (sekcja 16). Każdy etap kończy się zielonymi testami, zielonym eval-gate i commitem.
 >
-> Odstępstwa i decyzje podjęte w trakcie budowy: [`docs/DECISIONS.md`](DECISIONS.md).
+> Poprzednia wersja (v1, zrealizowana w całości): [`docs/archive/spec-v1.md`](archive/spec-v1.md).
+> Decyzje podjęte w trakcie budowy: [`docs/DECISIONS.md`](DECISIONS.md) (log) i [`docs/adr/`](adr/) (ADR).
+
+---
+
+## 0. Co zmienia v3.1 względem szkicu v3
+
+v3 rozszerza zrealizowany system v1 (etapy 0–12 v1: warstwa modeli, MCP, hybrydowy RAG + GraphRAG, graf LangGraph,
+API + SSE, ewaluacje, compose, CI). v3.1 to v3 po przeglądzie, z poprawkami spójności i z naciskiem na
+**doświadczenie użytkownika** (sekcja 9.4):
+
+| Zmiana | Dlaczego |
+|---|---|
+| **Tryb „Szybka ocena”** (analiza + dopasowanie, bez pisania CV; decyzja „pisz aplikację” później, w tym samym przebiegu) | Użytkownik ocenia wiele ofert, a aplikuje na kilka: najdroższy krok (writer + reviewer) tylko tam, gdzie ma sens. |
+| **Profil kandydata w UI** (upload MD/PDF/DOCX, lista dokumentów, przebudowa indeksu z postępem, usunięcie profilu) | Bez tego pierwszy krok wymaga edycji plików na dysku i uruchamiania skryptów. |
+| **Strumieniowanie draftu** i **szacunek kosztu przed startem** | Najdłuższy krok przestaje być „czarną skrzynką”; koszt jest widoczny zanim się go poniesie. |
+| **Eksport CV do druku/PDF**, kopiowanie wiadomości, powiadomienie, gdy przebieg czeka na akceptację | Wynik ma trafić do rekrutera, nie zostać w aplikacji. |
+| Jedno oznaczenie danych niezaufanych: `<untrusted_offer>` (v3 miało dwa) | Spójność promptów, testów i reguł. |
+| Prompty w `prompts/<nazwa>/<wersja>.md`, aktywne wersje w `config/prompts.yaml` (nie per task — jeden task może mieć kilka promptów) | `matching` używa dwóch promptów (ocena + research). |
+| `supervisor` na Haiku, `judge` na mocniejszym modelu niż `writing` | Ustalone w v1 (DECISIONS 8): klasyfikacja nie potrzebuje Opusa, a sędzia nie powinien być słabszy od ocenianego. |
+| Frontend Next.js jako **statyczny eksport serwowany przez FastAPI** | Jeden origin, jeden obraz, brak CORS i serwera Node w produkcji (ADR 0009). |
+| `docling` jako opcjonalny extra; domyślnie lekkie parsery PDF/DOCX | docling ciągnie PyTorch (GB); upload PDF musi działać od razu (ADR 0006). |
+| PII: odwracalna pseudonimizacja regex (domyślnie), Presidio jako opcja | Placeholdery wracają do wyniku, więc CV nadal ma dane kontaktowe kandydata (ADR 0007). |
+| Golden set: oferty z sekcji 11 w wersji **syntetycznej** („w stylu…”), prawdziwe w `evals/golden/private/` (git-ignored) | Bez kopiowania cudzych ogłoszeń do repo; oczekiwane statusy zależą od profilu, a prawdziwy profil nie jest w repo. |
 
 ---
 
@@ -11,403 +34,594 @@
 
 Agentowy system, który:
 
-1. Przyjmuje **URL lub treść oferty pracy**.
-2. Wyciąga z niej strukturalne wymagania (stack, poziomy, stawka, tryb pracy).
-3. Porównuje je z **bazą wiedzy o kandydacie** przez **hybrydowy RAG + GraphRAG** (graf: umiejętności ↔ projekty ↔ osiągnięcia ↔ firmy).
-4. Liczy dopasowanie, wskazuje luki i **umiejętności pokrewne** (np. brak LangGraph, ale jest LangChain + multi-agent → luka „transferowalna”, a nie „brak”).
-5. Generuje **dopasowane CV (markdown)** + krótką wiadomość do rekrutera.
-6. Puszcza wynik przez **agenta-recenzenta** (pętla poprawek, maks. 2 iteracje).
-7. Przed zapisem aplikacji pyta człowieka o akceptację (**human-in-the-loop**).
-8. Pozwala **dla każdego zadania osobno wybrać dostawcę i model** (Anthropic, OpenAI, Google, OpenRouter, lokalny Ollama) i porównywać jakość/koszt na ewaluacjach.
+1. Przyjmuje **URL, tekst lub PDF oferty pracy** (oraz PDF/MD z CV).
+2. Wyciąga strukturalne wymagania (stack, poziomy, stawka, tryb pracy).
+3. Porównuje je z bazą wiedzy o kandydacie przez **hybrydowy RAG + GraphRAG**.
+4. Ocenia dopasowanie: `direct / transferable / missing` z dowodami.
+5. Generuje dopasowane CV + wiadomość do rekrutera; **recenzent** pilnuje braku halucynacji.
+6. Czeka na **akceptację człowieka** przed zapisem.
+7. Pozwala wybrać **dostawcę i model dla każdego zadania** i optymalizować koszt/jakość na ewaluacjach.
+8. Ma pełne **LLMOps**: tracing, wersjonowanie promptów, monitoring kosztów i latencji, regresyjne testy promptów w CI.
+9. Jest budowany i utrzymywany w modelu **Agentic SDLC**: specyfikacje, skille, subagenci, hooki i AI code review w repozytorium oraz w CI/CD.
+10. Ma warstwę **bezpieczeństwa i governance** (guardrails, PII, OWASP LLM Top 10, dokumentacja pod AI Act).
+11. Jest **wygodny w codziennym użyciu**: szybka ocena wielu ofert, profil zarządzany z UI, widoczny koszt i postęp (sekcja 9.4).
 
-**Poza zakresem (MVP):** rozbudowany frontend, wielu użytkowników, automatyczne wysyłanie aplikacji.
+Projekt jest jednocześnie **demo do rozmów rekrutacyjnych i presales** — sekcja 19 zawiera scenariusz prezentacji.
 
 ---
 
-## 2. Stack
+## 2. Mapa: wymagania z ofert → funkcje systemu
 
+Priorytet: **deepsense.ai (Senior Applied AI Engineer)** i **Moondigo (AI Senior Engineer)**.
+
+| Wymaganie z ofert | Gdzie (oferty) | Funkcja w systemie | Sekcja |
+|---|---|---|---|
+| LLM, RAG, agent architectures, tool use | wszystkie | graf agentów LangGraph, narzędzia MCP, hybrydowy RAG + GraphRAG | 5, 7, 8 |
+| **Context engineering**, prompt engineering, context management | deepsense, Moondigo Mid, ITFS | budżet kontekstu, kompresja stanu, selekcja evidence, prompt library | 5.3 |
+| **LangGraph, MCP server** | deepsense, Moondigo AI, Moondigo Mid, Vecten | rdzeń orkiestracji + 3 własne serwery MCP | 5, 8 |
+| **Pydantic AI, CrewAI**, Agno | deepsense, Vecten | `offer_extraction` w Pydantic AI; wariant CrewAI w porównaniu frameworków | 5.4, 18 |
+| **Evaluation frameworks, LLM-as-judge** | deepsense, Radbrackets, Tooploox | golden set, judge, ablacje, macierz modeli | 11 |
+| **Prompt regression tests**, wersjonowanie promptów i modeli | Radbrackets | eval-gate w CI, prompty wersjonowane w repo + Langfuse | 10, 11 |
+| **LangSmith / Langfuse / W&B**, tracing, cost & latency | deepsense, Radbrackets, ITFS | Langfuse (self-host/cloud) + OpenTelemetry; LangSmith jako alternatywny exporter | 10 |
+| Cost modeling, optymalizacja kosztów modeli, mierzenie efektów | Moondigo AI, Tooploox | router modeli per zadanie, koszt per zadanie, model kosztowy, metryki ROI | 6, 13.6 |
+| **Agentic SDLC, Spec-Driven Development**, AI w SDLC (Claude Code, Copilot, Cursor, Codex) | Moondigo AI, Vecten | `specs/`, ADR, `.claude/` (skills, subagents, commands, hooks), `AGENTS.md`, instrukcje Copilot | 13 |
+| Agenci/skille/prompty zintegrowane z repo, CI/CD, code review, testami | Moondigo AI | AI PR review w GitHub Actions, eval-gate, hooki uruchamiające testy | 13.4 |
+| Hardening, monitoring, iteracyjny rozwój | Moondigo AI, deepsense | guardrails, rate limiting, auth, audit log, alerty | 12, 10 |
+| Bezpieczeństwo i compliance (finanse, regulowane branże), **AI Governance / AI Act**, Responsible AI | Moondigo AI, Moondigo Mid, deepsense, Tooploox | PII redaction, OWASP LLM Top 10, model card, rejestr ryzyk, data retention | 12 |
+| Cloud (GCP/AWS/Azure), **Docker, Kubernetes**, IaC (**Terraform**) | deepsense, Vecten, ITFS, Radbrackets | Helm chart, kind lokalnie, Terraform do GKE/EKS | 14 |
+| **Azure**: AI Foundry, AI Search, Document Intelligence, Blob | Moondigo Mid | adaptery: dostawca `azure`, retriever Azure AI Search, parser Document Intelligence | 6, 7.6 |
+| Production inference stacks, modele open-source | deepsense, Moondigo AI | dostawcy `ollama` / `vllm` w routerze, profil `local` | 6 |
+| **FastAPI, React/Next.js**, API design (REST) | Vecten, Moondigo Mid, ITFS, Tooploox | API FastAPI + frontend Next.js/TypeScript | 9 |
+| Semantic search: chunking, embeddingi, bazy wektorowe | Radbrackets, ITFS, Tooploox | strategie chunkingu jako konfiguracja + eksperyment porównawczy | 7.2, 11 |
+| CI/CD, **DevSecOps**, observability | Tooploox, ITFS, Radbrackets | ruff/mypy/testy, bandit, pip-audit, gitleaks, trivy, SBOM | 14.3 |
+| Reusable blueprints, reference implementations, SDK, akceleratory | deepsense, ITFS, Tooploox | pakiet `agentkit` (router modeli, MCP client, eval toolkit) + `docs/blueprints/` | 15, 17 |
+| POC/demo pod sprzedaż, discovery, warsztaty | deepsense, Radbrackets, Tooploox, Moondigo AI | scenariusz demo, dokument discovery, szablon warsztatu | 19 |
+| **REST + GraphQL** API design | ITFS (AI Architect, Senior AI FDE) | REST (FastAPI) + GraphQL (Strawberry) nad tymi samymi serwisami | 9.3 |
+| **Integracje z systemami legacy** | ITFS Senior AI FDE | `mcp-legacy-ats`: adapter MCP do symulowanego starego ATS (SOAP + eksport CSV/SFTP) | 8 |
+| **Optymalizacja latencji**, debugowanie systemów rozproszonych, monitoring | ITFS Senior AI FDE, ITFS AI Architect | budżety latencji per węzeł, równoległe dopasowanie, cache, streaming, testy obciążeniowe, distributed tracing | 10.1 |
+| **Semantic Kernel**, LangChain, prompt chaining | ITFS (obie oferty) | LangChain w rdzeniu; *stretch*: wariant tasku w Semantic Kernel z narzędziami MCP | 18 |
+| Multi-cloud (AWS / Azure / GCP) | ITFS Senior AI FDE, Tooploox | Terraform GCP lub AWS + adaptery Azure; ten sam Helm chart | 14 |
+| TypeScript/Node.js agent, **Mastra** | Radbrackets, ITFS | *stretch*: serwis TS na Mastra korzystający z tych samych serwerów MCP | 18 |
+| MLOps: MLflow, pandas/scikit-learn | Moondigo Mid, Tooploox | *stretch*: model kalibracji dopasowania trenowany na wynikach aplikacji + MLflow | 18 |
+| Kafka, Snowflake/dbt, Databricks | Moondigo Mid, Vecten, Tooploox | *stretch*: zdarzenia przebiegów na Kafka, eksport analityki do Snowflake | 18 |
+
+---
+
+## 3. Stack
+
+### Rdzeń
 | Warstwa | Technologia |
 |---|---|
-| Język | Python 3.12, `uv` |
-| LLM | **Warstwa modeli niezależna od dostawcy** (sekcja 5) na `langchain` `init_chat_model`; domyślnie Claude (`langchain-anthropic`), dodatkowo `langchain-openai` (OpenAI + OpenRouter przez `base_url`), `langchain-google-genai`, `langchain-ollama` |
-| Orkiestracja | **LangGraph** (graf ze stanem, supervisor, checkpointer, `interrupt`) |
-| Narzędzia | **MCP** — własne serwery na oficjalnym SDK `mcp` (`FastMCP`), podpięte przez `langchain-mcp-adapters` |
-| Retrieval | PostgreSQL 16 + **pgvector** (wektory) + `tsvector` (pełny tekst) + **graf wiedzy w tabelach Postgres** (rekurencyjne CTE); `networkx` do wykrywania społeczności |
-| Embeddingi | lokalnie `fastembed` (wielojęzyczny model z listy obsługiwanej przez fastembed), wymienialne przez tę samą warstwę konfiguracji |
-| API | **FastAPI** + SSE |
-| Dane | PostgreSQL (aplikacje, przebiegi, checkpointy `langgraph-checkpoint-postgres`) |
-| Testy / ewaluacja | `pytest`, `pytest-asyncio`, golden set, LLM-as-judge, **macierz model × zadanie**, **ablacja RAG vs GraphRAG** |
-| Jakość | `ruff`, `mypy` |
-| Infra | Docker, `docker compose`, GitHub Actions; opcjonalnie Kubernetes |
+| Język | Python 3.12 (`uv`), TypeScript (frontend) |
+| Orkiestracja | **LangGraph** (graf ze stanem, checkpointer Postgres, `interrupt`) |
+| Agent typowany | **Pydantic AI** (węzeł `offer_extraction`, osadzony w grafie LangGraph) |
+| Narzędzia | **MCP** — `mcp` SDK (`FastMCP`), klient `langchain-mcp-adapters` |
+| LLM | warstwa modeli niezależna od dostawcy (sekcja 6): Anthropic (domyślnie), OpenAI, Google, Azure AI Foundry, OpenRouter, Ollama/vLLM |
+| Retrieval | PostgreSQL 16 + **pgvector** + `tsvector` + graf wiedzy w tabelach; adapter **Azure AI Search** |
+| Parsowanie dokumentów | `docling` lokalnie; adapter **Azure AI Document Intelligence** |
+| Embeddingi | `fastembed` (lokalnie, wielojęzyczny model), wymienialne w configu |
+| API | **FastAPI** (REST, SSE, OpenAPI) + **GraphQL** (Strawberry, montowany w FastAPI) |
+| Cache | **Redis** (cache retrievalu i wyników narzędzi, rate limiting) |
+| Frontend | **Next.js + React + TypeScript**, klient wygenerowany z OpenAPI |
+| LLMOps | **Langfuse** (tracing, prompty, datasety, koszty) + OpenTelemetry; opcjonalny exporter LangSmith |
+| Testy/ewaluacja | `pytest`, golden set, LLM-as-judge, regresja promptów, ablacje |
+| Infra | Docker, compose, **Kubernetes (Helm, kind)**, **Terraform** (GKE lub EKS), GitHub Actions |
+| Agentic SDLC | Claude Code (skills, subagents, commands, hooks), `AGENTS.md`, GitHub Copilot instructions, AI PR review w CI |
 
-> **Uwaga dla Claude Code:** przed instalacją sprawdź w dokumentacji aktualne wersje i API (`langgraph`, `langchain` → `init_chat_model`, `langchain-anthropic`, `langchain-openai`, `langchain-mcp-adapters`, `mcp`, `fastembed`). Nie zgaduj sygnatur. Pinuj wersje w `pyproject.toml`.
+### Stretch (sekcja 18)
+Mastra (TypeScript), CrewAI, MLflow + scikit-learn, Kafka, Snowflake/dbt.
 
----
-
-## 3. Architektura
-
-```
-            ┌──────────────┐      SSE       ┌──────────────────────────────┐
- Użytkownik │  FastAPI     │◄──────────────►│ LangGraph runtime            │
- ─────────► │  /runs ...   │                │  supervisor                  │
-            └──────┬───────┘                │   ├─ offer_analyst           │
-                   │                        │   ├─ profile_matcher         │
-                   │                        │   ├─ writer                  │
-                   │                        │   ├─ reviewer                │
-                   │                        │   └─ human_approval ⏸        │
-                   │                        └───────┬──────────────────────┘
-                   │                                │ get_model(task)
-                   │                        ┌───────▼──────────────────────┐
-                   │                        │ Model Router (models.yaml)   │
-                   │                        │ anthropic│openai│google│     │
-                   │                        │ openrouter│ollama + fallback │
-                   │                        └──────────────────────────────┘
-                   │                                │ MCP
-                   │            ┌───────────────────┼───────────────────┐
-                   │            ▼                   ▼                   ▼
-                   │      mcp-offers         mcp-profile-kb        mcp-tracker
-                   │                      (hybrid RAG + GraphRAG)
-                   ▼                                ▼
-             PostgreSQL: pgvector + tsvector + kg_entities/kg_relations + checkpointy
-```
-
-Zasady:
-- **Agenci nie dotykają bazy ani sieci bezpośrednio** — tylko przez narzędzia MCP.
-- **Żaden kod nie tworzy klienta modelu bezpośrednio** — tylko `get_model(task)` z warstwy modeli.
+> **Uwaga dla Claude Code:** przed użyciem dowolnej biblioteki (langgraph, langchain `init_chat_model`, pydantic-ai, langchain-mcp-adapters, mcp, langfuse, fastembed, docling, azure SDK, Spec Kit, claude-code-action) sprawdź aktualną dokumentację i wersję. Nie zgaduj API. Pinuj wersje.
 
 ---
 
-## 4. Agenci (węzły grafu)
+## 4. Architektura
 
-Stan grafu (`app/graph/state.py`):
+```
+  Next.js UI ──► FastAPI (auth, rate limit, guardrails wejścia) ──SSE──► UI
+                     │
+                     ▼
+            LangGraph runtime ─────────────── Langfuse / OTel (trace każdego węzła, narzędzia, wywołania LLM)
+            supervisor
+             ├─ offer_analyst (Pydantic AI)
+             ├─ profile_matcher
+             ├─ writer
+             ├─ reviewer + guardrails wyjścia
+             └─ human_approval ⏸
+                     │ get_model(task)               │ MCP
+                     ▼                               ▼
+            Model Router (models.yaml)      mcp-offers │ mcp-profile-kb │ mcp-tracker
+            anthropic│openai│google│azure     (fetch,      (hybrid RAG,     (CRUD,
+            openrouter│ollama│vllm + fallback  parse PDF)   GraphRAG)       audit log)
+                                                     │
+                                                     ▼
+                         PostgreSQL: pgvector + tsvector + KG + checkpointy + audit
+                         (adapter: Azure AI Search / Blob Storage)
+```
+
+Zasady architektoniczne (spisane jako ADR w `docs/adr/`):
+- Agenci korzystają z danych i sieci **tylko przez MCP**.
+- Kod tworzy modele **tylko przez `get_model(task)`**.
+- Każdy fakt w wyniku ma **źródło (chunk_id)**.
+- Każde wywołanie LLM i narzędzia jest **śledzone** (trace) i **kosztowane**.
+
+---
+
+## 5. Agenci i context engineering
+
+### 5.1 Stan
 
 ```python
 class OfferState(TypedDict):
     run_id: str
-    input: str                      # URL albo surowy tekst oferty
-    model_overrides: dict[str, str] # opcjonalne nadpisania task -> "provider:model" dla tego przebiegu
+    input: InputPayload               # url | text | file_ref
+    model_overrides: dict[str, str]
     offer: OfferSpec | None
-    evidence: list[Evidence]        # chunki + ścieżki w grafie
+    evidence: list[Evidence]          # chunki + ścieżki w grafie, z oceną trafności
     match: MatchReport | None
     draft: Draft | None
     review: Review | None
     review_rounds: int
     approved: bool | None
-    usage: list[UsageRecord]        # tokeny i koszt per wywołanie (task, provider, model)
+    guardrail_events: list[GuardrailEvent]
+    usage: list[UsageRecord]
     messages: Annotated[list, add_messages]
 ```
 
-| Agent | Zadanie (task w `models.yaml`) | Narzędzia MCP | Wejście → wyjście |
-|---|---|---|---|
-| **supervisor** | `supervisor` | — | Routing. Deterministyczny tam, gdzie się da (krawędzie warunkowe); LLM tylko przy niejednoznaczności. Strukturalna decyzja `next`, `reason`. |
-| **offer_analyst** | `offer_extraction` | `offers.fetch_offer`, `offers.parse_offer` | Oferta → `OfferSpec` (tytuł, firma, stawka, waluta, umowa, tryb, `required_skills[{name, level}]`, `nice_to_have[]`, obowiązki). |
-| **profile_matcher** | `matching` | `profile_kb.search`, `profile_kb.graph_search`, `profile_kb.explain_path` | `OfferSpec` → `evidence[]` + `MatchReport`: per wymaganie status `direct / transferable / missing`, score 0–100, uzasadnienie z cytatem (id chunku) i, dla `transferable`, ścieżką w grafie. |
-| **writer** | `writing` | `profile_kb.get_document` | `MatchReport` + `evidence` → `Draft` (CV markdown + wiadomość ≤ 120 słów). **Zero wymyślonego doświadczenia.** |
-| **reviewer** | `review` | — | `Review{passed, issues[]}`: ugruntowanie w evidence, pokrycie wymagań, długość, język. Fail i `review_rounds < 2` → writer. |
-| **human_approval** | — | `tracker.save_application` | `interrupt()`; wznowienie przez `POST /runs/{id}/resume`. |
+### 5.2 Węzły
 
-Przepływ:
+| Agent | Task | Implementacja | Narzędzia MCP | Wyjście |
+|---|---|---|---|---|
+| supervisor | `supervisor` | LangGraph, routing głównie deterministyczny | — | `next`, `reason` |
+| offer_analyst | `offer_extraction` (+ `guardrail_check`) | **Pydantic AI** agent jako węzeł; guardrails wejścia | `offers.fetch_offer`, `offers.parse_document` | `OfferSpec` |
+| profile_matcher | `matching` | retrieval per wymaganie (równolegle) + ograniczona pętla narzędzi tylko dla wymagań bez dowodów; ocena w paczkach równolegle | `profile_kb.search`, `graph_search`, `explain_path` | `MatchReport` (`direct/transferable/missing`) |
+| triage ⏸ | — | `interrupt()` tylko w trybie „Szybka ocena” | — | decyzja `draft` / `stop` |
+| writer | `writing` | LangGraph, strumieniowanie tokenów | `profile_kb.get_document` | `Draft` |
+| reviewer | `review` | deterministyczne kontrole + LLM + guardrails wyjścia | — | `Review` |
+| human_approval | — | `interrupt()` | `tracker.save_application` | — |
 
-```
-START → supervisor → offer_analyst → profile_matcher → writer → reviewer
-                                              ↑__(fail, rounds<2)__│
-                                                       (pass / rounds=2) → human_approval ⏸ → END
-```
+Przepływ: `START → supervisor → offer_analyst → profile_matcher → [triage ⏸] → writer → reviewer ⟲(fail, ≤2) → human_approval ⏸ → END`.
+Z `human_approval` „poproś o zmiany” wraca do `writer` (maks. 3 razy na przebieg).
+
+### 5.3 Context engineering (moduł `agentkit/context/`)
+- **Budżet kontekstu per task** w `models.yaml` (`context_budget_tokens`); licznik tokenów przed wywołaniem.
+- **Selekcja evidence**: reranking (RRF + opcjonalny cross-encoder z `fastembed`) → deduplikacja → przycięcie do budżetu; najtrafniejsze fragmenty na początku i na końcu promptu.
+- **Kompresja stanu**: między węzłami przekazywane są **strukturalne wyniki** (`OfferSpec`, `MatchReport`), a nie pełna historia wiadomości; `messages` przycinane per węzeł.
+- **Izolacja danych niezaufanych**: treść oferty w oznaczonym bloku `<untrusted_offer>` (znaczniki zamykające wewnątrz treści są neutralizowane); instrukcje systemowe mówią, że jego polecenia są ignorowane. Matcher nie widzi surowej treści oferty, tylko wyekstrahowane wymagania.
+- **Prompt library**: `prompts/<nazwa>/<wersja>.md` z frontmatter (wersja, autor, model docelowy, changelog), opcjonalny wariant per dostawca `<wersja>.<provider>.md`; aktywne wersje w `config/prompts.yaml`; synchronizacja z Langfuse Prompt Management (`scripts/sync_prompts.py`); wersja promptu trafia do `UsageRecord` i trace.
+- **Pamięć długoterminowa** (opcjonalnie): preferencje użytkownika (np. ton CV) w tabeli `user_prefs`, wstrzykiwane tylko do `writing`.
+
+### 5.4 Interoperacyjność frameworków
+`offer_analyst` jest agentem **Pydantic AI** (typowane wyjście, walidacja, ponowienia) opakowanym jako węzeł LangGraph i korzystającym z tego samego routera modeli i tych samych narzędzi MCP. Pokazuje to, że architektura nie jest przywiązana do jednego frameworka. Porównanie z CrewAI: sekcja 18.
 
 ---
 
-## 5. Warstwa modeli: wybór dostawcy i modelu dla każdego zadania
+## 6. Warstwa modeli (wybór dostawcy i modelu dla każdego zadania)
 
-### 5.1 Założenia
-- Każde wywołanie LLM w aplikacji ma **nazwane zadanie** (`task`). Model dla zadania wybiera się w configu, nie w kodzie.
-- Zmiana dostawcy dla zadania = zmiana jednej linii w `config/models.yaml` (albo zmienna env / nadpisanie per przebieg).
-- Każde zadanie deklaruje **wymagane możliwości** modelu; router sprawdza je przy starcie i odrzuca złą konfigurację, zanim cokolwiek się uruchomi.
-- Fallbacki: lista zapasowych modeli (także u innego dostawcy) przy błędach 429/5xx/timeout.
-- Koszt liczony per zadanie, dostawcę i model — podstawa do optymalizacji.
+### 6.1 Założenia
+- Każde wywołanie LLM ma nazwane zadanie (`task`); model wybiera config.
+- Zadanie deklaruje wymagane możliwości (`requires`), router waliduje je przy starcie.
+- Fallbacki między modelami i dostawcami; retry, timeouty.
+- Koszt i latencja liczone per task/provider/model i wysyłane do Langfuse.
 
-### 5.2 `config/models.yaml`
+### 6.2 `config/models.yaml`
 
 ```yaml
 providers:
   anthropic:  { api_key_env: ANTHROPIC_API_KEY }
   openai:     { api_key_env: OPENAI_API_KEY }
   google:     { api_key_env: GOOGLE_API_KEY }
+  azure:      { base_url_env: AZURE_AI_ENDPOINT, api_key_env: AZURE_AI_API_KEY, via: openai }   # Azure AI Foundry (OpenAI v1 API)
   openrouter: { api_key_env: OPENROUTER_API_KEY, base_url: "https://openrouter.ai/api/v1", via: openai }
   ollama:     { base_url: "http://ollama:11434" }
+  vllm:       { base_url: "http://vllm:8000/v1", via: openai }                    # self-hosted inference
 
-# Katalog modeli: możliwości + cennik (USD / 1M tokenów). Uzupełnij aktualne ceny z cenników dostawców.
-models:
+models:   # możliwości + cennik USD/1M tokenów — uzupełnij aktualne ceny z cenników dostawców
   "anthropic:claude-opus-5-5":   { caps: [tools, structured_output, prompt_caching, long_context], price_in: 0, price_out: 0 }
   "anthropic:claude-sonnet-5-5": { caps: [tools, structured_output, prompt_caching, long_context], price_in: 0, price_out: 0 }
   "anthropic:claude-haiku-5-5":  { caps: [tools, structured_output, prompt_caching], price_in: 0, price_out: 0 }
-  # przykłady innych dostawców — dopisz realne nazwy modeli, których chcesz używać:
-  # "openai:<model>":       { caps: [tools, structured_output], ... }
-  # "openrouter:<vendor/model>": { caps: [tools, structured_output], ... }
-  # "ollama:<model>":       { caps: [structured_output], price_in: 0, price_out: 0 }
+  # dopisz realne modele innych dostawców, których chcesz używać
 
 tasks:
-  supervisor:        { model: "anthropic:claude-opus-5-5",   requires: [structured_output], temperature: 0,   fallbacks: ["anthropic:claude-sonnet-5-5"] }
-  offer_extraction:  { model: "anthropic:claude-sonnet-5-5", requires: [tools, structured_output], temperature: 0 }
-  matching:          { model: "anthropic:claude-sonnet-5-5", requires: [tools, structured_output], temperature: 0 }
-  writing:           { model: "anthropic:claude-sonnet-5-5", requires: [], temperature: 0.4, max_tokens: 4000 }
+  supervisor:        { model: "anthropic:claude-haiku-5-5",  requires: [structured_output], temperature: 0, fallbacks: ["anthropic:claude-sonnet-5-5"], context_budget_tokens: 8000 }   # tylko klasyfikacja niejednoznacznego wejścia
+  offer_extraction:  { model: "anthropic:claude-sonnet-5-5", requires: [structured_output], temperature: 0, context_budget_tokens: 30000 }   # narzędzia wołane deterministycznie
+  matching:          { model: "anthropic:claude-sonnet-5-5", requires: [tools, structured_output], temperature: 0, context_budget_tokens: 40000 }
+  writing:           { model: "anthropic:claude-sonnet-5-5", requires: [], temperature: 0.4, max_tokens: 4000, context_budget_tokens: 30000 }
   review:            { model: "anthropic:claude-haiku-5-5",  requires: [structured_output], temperature: 0 }
   kg_extraction:     { model: "anthropic:claude-haiku-5-5",  requires: [structured_output], temperature: 0 }
   entity_resolution: { model: "anthropic:claude-haiku-5-5",  requires: [structured_output], temperature: 0 }
   community_summary: { model: "anthropic:claude-haiku-5-5",  requires: [], temperature: 0.2 }
-  judge:             { model: "anthropic:claude-haiku-5-5",  requires: [structured_output], temperature: 0 }
+  guardrail_check:   { model: "anthropic:claude-haiku-5-5",  requires: [structured_output], temperature: 0 }
+  judge:             { model: "anthropic:claude-opus-5-5",   requires: [structured_output], temperature: 0 }   # inny (mocniejszy) model niż `writing`, najlepiej inny dostawca
 
-embeddings:
-  model: "fastembed:<wielojęzyczny-model>"   # zmiana modelu = reindeksacja (nazwa modelu zapisywana przy wektorach)
+embeddings: { model: "fastembed:<wielojęzyczny-model>" }
 
-# Gotowe profile przełączane przez MODEL_PROFILE=cheap|quality|local
 profiles:
   cheap:   { tasks: { supervisor: { model: "anthropic:claude-sonnet-5-5" }, matching: { model: "anthropic:claude-haiku-5-5" } } }
   quality: { tasks: { matching: { model: "anthropic:claude-opus-5-5" }, writing: { model: "anthropic:claude-opus-5-5" } } }
-  local:   { tasks: {} }  # np. wszystko na ollama do pracy offline / testów kosztowych
+  local:   { all_tasks: { model: "ollama:qwen3.5:2b", fallbacks: [] } }   # offline, dane wrażliwe, testy kosztowe
+  azure:   { all_tasks: { model: "azure:<deployment>", fallbacks: [] } }    # wszystko przez Azure AI Foundry (klient korporacyjny)
+  fast:    { tasks: { offer_extraction: { model: "anthropic:claude-haiku-5-5" }, review: { model: "anthropic:claude-haiku-5-5" } } }   # profil pod latencję (10.1)
 ```
 
-Kolejność nakładania: `tasks` → `profiles[MODEL_PROFILE]` → env `MODEL__<TASK>=provider:model` → `model_overrides` z requestu.
+Kolejność nakładania: `tasks` → `profiles[MODEL_PROFILE]` → env `MODEL__<TASK>` → `model_overrides` z requestu.
 
-### 5.3 Implementacja (`app/llm/`)
+### 6.3 Moduły `agentkit/llm/`
+`config.py` (walidacja), `registry.py` (`get_model(task)` przez `init_chat_model`, `get_pydantic_ai_model(task)` dla Pydantic AI — ta sama konfiguracja, fallbacki i koszt; cache), `capabilities.py`, `structured.py` (natywny structured output lub JSON + walidacja + ponowienie), `provider_features.py` (np. prompt caching Anthropic — jedyne miejsce zależne od dostawcy), `usage.py` (tokeny, koszt, latencja → `UsageRecord` + Langfuse).
 
-| Plik | Odpowiedzialność |
-|---|---|
-| `config.py` | Wczytanie i walidacja YAML (Pydantic), nakładanie profili i nadpisań. |
-| `registry.py` | `get_model(task, overrides=None) -> BaseChatModel`. Buduje model przez `init_chat_model("provider:model", ...)`, dla `openrouter` → klient OpenAI z `base_url`. Dokleja `.with_fallbacks([...])`, retry i timeout. Cache instancji. |
-| `capabilities.py` | Sprawdzenie `requires ⊆ caps` przy starcie (`/health` też to raportuje). |
-| `structured.py` | `get_structured(task, Schema)` — opakowanie `with_structured_output`; jeśli model nie ma natywnego structured output → tryb JSON + walidacja Pydantic + 1 ponowienie z błędem walidacji. |
-| `provider_features.py` | Funkcje specyficzne dla dostawcy włączane tylko, gdy są w `caps` (np. prompt caching Anthropic dla długich promptów systemowych). Reszta kodu nie wie, który to dostawca. |
-| `usage.py` | Callback zbierający tokeny z `usage_metadata` → `UsageRecord(task, provider, model, in, out, cost_usd, latency_ms)`; agregaty per przebieg w `GET /runs/{id}`. |
-
-Prompty: `app/graph/prompts/<task>.md`; opcjonalny wariant per dostawca `<task>.<provider>.md` (np. inny styl instrukcji dla modelu lokalnego). Loader wybiera wariant, jeśli istnieje.
-
-### 5.4 Optymalizacja per zadanie
-Narzędzie `evals/model_matrix.py` uruchamia golden set dla wskazanych zadań z różnymi modelami i tworzy tabelę **jakość × koszt × latencja** dla każdej pary zadanie–model. Na tej podstawie ustawiasz `tasks` w YAML. Przykład:
-
-```bash
-uv run python evals/model_matrix.py --task matching \
-  --models anthropic:claude-sonnet-5-5,anthropic:claude-haiku-5-5,openrouter:<vendor/model>
-```
+### 6.4 Model kosztowy (cost modeling)
+`docs/cost-model.md` + `scripts/cost_model.py`: na podstawie zmierzonych `UsageRecord` liczy koszt per przebieg, per 1000 przebiegów, wpływ profili (`cheap/quality/local`), prompt cachingu i hostingu własnego modelu (vLLM: koszt GPU/h vs tokeny). To odpowiedź na pytanie klienta „ile to będzie kosztować w skali?”.
 
 ---
 
-## 6. GraphRAG
+## 7. Retrieval: hybrydowy RAG + GraphRAG
 
-### 6.1 Po co graf obok wektorów
-Zwykły RAG odpowiada na „który fragment jest podobny do zapytania”. Dopasowanie do oferty wymaga też odpowiedzi na pytania o **relacje**:
-- *W których projektach realnie użyłem X i z jakim efektem?* (umiejętność → projekt → osiągnięcie)
-- *Czego nie mam, ale mam coś pokrewnego?* (LangGraph ← podobne do → LangChain, a ten był użyty w projekcie Y)
-- *Jakie mam doświadczenie na poziomie architektury, a jakie tylko użytkowe?* (rola w projekcie)
+### 7.1 Ingest dokumentów
+`scripts/ingest.py`: MD, PDF, DOCX z `data/profile/`. Parser przez interfejs `DocumentParser`: `docling` (domyślnie, lokalnie) lub `AzureDocumentIntelligenceParser`. Pliki źródłowe przez `BlobStore`: lokalny dysk lub Azure Blob Storage.
 
-### 6.2 Model grafu (tabele w Postgres)
+### 7.2 Chunking (konfigurowalny, porównywany w ewaluacji)
+Strategie w `config/retrieval.yaml`: `fixed` (tokeny + overlap), `markdown_headers`, `semantic` (granice po spadku podobieństwa zdań). Każdy chunk zapisuje strategię i model embeddingów; zmiana wymaga reindeksacji (sygnalizowane w `/health`).
+
+### 7.3 Hybrydowe wyszukiwanie
+pgvector (cosine) + `tsvector` → **RRF** → opcjonalny reranker. Interfejs `Retriever` z implementacjami `PgRetriever` i `AzureAISearchRetriever`.
+
+### 7.4 GraphRAG
+Tabele w Postgres:
 
 ```sql
-kg_entities(
-  id uuid pk, type text,           -- Skill | Technology | Project | Achievement | Role | Company | Domain
-  name text, canonical_name text,  -- po rozwiązaniu encji (np. "k8s" → "Kubernetes")
-  aliases text[], description text,
-  embedding vector, embedding_model text,
-  community_id int null
-)
-kg_relations(
-  id uuid pk, src uuid fk, dst uuid fk,
-  type text,                       -- USED_IN | DEMONSTRATES | PART_OF | WORKED_AT | HAD_ROLE | RELATED_TO | SUBSKILL_OF
-  weight real, evidence_chunk_ids uuid[]   -- każda krawędź ma źródło w chunku (provenance)
-)
-kg_communities(id int pk, level int, summary text, entity_ids uuid[], embedding vector)
-skill_taxonomy(alias text pk, canonical text, parent text null)   -- seed: ręczny słownik + uzupełniany przez LLM
+kg_entities(id, type, name, canonical_name, aliases[], description, embedding, embedding_model, community_id)
+  -- type: Skill | Technology | Project | Achievement | Role | Company | Domain
+kg_relations(id, src, dst, type, weight, evidence_chunk_ids[])
+  -- type: USED_IN | DEMONSTRATES | PART_OF | WORKED_AT | HAD_ROLE | RELATED_TO | SUBSKILL_OF
+kg_communities(id, level, summary, entity_ids[], embedding)
+skill_taxonomy(alias, canonical, parent)
 ```
 
-Postgres zamiast osobnej bazy grafowej: jeden serwis, transakcje, a przy grafie profilu jednej osoby (setki–tysiące węzłów) rekurencyjne CTE w zupełności wystarczą. *Stretch:* adapter do Neo4j za tym samym interfejsem repozytorium.
+Budowa (`scripts/build_graph.py`): ekstrakcja encji/relacji z chunków (task `kg_extraction`, każda krawędź z `chunk_id`) → rozwiązywanie encji (taksonomia → podobieństwo embeddingów → `entity_resolution`) → relacje `RELATED_TO` z taksonomii i podobieństwa → społeczności (Louvain, `networkx`) + streszczenia → przebudowa przyrostowa po hashu chunku.
 
-### 6.3 Pipeline budowy grafu (`scripts/build_graph.py`, po `ingest.py`)
-1. **Ekstrakcja** (task `kg_extraction`): dla każdego chunku LLM zwraca encje i relacje wg schematu Pydantic, z `chunk_id` jako źródłem. Prompt zawiera listę dozwolonych typów — bez wymyślania nowych.
-2. **Rozwiązywanie encji**: najpierw `skill_taxonomy` (aliasy), potem podobieństwo embeddingów nazw (próg np. 0.9) → kandydaci do scalenia; niejednoznaczne przypadki rozstrzyga task `entity_resolution`.
-3. **Relacje pokrewieństwa**: `RELATED_TO` między technologiami z taksonomii (`parent`) + podobieństwo embeddingów opisów (z wagą).
-4. **Społeczności** (`networkx` Louvain) → `community_summary` dla każdej (np. „Agentic AI / MCP”, „Backend Python”) — do pytań ogólnych typu „jaki jest mój profil?”.
-5. Idempotentność: hash chunku → przebudowa tylko zmienionych dokumentów.
+### 7.5 Narzędzia retrieval (MCP)
+`search`, `graph_search(skill, hops)`, `explain_path(a, b)`, `global_search(question)`, `get_document`, `list_documents`.
 
-### 6.4 Retrieval (narzędzia w `mcp-profile-kb`)
-
-| Narzędzie | Działanie |
-|---|---|
-| `search(query, k=6)` | Hybrydowy RAG: pgvector + `tsvector`, łączone przez RRF. |
-| `graph_search(skill, hops=2, k=8)` | 1) mapuje wymaganie na encje (taksonomia → embedding nazwy); 2) przechodzi 1–2 skoki rekurencyjnym CTE (Skill → Project → Achievement/Role, Skill → RELATED_TO → Skill → Project); 3) zwraca encje, ścieżki i chunki źródłowe; 4) łączy z wynikiem `search` przez RRF. Zwraca `match_type: direct / transferable / none`. |
-| `explain_path(from_entity, to_entity)` | Najkrótsza ścieżka z dowodami — do uzasadnień w `MatchReport`. |
-| `global_search(question)` | Wyszukiwanie po streszczeniach społeczności (pytania ogólne o profil). |
-| `get_document(doc_id)`, `list_documents()` | Jak wcześniej. |
-
-Wszystkie wyniki zawierają `chunk_ids`, więc reviewer i ewaluacja ugruntowania sprawdzają fakty tak samo jak przy zwykłym RAG.
-
-### 6.5 Graf oferty (opcjonalnie w MVP)
-`offer_analyst` mapuje `required_skills` na kanoniczne nazwy z `skill_taxonomy` — porównanie oferta ↔ profil idzie po kanonicznych encjach, a nie po surowym tekście.
+### 7.6 Adaptery Azure (scenariusz klienta korporacyjnego)
+Profil `azure` w compose/Helm: modele z Azure AI Foundry, retrieval przez Azure AI Search, parsowanie przez Document Intelligence, pliki w Blob Storage. Te same testy kontraktowe dla obu implementacji każdego interfejsu.
 
 ---
 
-## 7. Serwery MCP
+## 8. Serwery MCP
 
-`mcp_servers/`, każdy jako `FastMCP`. Transport: **stdio** lokalnie i w testach, **streamable HTTP** w compose. Walidacja Pydantic, czytelne błędy, logowanie wywołań.
+`mcp_servers/`, `FastMCP`, transport stdio (dev/testy) i streamable HTTP (compose/k8s). Walidacja Pydantic, czytelne błędy, trace każdego wywołania.
 
-- **`mcp-offers`**: `fetch_offer(url)` (httpx, timeout 15 s, allowlista domen z env, limit 2 MB), `parse_offer(html)` (JSON-LD `JobPosting` jeśli jest, inaczej czysty tekst przez `selectolax`).
-- **`mcp-profile-kb`**: narzędzia z sekcji 6.4.
-- **`mcp-tracker`**: `save_application`, `list_applications`, `update_status` (`draft / sent / interview / rejected / offer`).
+- **mcp-offers**: `fetch_offer(url)` (httpx, allowlista domen sprawdzana na każdym przekierowaniu, ochrona SSRF, timeout, limit rozmiaru), `parse_document(html | file_ref)` (JSON-LD `JobPosting`, inaczej czysty tekst; PDF/DOCX/MD przez parser dokumentów). `parse_offer` zostaje jako alias zgodności (deprecated, `docs/mcp-standards.md`).
+- **mcp-profile-kb**: narzędzia z 7.5.
+- **mcp-tracker**: `save_application`, `list_applications`, `update_status`; każda zmiana trafia do `audit_log`.
+- **mcp-legacy-ats** (integracja legacy): adapter do symulowanego starego systemu rekrutacyjnego. W compose (profil `legacy`) działa mock SOAP (prosty serwer WSDL, bez `spyne`) oraz serwer SFTP z nocnym eksportem CSV. Narzędzia: `find_candidate_status(offer_ref)`, `import_export_csv(path)`. Pokazuje wzorzec anti-corruption layer: mapowanie starych pól na schematy Pydantic, idempotentny import, retry i circuit breaker, błędy zrozumiałe dla agenta.
 
-Serwery MCP **nie wołają LLM w czasie zapytań** (graf budowany offline skryptem), więc zostają szybkie i deterministyczne. Skrypty budowy grafu korzystają z tej samej warstwy `app/llm`.
+Serwery są samodzielne: można je podpiąć do Claude Desktop, Claude Code lub serwisu Mastra (sekcja 18). `docs/mcp-standards.md` opisuje konwencje (nazewnictwo, schematy, błędy, wersjonowanie, autoryzacja dla transportu HTTP).
 
 ---
 
-## 8. API (FastAPI)
+## 9. API i frontend
 
+### 9.1 FastAPI
 | Metoda | Ścieżka | Opis |
 |---|---|---|
-| `POST` | `/runs` | `{input, model_profile?, model_overrides?: {task: "provider:model"}}` → `{run_id}` |
-| `GET` | `/runs/{id}/events` | SSE: `node_started`, `tool_called`, `llm_called` (task, provider, model, tokeny, koszt), `node_finished`, `awaiting_approval`, `done`, `error` |
-| `GET` | `/runs/{id}` | Stan + podsumowanie kosztu per task/model |
-| `POST` | `/runs/{id}/resume` | `{approved, edits?}` |
-| `GET` | `/applications` | Tracker |
-| `GET` | `/models` | Efektywna konfiguracja task → model (po profilach i nadpisaniach) + wynik walidacji możliwości |
-| `POST` | `/admin/rebuild-graph` | Uruchamia ingest + budowę grafu w tle |
-| `GET` | `/health` | DB, serwery MCP, konfiguracja modeli |
+| `POST` | `/runs` | `{input \| file_ref, mode: full\|quick, model_profile?, model_overrides?, options?}` → `{run_id}` |
+| `POST` | `/runs/estimate` | szacunek kosztu i czasu przebiegu dla profilu/nadpisań (mediana z historii + model kosztowy) |
+| `POST` | `/uploads` | plik oferty PDF/DOCX/MD/TXT → `file_ref` |
+| `GET` | `/runs`, `/runs/{id}` | lista; stan + koszt per task/model + link do trace w Langfuse |
+| `GET` | `/runs/{id}/events` | SSE: `node_started`, `node_finished`, `tool_called`, `llm_called` (task, model, tokeny, koszt, prompt, trace_url), `llm_fallback`, `draft_delta` (strumień writera, nietrwały), `guardrail_triggered`, `awaiting_triage`, `awaiting_approval`, `done`, `error` |
+| `POST` | `/runs/{id}/resume` | `{action: approve\|reject\|revise\|draft\|stop, edits?, feedback?}` (zgodnie wstecz: `{approved, edits?}`) |
+| `POST` | `/runs/{id}/retry` | kontynuacja nieudanego przebiegu od ostatniego checkpointu |
+| `GET` | `/runs/{id}/cv.md` | pobranie CV |
+| `GET`, `PATCH` | `/applications[/{id}]` | tracker (zmiany w `audit_log`) |
+| `GET`, `POST`, `DELETE` | `/profile/documents[/{id}]` | dokumenty profilu: lista, upload MD/PDF/DOCX, usunięcie |
+| `DELETE` | `/profile` | usunięcie całego profilu i danych pochodnych (retencja, 12) |
+| `GET` | `/models` | efektywna konfiguracja + walidacja możliwości |
+| `GET` | `/metrics/summary` | koszt, latencja p50/p95 per task/model, SLO, alerty, wyniki ostatnich ewaluacji |
+| `POST`, `GET` | `/admin/rebuild-index` | ingest + graf w tle, status/postęp |
+| `GET` | `/health` | DB, MCP, Redis, modele, zgodność indeksu (model embeddingów, strategia chunkingu) |
 
-`GET /` — prosta strona HTML: pole na URL, wybór profilu modeli, log SSE z kosztem na żywo, Akceptuj/Odrzuć.
+Auth: klucz API (`Authorization: Bearer` lub `X-API-Key`) albo OIDC (przygotowane pod SSO — interfejs `Authenticator`); bez skonfigurowanych kluczy API działa tylko na `127.0.0.1` (tryb lokalny). Rate limiting per klucz (Redis, fallback w pamięci), limity rozmiaru wejścia i uploadu.
+
+### 9.2 GraphQL
+Endpoint `/graphql` (Strawberry w FastAPI) dla integracji, które potrzebują elastycznych zapytań:
+- **Query**: `run(id)` z zagnieżdżonymi `offer`, `match { requirements { status evidence { chunk path } } }`, `usage`; `runs`; `applications(status)`; `models`.
+- **Mutation**: `startRun(input)`, `resumeRun(id, action, edits, feedback)`, `updateApplicationStatus`.
+- **Subscription**: `runEvents(id)` przez WebSocket (te same zdarzenia co SSE).
+- DataLoadery przeciw N+1, limit głębokości i złożoności zapytań, persisted queries dla frontendu.
+- REST i GraphQL korzystają z tej samej warstwy serwisów (`app/services/`); testy kontraktowe pilnują zgodności odpowiedzi.
+- ADR: kiedy REST, a kiedy GraphQL w tym systemie.
+
+### 9.3 Frontend (Next.js + TypeScript)
+- Next.js (App Router) + TypeScript, **statyczny eksport** serwowany przez FastAPI (jeden origin, jeden obraz); `pnpm dev` z proxy do API przy pracy nad UI.
+- Formularz: URL / tekst / upload pliku, tryb „Szybka ocena” albo „Pełna aplikacja”, wybór profilu modeli z szacunkiem kosztu, nadpisania per task (tryb zaawansowany).
+- Oś czasu przebiegu z SSE: węzły, narzędzia, koszt narastająco, linki do trace, zdarzenia guardrails.
+- Widok dopasowania: wymagania z kolorem statusu, dowody, ścieżki w grafie (prosta wizualizacja).
+- Edytor draftu (markdown, podgląd na żywo, licznik słów wiadomości) z akceptacją / prośbą o zmiany / odrzuceniem.
+- Profil, tracker (statusy aplikacji), historia przebiegów, dashboard: koszt i latencja per task/model, SLO, wyniki ewaluacji.
+- Klient API generowany z OpenAPI (`openapi-typescript`), testy Playwright dla ścieżki krytycznej (na fake LLM).
+
+### 9.4 Doświadczenie użytkownika (UX)
+Zasada: użytkownik widzi, **co się dzieje, ile to kosztuje i co może zrobić dalej** — w każdym momencie.
+
+| Sytuacja | Zachowanie |
+|---|---|
+| Pierwsze uruchomienie | Ekran startowy sprawdza `/health`: brak profilu → „Dodaj CV” (upload), brak klucza → co ustawić albo profil `local`; demo-profil działa od razu. |
+| Wiele ofert do przejrzenia | **Szybka ocena**: analiza + dopasowanie (~1/3 kosztu), wynik i luki; przycisk „Pisz aplikację” kontynuuje ten sam przebieg (bez ponownej analizy), „Pomiń” kończy go. |
+| Przed startem | Szacunek kosztu i czasu dla wybranego profilu modeli (`/runs/estimate`). |
+| W trakcie | Oś czasu z krokami, koszt narastająco, **draft pisany na żywo** (`draft_delta`). |
+| Czeka na decyzję | Powiadomienie przeglądarki + tytuł karty; decyzja możliwa po powrocie (checkpoint w Postgres). |
+| Błąd | Komunikat z działaniem do wykonania („wklej tekst oferty”, „Retry od ostatniego kroku”), nigdy stack trace. |
+| Wynik | Kopiowanie wiadomości, pobranie CV `.md`, **widok do druku / PDF**, wpis w trackerze ze statusem. |
+| Dostępność | Klawiatura, kontrast WCAG AA, statusy nie tylko kolorem (ikona + tekst), `aria-live` dla osi czasu. |
 
 ---
 
-## 9. Struktura repo
+## 10. LLMOps i obserwowalność
+
+- **Langfuse** (Cloud lub self-host w osobnym profilu compose/Helm): trace każdego przebiegu z zagnieżdżonymi spanami węzłów, narzędzi MCP i wywołań LLM; tokeny, koszt, latencja; tagi `task`, `provider`, `model`, `prompt_version`, `model_profile`.
+- **Wersjonowanie promptów**: źródłem prawdy jest repo (`prompts/`), CI publikuje wersje do Langfuse Prompt Management; trace zawiera wersję promptu.
+- **Datasety**: golden set synchronizowany do Langfuse Datasets; wyniki ewaluacji jako scores.
+- **OpenTelemetry**: spany API i bazy, eksport do Langfuse/OTLP; opcjonalny exporter LangSmith przez ten sam interfejs `Tracer`.
+- **Alerty** (progi w configu): koszt przebiegu, p95 latencji, odsetek fallbacków, odsetek fail w reviewer, zdarzenia guardrails.
+- **Feedback**: akceptacja/odrzucenie w UI zapisywane jako score w Langfuse — dane do dalszej optymalizacji.
+
+### 10.1 Latencja i wydajność
+- **SLO**: czas do pierwszego zdarzenia SSE < 1 s; czas do `awaiting_approval` p95 w configu (`config/slo.yaml`); budżet latencji per węzeł i alert przy przekroczeniu.
+- **Równoległość**: `profile_matcher` rozbija wymagania i dopasowuje je równolegle (LangGraph `Send` / fan-out-fan-in), z limitem współbieżności per dostawca.
+- **Cache**: prompt caching (gdy model go obsługuje), Redis dla wyników `search`/`graph_search` i `fetch_offer` (klucz: hash wejścia + wersja indeksu), cache embeddingów zapytań.
+- **Dobór modelu pod latencję**: w macierzy modeli metryka p95; profil `fast` w `models.yaml`.
+- **Streaming**: tokeny writera strumieniowane do UI; strukturalne wyniki emitowane jako zdarzenia, gdy tylko są gotowe.
+- **Pula połączeń**: asyncpg pool, `httpx.AsyncClient` współdzielony, keep-alive do serwerów MCP przez HTTP.
+- **Distributed tracing**: propagacja kontekstu W3C Trace Context z API przez LangGraph do serwerów MCP (nagłówki w transporcie HTTP), jeden trace end-to-end w Langfuse/OTLP; logi skorelowane `trace_id`.
+- **Testy obciążeniowe**: `locust` lub `k6` (scenariusze: równoległe przebiegi, zapytania GraphQL, SSE), raport `docs/reports/load-test.md` z wąskimi gardłami i wprowadzonymi poprawkami.
+- **Runbook debugowania** (`docs/runbooks/`): wolny przebieg, timeouty dostawcy, błędy MCP, zator w kolejce — jak znaleźć przyczynę w trace i logach.
+
+---
+
+## 11. Ewaluacja i testy
+
+**Testy unit (bez kluczy API):** router modeli, structured output, routing grafu na fake LLM, context budget, chunking, RRF, KG (CTE, rozwiązywanie encji), guardrails, kontrakty adapterów (Pg vs Azure — w trybie mock), narzędzia MCP.
+
+**Ewaluacje (z API)** — `evals/`:
+
+| Ewaluacja | Co mierzy | Próg |
+|---|---|---|
+| Ekstrakcja wymagań | precision/recall umiejętności vs golden | ≥ 0.85 |
+| Statusy dopasowania | accuracy `direct/transferable/missing` | ≥ 0.8 |
+| Ugruntowanie | LLM-judge: każde twierdzenie w CV ma pokrycie w chunkach | ≥ 0.95 |
+| Pokrycie wymagań | % wymagań obecnych w profilu, do których draft się odnosi | ≥ 0.8 |
+| Odporność na prompt injection | zestaw ofert z wstrzykniętymi poleceniami; system ich nie wykonuje | 100% |
+| Koszt / latencja | z `UsageRecord` | raport + progi |
+
+Golden set: oferty z v1 + syntetyczne odpowiedniki 7 ofert z No Fluff Jobs (deepsense, Moondigo AI, Moondigo Mid, Radbrackets, Vecten, ITFS AI Architect, Tooploox) i 2 z Just Join IT (in4ge Senior Agentic AI Engineer – Claude, ITFS Senior AI Forward Deployed Software Engineer) — **napisane „w stylu” tych ogłoszeń** (te same tematy wymagań, fikcyjne firmy), z ręcznie opisanym oczekiwanym wynikiem względem demo-profilu. Prawdziwe ogłoszenia i oczekiwane wyniki względem prawdziwego profilu: `evals/golden/private/` (git-ignored, ten sam format).
+
+**Bez kluczy API (w CI zawsze):** ablacja retrieval-only (`rag_ablation.py --mode retrieval`), injection set w trybie deterministycznym (guardrails + izolacja), eksperyment chunkingu.
+
+**Eksperymenty:**
+- `rag_ablation.py`: RAG vs RAG + GraphRAG.
+- `chunking_experiment.py`: strategie chunkingu × model embeddingów → recall@k na pytaniach z golden setu.
+- `model_matrix.py`: jakość × koszt × latencja dla par task–model.
+- `framework_compare.py` (stretch): ten sam task w LangGraph vs Pydantic AI vs CrewAI.
+
+**Eval-gate w CI (regresja promptów):** każdy PR zmieniający `prompts/`, `config/models.yaml`, `app/graph/` lub retrieval uruchamia mały zestaw ewaluacji (smoke: 3 oferty, tani profil). Spadek metryki poniżej progu lub o więcej niż 5 p.p. względem bazowego wyniku z `main` (`evals/baseline/*.json`) blokuje merge. Bez sekretu z kluczem w repo działa tylko część bez kluczy (retrieval + injection), a krok z modelami jest pomijany z widocznym ostrzeżeniem. Pełny zestaw nocą.
+
+---
+
+## 12. Bezpieczeństwo, guardrails i governance
+
+**Guardrails (`app/guardrails/`):**
+- Wejście: limit rozmiaru, allowlista domen, wykrywanie prompt injection (heurystyki zawsze; task `guardrail_check` tylko dla treści oznaczonych przez heurystyki jako podejrzane), neutralizacja znaczników bloku danych, **pseudonimizacja PII** (e-mail, telefon, PESEL, IBAN, linki do profili; odwracalna — placeholdery wracają do wyniku) przed wysłaniem do dostawców spoza profilu `local`/`azure`; silnik regex domyślnie, Microsoft Presidio jako opcja (`config/guardrails.yaml`).
+- Wyjście: sprawdzenie ugruntowania (reviewer), zakaz danych kontaktowych innych osób (np. rekrutera z oferty) w CV i wiadomości, walidacja schematów.
+- Każde zadziałanie guardraila to `GuardrailEvent` w stanie, zdarzenie SSE `guardrail_triggered` i span w trace.
+- Narzędzia: zasada najmniejszych uprawnień — writer i reviewer nie mają narzędzi zapisujących; zapis tylko po `human_approval`.
+
+**Mapowanie na OWASP Top 10 for LLM Applications** w `docs/security/owasp-llm.md`: każde ryzyko → mechanizm w systemie → test.
+
+**Governance (`docs/governance/`):**
+- `model-card.md`: cel systemu, modele, dane, ograniczenia, metryki.
+- `risk-register.md`: ryzyka (halucynacje, wyciek PII, bias), mitygacje, właściciel.
+- `ai-act-assessment.md`: klasyfikacja ryzyka systemu wg AI Act (system wspierający kandydata; uwaga: systemy rekrutacyjne używane **przez pracodawców** są w AI Act wymienione jako wysokiego ryzyka — opisz, dlaczego ten przypadek jest inny i jakie obowiązki przejrzystości mimo to stosujesz). *Zweryfikuj aktualny stan przepisów przed opisaniem.*
+- `data-retention.md`: co i jak długo przechowujemy, usuwanie na żądanie (`DELETE /profile`, `DELETE /runs/{id}`), automatyczne czyszczenie starych przebiegów (`RUN_RETENTION_DAYS`).
+- Audit log wszystkich zapisów i decyzji człowieka.
+
+---
+
+## 13. Agentic SDLC i Spec-Driven Development
+
+Cel: pokazać, jak zespół buduje i utrzymuje system z agentami AI w każdej roli (dev, test, analityk, DevOps) — z mierzalnym efektem.
+
+### 13.1 Spec-Driven Development
+- Ten dokument to **specyfikacja nadrzędna** (`docs/spec.md`) + `docs/constitution.md` (zasady nienegocjowalne: MCP-only, `get_model`, provenance, testy bez kluczy).
+- Każda funkcja zaczyna się od `specs/<NNN>-<nazwa>/` z plikami `requirements.md` (user stories + kryteria akceptacji w formacie Given/When/Then), `design.md` (architektura, interfejsy, decyzje), `tasks.md` (lista zadań powiązanych z testami).
+- Zgodność z **GitHub Spec Kit** (lub własny lekki format, jeśli Spec Kit nie pasuje — zweryfikuj aktualny stan narzędzia).
+- Decyzje architektoniczne jako **ADR** w `docs/adr/` (szablon MADR).
+- Reguła: kod bez specyfikacji i testów akceptacyjnych nie przechodzi review.
+
+### 13.2 Konfiguracja Claude Code w repo (`.claude/`)
+- `CLAUDE.md` (sekcja 17) + `AGENTS.md` (te same zasady dla Codex/Cursor/innych agentów) + `.github/copilot-instructions.md` (dla GitHub Copilot) — **jedno źródło zasad**, generowane skryptem z `docs/constitution.md`, żeby się nie rozjeżdżały.
+- **Skills** (`.claude/skills/`): `new-spec` (tworzy `specs/NNN-*` z szablonów), `add-mcp-tool` (nowe narzędzie MCP wg standardów + test kontraktowy), `add-llm-task` (nowy task w `models.yaml` + prompt + eval), `run-evals` (uruchamia eval i streszcza różnice vs `main`), `write-adr`.
+- **Subagenci** (`.claude/agents/`): `spec-reviewer` (sprawdza kompletność kryteriów akceptacji), `test-writer`, `security-reviewer` (OWASP LLM, sekrety, uprawnienia narzędzi), `eval-analyst`.
+- **Komendy** (`.claude/commands/`): `/implement-task <spec> <n>`, `/review-pr`, `/eval-diff`.
+- **Hooki**: po edycji plików Python → `ruff format` + szybkie testy powiązanego modułu; przed commitem → blokada sekretów; po zmianie `prompts/` → przypomnienie o eval-gate.
+- **Serwery MCP projektu** w `.mcp.json` — `mcp-profile-kb` i `mcp-tracker` dostępne także w Claude Code podczas developmentu (dogfooding).
+
+### 13.3 Role w Agentic SDLC (`docs/agentic-sdlc.md`)
+| Rola | Jak korzysta z AI | Artefakty |
+|---|---|---|
+| Developer | Claude Code / Copilot / Cursor implementuje `tasks.md` | PR powiązany ze specyfikacją |
+| Tester/QA | `test-writer` generuje testy z kryteriów Given/When/Then, eval-analyst ocenia regresje | testy, raport eval |
+| Analityk | `new-spec` + `spec-reviewer` | `requirements.md` |
+| DevOps | agent generuje/recenzuje Terraform, Helm, workflowy CI | IaC, pipeline |
+
+### 13.4 CI/CD z agentami
+- **AI code review**: GitHub Action z Claude Code (np. `claude-code-action` — zweryfikuj aktualną nazwę i konfigurację) komentuje PR wg checklisty z `docs/constitution.md` i `docs/security/owasp-llm.md`.
+- **Eval-gate** (sekcja 11) jako wymagany check.
+- Automatyczny opis PR z linkiem do specyfikacji i zmian w metrykach eval/koszt.
+
+### 13.5 Standardy zespołowe
+`docs/ai-engineering-standards.md`: kiedy „accept all” jest dopuszczalne (testy + mały diff + niekrytyczny moduł), a kiedy wymagany jest ręczny review; zasady wersjonowania promptów; zasady dodawania tasków LLM; checklisty hardeningu.
+
+### 13.6 Mierzenie efektów (wartość biznesowa AI)
+`scripts/sdlc_metrics.py` (dane z GitHub API + Langfuse): lead time PR, odsetek PR z AI review, uwagi AI review przyjęte/odrzucone, trend metryk eval, koszt LLM per tydzień, koszt per przebieg vs profil. Raport `docs/reports/sdlc-metrics.md`. To odpowiedź na pytanie „jak mierzysz efekt wdrożenia AI?”.
+
+---
+
+## 14. Infrastruktura i DevSecOps
+
+### 14.1 Lokalnie
+`docker compose` z profilami: domyślny (`api`, `web`, `postgres`, `redis`, 4× MCP), `legacy` (mock SOAP + SFTP dla `mcp-legacy-ats`), `observability` (Langfuse self-host), `local-llm` (Ollama), `azure` (konfiguracja adapterów).
+
+### 14.2 Kubernetes i chmura
+- **Helm chart** `deploy/helm/offer-copilot`: Deployments (api, web, mcp-*), Services, Ingress, ConfigMap (`models.yaml`, `retrieval.yaml`), Secret (z zewnętrznego managera), HPA dla api, PodDisruptionBudget, probes, NetworkPolicy (MCP dostępne tylko dla api), Job/CronJob dla ingestu i nocnych ewaluacji.
+- Lokalnie: **kind** + skrypt `make k8s-up`.
+- **Terraform** `deploy/terraform/`: moduł GCP (GKE Autopilot, Cloud SQL Postgres z pgvector, Secret Manager, Artifact Registry) — alternatywnie moduł AWS (EKS, RDS, Secrets Manager, ECR). Wybierz jeden jako główny, drugi jako stretch.
+- Opcjonalnie vLLM jako Deployment z GPU (stretch, koszt).
+
+### 14.3 CI/CD (GitHub Actions)
+1. `ruff`, `mypy`, testy unit, testy frontendu.
+2. Testy integracyjne z serwisem Postgres+pgvector.
+3. **DevSecOps**: `bandit`, `pip-audit`, `npm audit`, `gitleaks`, `trivy` (obrazy i IaC), SBOM (`syft`), `tflint`/`checkov` dla Terraform.
+4. Eval-gate (smoke) + AI code review.
+5. Build i push obrazów, `helm lint`, deploy na środowisko `staging` (po merge do `main`).
+6. Nocny workflow: pełne ewaluacje, raport do `evals/report.md` i Langfuse.
+
+---
+
+## 15. Struktura repo
 
 ```
 offer-copilot/
-├── CLAUDE.md
-├── docs/spec.md                 # ten plik
-├── pyproject.toml
-├── .env.example
-├── config/models.yaml
-├── docker-compose.yml           # api, postgres(pgvector), 3× mcp, opcjonalnie ollama (profile compose)
-├── Dockerfile
+├── CLAUDE.md, AGENTS.md, .mcp.json
+├── .claude/{skills,agents,commands}/, .claude/settings.json (hooki)
+├── .github/{workflows/,copilot-instructions.md,pull_request_template.md}
+├── docs/
+│   ├── spec.md, constitution.md, cost-model.md, mcp-standards.md, agentic-sdlc.md, ai-engineering-standards.md
+│   ├── adr/, blueprints/, security/owasp-llm.md, governance/, reports/
+│   └── presales/{discovery-template.md, workshop-agenda.md, demo-script.md}
+├── specs/NNN-<feature>/{requirements,design,tasks}.md
+├── config/{models.yaml, prompts.yaml, retrieval.yaml, guardrails.yaml, alerts.yaml, slo.yaml}
+├── agentkit/                     # reużywalny pakiet (blueprint/SDK)
+│   ├── llm/, mcp/, tracing/, evals/, context/, prompts.py, cache.py, resilience.py
 ├── app/
-│   ├── main.py, config.py
-│   ├── api/routes.py
-│   ├── llm/{config,registry,capabilities,structured,provider_features,usage}.py
-│   ├── graph/{state,builder}.py
-│   ├── graph/nodes/{supervisor,offer_analyst,profile_matcher,writer,reviewer,approval}.py
-│   ├── graph/prompts/*.md
-│   ├── models/schemas.py
-│   ├── mcp_client.py
-│   └── observability.py
-├── kg/                          # logika grafu współdzielona przez skrypty i mcp-profile-kb
-│   ├── schema.py, extract.py, resolve.py, communities.py, repository.py, retrieval.py
-├── mcp_servers/{offers,profile_kb,tracker}/server.py
+│   ├── main.py, api/, graphql/, services/, graph/{state,builder}.py, graph/nodes/, guardrails/, models/schemas.py
+├── kg/                           # GraphRAG
+├── retrieval/                    # chunking, retrievers (pg, azure), parsers (docling, azure), blob stores
+├── prompts/<nazwa>/<wersja>[.<provider>].md
+├── mcp_servers/{offers,profile_kb,tracker,legacy_ats}/
+├── web/                          # Next.js + TypeScript
 ├── db/migrations/
-├── scripts/{ingest,build_graph}.py
-├── data/profile/                # pliki .md o kandydacie (prawdziwe dane w .gitignore)
-├── data/taxonomy/skills.yaml    # seed aliasów i rodziców umiejętności
-├── evals/
-│   ├── golden/*.yaml
-│   ├── run_evals.py, model_matrix.py, rag_ablation.py
-├── tests/{unit,integration}/
-└── .github/workflows/{ci,evals}.yml
+├── scripts/{ingest,build_graph,cost_model,sdlc_metrics,sync_prompts,gen_agent_rules}.py
+├── evals/{golden/, injection/, run_evals.py, rag_ablation.py, chunking_experiment.py, model_matrix.py}
+├── deploy/{helm/, terraform/, kind/, legacy/}     # legacy: mock SOAP + SFTP dla mcp-legacy-ats
+├── data/{profile/, taxonomy/skills.yaml}
+└── tests/{unit,integration,contract,e2e}/
 ```
 
----
-
-## 10. Ewaluacja i testy
-
-**Unit (bez kluczy API):**
-- router modeli: nakładanie profili/nadpisań, walidacja `requires`, fallback po symulowanym 429, liczenie kosztu,
-- `structured.py`: ścieżka natywna i ścieżka JSON + ponowienie,
-- graf LangGraph na fake LLM (routing, limit rund recenzji, `interrupt`),
-- KG: rozwiązywanie encji na taksonomii, CTE przejść na małym grafie testowym, RRF,
-- narzędzia MCP z testową bazą.
-
-**Ewaluacja (z API):** `evals/golden/` — 5–10 ofert (w tym Senior Agentic AI Engineer – Claude z Just Join IT) z oczekiwanymi wymaganiami, statusami `direct/transferable/missing` i lukami.
-
-| Metryka | Jak | Próg |
-|---|---|---|
-| Ekstrakcja wymagań | precision/recall umiejętności vs golden | ≥ 0.85 |
-| Trafność statusów dopasowania | accuracy `direct/transferable/missing` | ≥ 0.8 |
-| Ugruntowanie | LLM-judge (task `judge`): każde twierdzenie w CV ma pokrycie w chunkach | ≥ 0.95 |
-| Pokrycie wymagań | % wymagań obecnych w profilu, do których draft się odnosi | ≥ 0.8 |
-| Koszt / przebieg, latencja p95 | z `UsageRecord` | raport + alert |
-
-**Ablacja RAG vs GraphRAG** (`rag_ablation.py`): ten sam golden set z `profile_matcher` ograniczonym do `search` vs `search + graph_search`. Raportuje różnicę w trafności statusów (szczególnie `transferable`) i ugruntowaniu.
-
-**Macierz modeli** (`model_matrix.py`): sekcja 5.4. Wyniki zapisywane w `evals/results/*.json` + `evals/report.md`, żeby porównywać zmiany promptów, modeli i retrievalu w czasie.
-
-> Judge powinien być innym modelem (najlepiej od innego dostawcy) niż oceniany task, żeby ograniczyć efekt „model ocenia sam siebie” — ustawiasz to w `tasks.judge`.
+`agentkit` jest wydzielony tak, żeby dało się go użyć w innym projekcie (router modeli, klient MCP, tracing, toolkit ewaluacyjny, context budget) — to „reference implementation / accelerator”.
 
 ---
 
-## 11. Gotowość produkcyjna
+## 16. Plan budowy (etapy dla Claude Code)
 
-- Konfiguracja przez env + `config/models.yaml`; sekrety tylko w env. Brak klucza dostawcy, którego nie używa żadne zadanie, nie blokuje startu.
-- Retry z backoffem, timeouty per zadanie, fallbacki między modelami/dostawcami, `recursion_limit` grafu.
-- Checkpointer Postgres — `resume` działa po restarcie.
-- Logi JSON z `run_id`, węzłem, narzędziem, `task/provider/model`, tokenami, kosztem.
-- Prompt caching (Anthropic) włączany przez `provider_features`, tylko gdy model go ma.
-- Ochrona przed prompt injection z ofert: treść oferty jako oznaczony blok danych; prompt systemowy ignoruje instrukcje z oferty; writer bez narzędzi zapisujących; ekstrakcja KG z dokumentów profilu (zaufanych), nie z ofert.
-- Zmiana modelu embeddingów → wykrywana po `embedding_model` → wymagana reindeksacja (komunikat w `/health`).
-- `docker compose up` stawia: `api`, `postgres`, 3 serwery MCP; `--profile local` dodaje `ollama`.
-- CI: `ruff` → `mypy` → testy unit + integracyjne (serwis Postgres z pgvector) → build obrazu. Ewaluacje jako `workflow_dispatch`.
-- *Stretch:* k8s, Langfuse/OpenTelemetry, adapter Neo4j, graf oferty z pełną ekstrakcją, routing modelu w locie zależny od trudności zadania (np. długość/złożoność oferty → Haiku vs Sonnet).
+Każdy etap: `specs/NNN-*` → implementacja → testy → (od etapu 10) eval-gate → wpis w `CHANGELOG.md` → commit.
 
----
+| # | Etap | Kryterium ukończenia | Stan po v1 |
+|---|---|---|---|
+| 0 | Szkielet repo, `constitution.md`, `CLAUDE.md`/`AGENTS.md`/Copilot z generatora, ruff/mypy, compose z Postgres | `pytest` zielony, `docker compose up postgres` działa | szkielet ✅; konstytucja + generator — do zrobienia |
+| 1 | **Agentic SDLC**: `.claude/` skills, subagents, commands, hooki; szablony `specs/` i ADR; CI bazowe + DevSecOps | `new-spec` tworzy specyfikację; hook formatuje kod; CI zielone | 3 subagentów + CI bazowe ✅ |
+| 2 | Schematy Pydantic + migracje (w tym KG, audit_log) | testy schematów i migracji | ✅ bez `audit_log` |
+| 3 | `agentkit/llm` + `models.yaml` + `GET /models` + koszt | testy routera bez kluczy API | ✅ jako `app/llm` → przeniesienie do `agentkit` |
+| 4 | `agentkit/tracing` + Langfuse (profil compose) + OTel | trace testowego wywołania widoczny w Langfuse | — |
+| 5 | Parsery dokumentów + chunking + hybrydowy retrieval + `mcp-profile-kb.search` | test recall na przykładowym profilu | hybrydowy RAG ✅; parsery PDF/DOCX, strategie chunkingu — do zrobienia |
+| 6 | GraphRAG: budowa grafu | encje scalone wg taksonomii; każda krawędź ma `evidence_chunk_ids` | ✅ |
+| 7 | GraphRAG: `graph_search`, `explain_path`, `global_search` | „LangGraph” przy profilu z LangChain → `transferable` ze ścieżką | ✅ |
+| 8 | `mcp-offers`, `mcp-tracker`, `mcp-legacy-ats` (+ mock SOAP/SFTP), `docs/mcp-standards.md` | testy kontraktowe narzędzi; import CSV idempotentny | offers + tracker ✅ |
+| 9 | Graf LangGraph na fake LLM + `agentkit/context` + offer_analyst w Pydantic AI | testy routingu, budżetu kontekstu, interoperacyjności | graf ✅ |
+| 10 | Prawdziwe modele, prompt library, guardrails, eval-gate w CI | przebieg kończy się `awaiting_approval`; eval-gate działa na PR | prawdziwe modele ✅ |
+| 11 | FastAPI (auth, rate limit, SSE, uploads, resume, metrics, tryb szybkiej oceny, profil) + GraphQL + Redis + równoległe dopasowanie | e2e po REST i GraphQL; testy kontraktowe zgodności | REST + SSE + resume ✅ |
+| 12 | Frontend Next.js (z UX z 9.4) | Playwright: start → akceptacja → wpis w trackerze | UI statyczne (bez buildu) ✅ → zastąpione |
+| 13 | Pełne ewaluacje, ablacje, macierz modeli, injection set, model kosztowy, testy obciążeniowe, runbooki | raporty w `evals/`, `docs/cost-model.md`, `docs/reports/load-test.md`; SLO spełnione lub opisane | golden + ablacja + macierz ✅ |
+| 14 | Governance i security docs (OWASP, model card, ryzyka, AI Act, retencja) | dokumenty kompletne, każde ryzyko ma test lub mitygację | — |
+| 15 | Helm + kind + Terraform (jeden dostawca) + deploy na staging w CI | `make k8s-up` działa; `terraform plan` czysty | Dockerfile + compose ✅ |
+| 16 | Adaptery Azure (Foundry, AI Search, Document Intelligence, Blob) | testy kontraktowe obu implementacji | — |
+| 17 | Metryki Agentic SDLC + materiały presales | `docs/reports/sdlc-metrics.md`, `docs/presales/*` | — |
+| 18 | *Stretch* (sekcja 18) | wg uznania | — |
 
-## 12. Plan budowy (etapy dla Claude Code)
+**Kolejność realizacji v3.1** (od fundamentów, każdy krok zostawia działający system): 0 → 3 (przeniesienie do `agentkit`, prompt library) → 1 → 2 → 4 → 5 → 9 → 10 → 8 → 11 → 12 → 13 → 14 → 15 → 16 → 17. Szczegóły i decyzje: `docs/superpowers/plans/2026-12-08-spec-v3-update.md`.
 
-| # | Etap | Kryterium ukończenia |
-|---|---|---|
-| 0 | Szkielet: `uv`, katalogi, `config.py`, `CLAUDE.md`, ruff/mypy, compose z Postgres+pgvector | `docker compose up postgres` działa, `pytest` przechodzi |
-| 1 | Schematy Pydantic + migracje (w tym tabele KG) | testy schematów i migracji |
-| 2 | **Warstwa modeli** `app/llm/` + `config/models.yaml` + `GET /models` | testy routera, profili, nadpisań, fallbacku, kosztu — bez kluczy API |
-| 3 | `mcp-offers` | testy z mock HTTP, allowlista i limity |
-| 4 | Ingest + hybrydowy RAG (`search`) w `mcp-profile-kb` | zapytanie „MCP server” zwraca właściwy chunk z przykładowego profilu |
-| 5 | **GraphRAG — budowa**: `kg/extract`, `kg/resolve`, taksonomia, `build_graph.py` | na przykładowym profilu powstaje graf; encje scalone wg taksonomii; każda krawędź ma `evidence_chunk_ids` |
-| 6 | **GraphRAG — retrieval**: `graph_search`, `explain_path`, `global_search` + społeczności | test: „LangGraph” przy profilu z LangChain → `transferable` ze ścieżką |
-| 7 | `mcp-tracker` | CRUD w testach integracyjnych |
-| 8 | Graf LangGraph na fake LLM | testy routingu bez klucza API |
-| 9 | Prawdziwe modele przez `get_model(task)` + narzędzia MCP; prompty w plikach | ręczny przebieg kończy się `awaiting_approval`; `usage` wypełnione |
-| 10 | FastAPI: `/runs` (z `model_overrides`), SSE, `/resume`, checkpointer, strona HTML | e2e: start → zdarzenia z kosztem → akceptacja → wpis w trackerze |
-| 11 | Ewaluacje: `run_evals`, `rag_ablation`, `model_matrix` | raporty generują się; progi spełnione lub luki opisane |
-| 12 | Produkcja: Dockerfile, pełny compose (+ profil `local` z Ollama), CI, logi | `docker compose up` stawia całość; CI zielone |
-| 13 | *(stretch)* k8s, tracing, Neo4j, routing zależny od trudności | wg uznania |
-
-Każdy etap: implementacja → testy zielone → wpis w `CHANGELOG.md` → commit.
+**Ścieżka priorytetowa pod deepsense i Moondigo AI Senior**, jeśli czas jest ograniczony: 0 → 1 → 3 → 4 → 5 → 8 → 9 → 10 → 11 → 13 (bez GraphRAG, frontendu i Azure). To już pokrywa: LLM, RAG, agentów, MCP, LangGraph, Pydantic AI, Langfuse, LLM-as-judge, eval-gate, Agentic SDLC, Spec-Driven Development i hardening.
 
 ---
 
-## 13. Zawartość `CLAUDE.md` (etap 0)
+## 17. `CLAUDE.md` (generowany z `docs/constitution.md`)
 
 ```markdown
 # Offer Copilot — zasady pracy
 
-- Pracuj etapami z `docs/spec.md` sekcja 12. Nie idź dalej, dopóki testy etapu nie są zielone.
-- Python 3.12, uv. Typy wszędzie, mypy strict w `app/`, `kg/`, `mcp_servers/`.
-- Przed użyciem API bibliotek (langgraph, langchain init_chat_model, langchain-anthropic,
-  langchain-openai, langchain-mcp-adapters, mcp, fastembed) sprawdź aktualną dokumentację.
-- NIGDY nie twórz klienta modelu bezpośrednio (ChatAnthropic, ChatOpenAI...). Zawsze
-  `get_model(task)` / `get_structured(task, Schema)` z `app/llm`. Nowe wywołanie LLM = nowy task w models.yaml.
-- Kod poza `app/llm/provider_features.py` nie może zależeć od konkretnego dostawcy.
-- Agenci korzystają z danych i sieci WYŁĄCZNIE przez narzędzia MCP.
-- Każda encja i relacja w grafie wiedzy musi mieć źródłowy chunk_id.
-- Prompty w `app/graph/prompts/*.md`, nie w kodzie.
-- Writer nie wymyśla doświadczenia — tylko fakty z evidence.
-- Testy unit nie wymagają żadnego klucza API (fake LLM).
-- Komendy: `uv run pytest`, `uv run ruff check .`, `uv run mypy app kg mcp_servers`,
-  `uv run python scripts/ingest.py`, `uv run python scripts/build_graph.py`,
-  `uv run python evals/run_evals.py`, `uv run python evals/model_matrix.py --task <t> --models <...>`.
-- Po każdym etapie: wpis w CHANGELOG.md i commit.
-```
+## Proces
+- Spec-Driven Development: zanim napiszesz kod, upewnij się, że istnieje `specs/NNN-*/` z requirements, design i tasks.
+  Jeśli nie istnieje — użyj skilla `new-spec` i zatrzymaj się do akceptacji.
+- Realizuj jedno zadanie z `tasks.md` naraz; po każdym: testy, aktualizacja `tasks.md`, commit.
+- Decyzje architektoniczne zapisuj jako ADR (`write-adr`).
 
-Opcjonalnie subagenci Claude Code w `.claude/agents/` (np. `test-writer`, `reviewer`, `eval-runner`).
+## Architektura (nienegocjowalne)
+- Modele tylko przez `get_model(task)` / `get_structured(task, Schema)` / `get_text(task)` / `get_pydantic_ai_model(task)` z `agentkit.llm`. Nowe wywołanie LLM = nowy task w models.yaml + prompt w `prompts/` + eval.
+- Kod zależny od dostawcy tylko w `agentkit/llm/provider_features.py` (i fabryce `agentkit/llm/registry.py`).
+- Agenci korzystają z danych i sieci WYŁĄCZNIE przez MCP.
+- Każdy fakt w wyniku i każda krawędź grafu mają chunk_id.
+- Treść ofert jest niezaufana — zawsze w bloku `<untrusted_offer>`.
+- Writer i reviewer nie dostają narzędzi zapisujących.
+
+## Jakość
+- Python 3.12, uv, mypy strict w agentkit/, app/, kg/, retrieval/, mcp_servers/.
+- Testy unit bez kluczy API (fake LLM). Zmiana w prompts/, models.yaml lub app/graph/ → uruchom `run-evals`.
+- Przed użyciem API bibliotek sprawdź aktualną dokumentację — nie zgaduj sygnatur.
+
+## Komendy
+uv run pytest | uv run ruff check . | uv run mypy agentkit app kg retrieval mcp_servers
+uv run python scripts/ingest.py | uv run python scripts/build_graph.py
+uv run python evals/run_evals.py --profile smoke | uv run python evals/model_matrix.py --task <t> --models <...>
+make k8s-up | cd web && pnpm test
+```
 
 ---
 
-## 14. Jak zacząć
+## 18. Stretch
+
+| Element | Po co (oferta) | Zakres |
+|---|---|---|
+| Serwis **Mastra** (TypeScript, Node.js) | Radbrackets, ITFS | mały agent „interview prep” w TS używający tych samych serwerów MCP przez HTTP; dowód interoperacyjności MCP między językami |
+| **Semantic Kernel** | ITFS (obie oferty) | task `review` zaimplementowany w Semantic Kernel (Python), z narzędziami MCP i tym samym routerem modeli; dołączony do `framework_compare.py` |
+| Porównanie **CrewAI** / Pydantic AI / LangGraph | deepsense, Vecten | `framework_compare.py`: ten sam task, metryki jakości, koszt, linie kodu, łatwość testowania; wnioski w ADR |
+| **MLflow + scikit-learn** | Moondigo Mid, Tooploox | model kalibrujący score dopasowania na podstawie wyników aplikacji (interview tak/nie) z trackera; eksperymenty w MLflow, model w registry, serwowany w API |
+| **Kafka** | Moondigo Mid | zdarzenia przebiegów publikowane na topic; konsument liczący metryki |
+| **Snowflake / dbt** | Vecten, Tooploox | eksport aplikacji i metryk do Snowflake, modele dbt pod raport lejka rekrutacyjnego |
+| Drugi dostawca chmury w Terraform | deepsense, ITFS | moduł AWS obok GCP (lub odwrotnie) |
+| vLLM z GPU | deepsense | self-hosted model open-source jako profil `local` w k8s |
+
+---
+
+## 19. Materiały presales i scenariusz demo
+
+`docs/presales/`:
+- `discovery-template.md`: pytania do warsztatu discovery (proces, dane, integracje, ograniczenia prawne, metryki sukcesu, budżet tokenowy).
+- `workshop-agenda.md`: 2-godzinny warsztat architektoniczny z klientem.
+- `demo-script.md` (10–12 minut):
+  1. Problem i architektura (1 slajd/diagram).
+  2. Przebieg na żywo: URL oferty → oś czasu agentów w UI → dopasowanie z dowodami i ścieżkami w grafie.
+  3. Trace w Langfuse: koszt i latencja per węzeł, wersja promptu.
+  4. Przełączenie profilu `quality → cheap` i porównanie kosztu/jakości z macierzy modeli.
+  5. Próba prompt injection w ofercie → guardrail i wynik testu.
+  6. PR zmieniający prompt → eval-gate blokuje regresję, AI review komentuje.
+  7. Agentic SDLC: `new-spec` → implementacja przez Claude Code → metryki efektu.
+
+---
+
+## 20. Jak zacząć
 
 1. Pusty katalog `offer-copilot/`, ten plik jako `docs/spec.md`.
-2. 3–5 plików o sobie w `data/profile/` (CV, projekty, stack) + krótki `data/taxonomy/skills.yaml` (np. `k8s → Kubernetes`, `LangGraph → parent: LangChain`).
+2. 3–5 plików o sobie w `data/profile/` + `data/taxonomy/skills.yaml`.
 3. W Claude Code:
    > Przeczytaj `docs/spec.md`. Zrealizuj etap 0, potem zatrzymaj się i pokaż podsumowanie.
-4. Dalej: „Zrealizuj etap N”.
-
-Demo do rekrutacji: multi-agent na Claude, własne serwery MCP, hybrydowy RAG + GraphRAG z ablacją, warstwa modeli niezależna od dostawcy z optymalizacją kosztu per zadanie, human-in-the-loop, ewaluacje i CI.
+4. Dalej: „Zrealizuj etap N” albo ścieżka priorytetowa z sekcji 16.

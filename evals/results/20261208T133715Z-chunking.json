@@ -1,0 +1,50 @@
+{
+  "kind": "chunking",
+  "created_at": "20261208T133715Z",
+  "meta": {
+    "embeddings": "fastembed:sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
+    "max_chars": 800,
+    "queries": 16
+  },
+  "rows": [
+    {
+      "strategy": "markdown_headers",
+      "hit@1": 0.8125,
+      "hit@3": 1.0,
+      "hit@5": 1.0,
+      "mrr@5": 0.90625,
+      "chunks": 22,
+      "mean_chars": 280,
+      "ctx@3": 1096,
+      "ingest_errors": {},
+      "misses": []
+    },
+    {
+      "strategy": "fixed",
+      "hit@1": 0.625,
+      "hit@3": 0.8125,
+      "hit@5": 0.875,
+      "mrr@5": 0.73125,
+      "chunks": 12,
+      "mean_chars": 690,
+      "ctx@3": 2312,
+      "ingest_errors": {},
+      "misses": [
+        "salary expectations on B2B",
+        "czy kandydat chce pracować zdalnie"
+      ]
+    },
+    {
+      "strategy": "semantic",
+      "hit@1": 0.8125,
+      "hit@3": 1.0,
+      "hit@5": 1.0,
+      "mrr@5": 0.8958333333333334,
+      "chunks": 22,
+      "mean_chars": 280,
+      "ctx@3": 1106,
+      "ingest_errors": {},
+      "misses": []
+    }
+  ]
+}

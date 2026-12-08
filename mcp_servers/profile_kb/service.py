@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from agentkit.llm.embeddings import Embedder
 from kg import graph_retrieval as gr
 from kg.repository import KGRepository, ProfileRepository
-from retrieval.hybrid import hybrid_search
+from retrieval.retriever import Retriever, make_retriever
 
 
 class ChunkOut(BaseModel):
@@ -47,13 +47,16 @@ class DocumentOut(BaseModel):
 
 
 class ProfileKB:
-    def __init__(self, pool: AsyncConnectionPool[Any], embedder: Embedder) -> None:
+    def __init__(
+        self, pool: AsyncConnectionPool[Any], embedder: Embedder, retriever: Retriever | None = None
+    ) -> None:
         self.pool = pool
         self.embedder = embedder
         self.repo = ProfileRepository(pool)
+        self.retriever = retriever or make_retriever(pool, embedder)
 
     async def search(self, query: str, k: int = 6) -> SearchResult:
-        hits = await hybrid_search(self.pool, self.embedder, query, k=max(1, min(k, 20)))
+        hits = await self.retriever.search(query, k=max(1, min(k, 20)))
         out = [ChunkOut(**h.as_dict()) for h in hits]
         return SearchResult(query=query, hits=out, chunk_ids=[h.chunk_id for h in out])
 
@@ -83,4 +86,5 @@ class ProfileKB:
         out = await KGRepository(self.pool).stats()
         out["embeddings"] = await self.repo.embedding_status()
         out["embedding_model"] = self.embedder.model_id
+        out["chunk_strategies"] = await self.repo.chunk_strategies()
         return out

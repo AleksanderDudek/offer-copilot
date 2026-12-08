@@ -1,0 +1,20 @@
+# Labelled retrieval queries over data/profile.example (evals/chunking_experiment.py).
+# A query is answered when a returned chunk contains `expect` (case-insensitive) — strategy-independent,
+# because chunk ids differ between chunking strategies.
+queries:
+  - {query: "MCP servers exposing CRM and ticketing to agents", expect: "CRM, ticketing"}
+  - {query: "reduced average handling time for support agents", expect: "handling time by 32%"}
+  - {query: "scaled document processing to millions per month", expect: "2 million documents per month"}
+  - {query: "migration from virtual machines to Kubernetes with Terraform", expect: "EC2 virtual machines to Kubernetes"}
+  - {query: "salary expectations on B2B", expect: "28 000 PLN"}
+  - {query: "oczekiwania finansowe", expect: "28 000 PLN"}
+  - {query: "czy kandydat chce pracować zdalnie", expect: "praca zdalna"}
+  - {query: "LLM evaluation as a release gate in CI", expect: "release gate"}
+  - {query: "lowered LLM cost with prompt caching", expect: "prompt caching and smaller models"}
+  - {query: "pricing API uptime for partner insurers", expect: "99.95% uptime"}
+  - {query: "open source package measuring recall and MRR", expect: "recall@k, MRR"}
+  - {query: "grounding score on a golden set judged by an LLM", expect: "grounding to 0.96"}
+  - {query: "tickets triaged automatically with human approval", expect: "tier-1 tickets"}
+  - {query: "Kafka consumers on Kubernetes", expect: "Kafka consumers on k8s"}
+  - {query: "mentoring and leading a small team", expect: "mentoring"}
+  - {query: "TypeScript experience", expect: "TypeScript — basic"}

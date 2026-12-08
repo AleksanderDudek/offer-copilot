@@ -46,3 +46,21 @@ bound; the *difference* between GraphRAG and plain RAG is the informative part.
 | `ollama:qwen3.5:2b` | 92% | $0.0000 | 31.69 / 42.19 s | 0 |
 | `ollama:qwen3.5:0.8b` | 96% | $0.0000 | 14.89 / 32.74 s | 0 |
 
+## Chunking strategies (`chunking_experiment.py`)
+
+### 20261208T133715Z — `fastembed:sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`, max_chars 800 (16 queries)
+
+| Strategy | hit@1 | hit@3 | hit@5 | MRR@5 | Chunks | Mean chars | ctx@3 (chars) |
+|---|---|---|---|---|---|---|---|
+| markdown_headers | 0.81 | 1.00 | 1.00 | 0.91 | 22 | 280 | 1096 |
+| fixed | 0.62 | 0.81 | 0.88 | 0.73 | 12 | 690 | 2312 |
+| semantic | 0.81 | 1.00 | 1.00 | 0.90 | 22 | 280 | 1106 |
+
+### 20261208T133711Z — `fastembed:sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`, max_chars 1500 (16 queries)
+
+| Strategy | hit@1 | hit@3 | hit@5 | MRR@5 | Chunks | Mean chars | ctx@3 (chars) |
+|---|---|---|---|---|---|---|---|
+| markdown_headers | 0.62 | 0.88 | 0.88 | 0.75 | 20 | 308 | 1395 |
+| fixed | 0.44 | 0.81 | 1.00 | 0.64 | 7 | 1045 | 3518 |
+| semantic | 0.69 | 0.94 | 0.94 | 0.81 | 21 | 293 | 1278 |
+

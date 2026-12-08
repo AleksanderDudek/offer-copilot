@@ -1,0 +1,19 @@
+# Retrieval over the candidate profile (specs/003-documents-and-chunking, evals/chunking_experiment.py).
+# Changing `chunking` changes chunk ids: /health then asks for a re-index (POST /admin/rebuild-index), which also
+# rebuilds the knowledge graph whose provenance points at chunks.
+parsers:
+  prefer: [builtin]            # [docling, builtin] after `uv pip install docling` (layout + OCR, ADR 0006)
+chunking:
+  strategy: markdown_headers   # markdown_headers | fixed | semantic
+  max_chars: 800               # all strategies: upper bound of a chunk (evals/chunking_experiment.py: 800 > 1500)
+  overlap_chars: 200           # fixed: characters shared by consecutive windows
+  semantic:
+    breakpoint_percentile: 90  # split where consecutive-sentence distance is above this percentile of the section
+    min_chars: 200             # smaller groups are merged into a neighbour
+search:
+  k: 6                         # results returned by `search`
+  candidates: 20               # per ranking (vector, full text) before fusion
+  rrf_k: 60
+rerank:
+  enabled: false               # cross-encoder over the fused candidates (fastembed, ~80 MB model download)
+  model: Xenova/ms-marco-MiniLM-L-6-v2

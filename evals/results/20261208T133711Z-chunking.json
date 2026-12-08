@@ -1,0 +1,52 @@
+{
+  "kind": "chunking",
+  "created_at": "20261208T133711Z",
+  "meta": {
+    "embeddings": "fastembed:sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
+    "max_chars": 1500,
+    "queries": 16
+  },
+  "rows": [
+    {
+      "strategy": "markdown_headers",
+      "hit@1": 0.625,
+      "hit@3": 0.875,
+      "hit@5": 0.875,
+      "mrr@5": 0.75,
+      "chunks": 20,
+      "mean_chars": 308,
+      "ctx@3": 1395,
+      "ingest_errors": {},
+      "misses": [
+        "lowered LLM cost with prompt caching",
+        "tickets triaged automatically with human approval"
+      ]
+    },
+    {
+      "strategy": "fixed",
+      "hit@1": 0.4375,
+      "hit@3": 0.8125,
+      "hit@5": 1.0,
+      "mrr@5": 0.6375,
+      "chunks": 7,
+      "mean_chars": 1045,
+      "ctx@3": 3518,
+      "ingest_errors": {},
+      "misses": []
+    },
+    {
+      "strategy": "semantic",
+      "hit@1": 0.6875,
+      "hit@3": 0.9375,
+      "hit@5": 0.9375,
+      "mrr@5": 0.8125,
+      "chunks": 21,
+      "mean_chars": 293,
+      "ctx@3": 1278,
+      "ingest_errors": {},
+      "misses": [
+        "lowered LLM cost with prompt caching"
+      ]
+    }
+  ]
+}

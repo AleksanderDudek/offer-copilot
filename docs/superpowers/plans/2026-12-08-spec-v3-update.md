@@ -112,7 +112,7 @@ Each phase: write `specs/NNN-*/` → tests first → implementation → gates �
 - [x] `Tracer` interface; spans for run → node → tool / LLM generation (tokens, cost, prompt versions, tags); Langfuse + OTLP exporters selected by env; `trace_url` in `llm_called` and `GET /runs/{id}`; W3C context into MCP calls; compose profile `observability` (Langfuse self-host). Tests with in-memory exporter.
 
 ### P5 — documents + chunking + retrievers (v3 stage 5)
-- [ ] `DocumentParser` (markdown, text, pdf, docx; docling/azure optional), `BlobStore` (local; azure optional), `Retriever` (pg; azure optional), chunking strategies `markdown_headers` | `fixed` | `semantic` from `config/retrieval.yaml`, strategy recorded per chunk, `/health` reindex warning; optional cross-encoder rerank; `evals/chunking_experiment.py`.
+- [x] `DocumentParser` (markdown, text, pdf, docx; docling/azure optional), `BlobStore` (local; azure optional), `Retriever` (pg; azure optional), chunking strategies `markdown_headers` | `fixed` | `semantic` from `config/retrieval.yaml`, strategy recorded per chunk, `/health` reindex warning; optional cross-encoder rerank; `evals/chunking_experiment.py`.
 
 ### P6 — context engineering + Pydantic AI + guardrails + eval-gate (v3 stages 9–10)
 - [ ] `agentkit/context` (token estimate, budget, dedupe, edge ordering) applied where evidence is rendered.

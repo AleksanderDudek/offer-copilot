@@ -533,7 +533,7 @@ Każdy etap: `specs/NNN-*` → implementacja → testy → (od etapu 10) eval-ga
 | 2 | Schematy Pydantic + migracje (w tym KG, audit_log) | testy schematów i migracji | ✅ v3 (`audit_log` append-only, `uploads`, migracja 004; `specs/001`) |
 | 3 | `agentkit/llm` + `models.yaml` + `GET /models` + koszt | testy routera bez kluczy API | ✅ v3 (`agentkit/llm`, biblioteka promptów) |
 | 4 | `agentkit/tracing` + Langfuse (profil compose) + OTel | trace testowego wywołania widoczny w Langfuse | ✅ v3 (OTel → Langfuse/OTLP, sprawdzone na Langfuse 4.94; `specs/002`) |
-| 5 | Parsery dokumentów + chunking + hybrydowy retrieval + `mcp-profile-kb.search` | test recall na przykładowym profilu | hybrydowy RAG ✅; parsery PDF/DOCX, strategie chunkingu — do zrobienia |
+| 5 | Parsery dokumentów + chunking + hybrydowy retrieval + `mcp-profile-kb.search` | test recall na przykładowym profilu | ✅ v3 (PDF/DOCX, 3 strategie chunkingu, reranker opcjonalny; `max_chars` 800 z eksperymentu — `docs/reports/chunking.md`, `specs/003`) |
 | 6 | GraphRAG: budowa grafu | encje scalone wg taksonomii; każda krawędź ma `evidence_chunk_ids` | ✅ |
 | 7 | GraphRAG: `graph_search`, `explain_path`, `global_search` | „LangGraph” przy profilu z LangChain → `transferable` ze ścieżką | ✅ |
 | 8 | `mcp-offers`, `mcp-tracker`, `mcp-legacy-ats` (+ mock SOAP/SFTP), `docs/mcp-standards.md` | testy kontraktowe narzędzi; import CSV idempotentny | offers + tracker ✅ |

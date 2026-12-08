@@ -236,3 +236,19 @@ Stages follow `docs/spec.md` §12. Decisions that go beyond the spec are in `doc
   the `observability` compose profile; checked by hand: a full API run lands in Langfuse 4.94 as one trace
   with 26 observations including MCP-server spans, and in Jaeger over OTLP.
 - New dependencies: `opentelemetry-sdk`, `opentelemetry-exporter-otlp-proto-http` (no Langfuse SDK).
+
+## v3 · stage 5 — documents, chunking strategies, retrievers (`specs/003-documents-and-chunking`)
+- Profile documents can be PDF (text layer, `pypdf`) and DOCX (`python-docx`; headings, lists and tables
+  become Markdown) next to Markdown and plain text. Formats are sniffed from the bytes; size, page-count and
+  DOCX expansion limits; unusable files are reported by ingest (`errors`) and keep their previous chunks.
+  docling can be preferred via `config/retrieval.yaml: parsers.prefer` (ADR 0006).
+- `config/retrieval.yaml`: chunking strategy `markdown_headers` | `fixed` | `semantic`, sizes, search and
+  rerank settings. Each chunk records its strategy; a strategy change re-chunks everything; `/health` reports
+  `reindex_needed` when the index was built with another embedding model or strategy.
+- `evals/chunking_experiment.py` (16 labelled queries, no LLM): default chunk size lowered from 1500 to 800
+  characters — MRR@5 0.75 → 0.91 with less context per query (`docs/reports/chunking.md`). Results go to
+  `evals/report.md`.
+- `retrieval/retriever.py`: `Retriever` protocol, `PgHybridRetriever` with optional fastembed cross-encoder
+  rerank (falls back to the fused order on failure); `retrieval/blobs.py`: content-addressed local blob store
+  for uploads.
+- New dependencies: `pypdf`, `python-docx`.

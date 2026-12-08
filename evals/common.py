@@ -375,7 +375,7 @@ def write_report() -> None:
         "|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for r in runs:
-        if r["kind"] != "golden":
+        if r.get("kind") != "golden":
             continue
         a, m = r["aggregate"], r["meta"]
         lines.append(
@@ -389,7 +389,7 @@ def write_report() -> None:
         )
     lines += ["", "## RAG vs GraphRAG ablation (`rag_ablation.py`)", ""]
     for r in runs:
-        if r["kind"] != "ablation":
+        if r.get("kind") != "ablation":
             continue
         m = r["meta"]
         lines += [
@@ -408,7 +408,7 @@ def write_report() -> None:
         lines.append("")
     lines += ["## Model matrix (`model_matrix.py`)", ""]
     for r in runs:
-        if r["kind"] != "matrix":
+        if r.get("kind") != "matrix":
             continue
         m = r["meta"]
         lines += [
@@ -421,6 +421,23 @@ def write_report() -> None:
             lines.append(
                 f"| `{row['model']}` | {fmt(row['quality'], pct=True)} | {fmt(row['cost_per_run_usd'], money=True)} "
                 f"| {fmt(row['latency_p50_s'])} / {fmt(row['latency_p95_s'])} s | {row['failures']} |"
+            )
+        lines.append("")
+    lines += ["## Chunking strategies (`chunking_experiment.py`)", ""]
+    for r in runs:
+        if r.get("kind") != "chunking":
+            continue
+        m = r["meta"]
+        lines += [
+            f"### {r['created_at']} — `{m['embeddings']}`, max_chars {m['max_chars']} ({m['queries']} queries)",
+            "",
+            "| Strategy | hit@1 | hit@3 | hit@5 | MRR@5 | Chunks | Mean chars | ctx@3 (chars) |",
+            "|---|---|---|---|---|---|---|---|",
+        ]
+        for row in r["rows"]:
+            lines.append(
+                f"| {row['strategy']} | {fmt(row['hit@1'])} | {fmt(row['hit@3'])} | {fmt(row['hit@5'])} "
+                f"| {fmt(row['mrr@5'])} | {row['chunks']} | {row['mean_chars']} | {row['ctx@3']} |"
             )
         lines.append("")
     REPORT.write_text("\n".join(lines) + "\n", encoding="utf-8")

@@ -22,6 +22,7 @@ from app.api.runs import ResumeRequest, RunConflictError, RunManager, RunNotFoun
 from app.config import ROOT, Settings
 from app.mcp_client import MCPToolGateway, ToolCallError
 from app.models.schemas import ApplicationStatus
+from retrieval.config import get_retrieval_config
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -198,6 +199,44 @@ async def get_models(profile: str | None = None) -> dict[str, Any]:
     return models_view(profile)
 
 
+def knowledge_base_health(stats: dict[str, Any], embedding_model: str) -> dict[str, Any]:
+    """Index state vs configuration: a different embedding model or chunking strategy means re-index."""
+    strategy = get_retrieval_config().chunking.strategy
+    embeddings: dict[str, int] = stats.get("embeddings", {})
+    strategies: dict[str, int] = stats.get("chunk_strategies", {})
+    out: dict[str, Any] = {
+        "entities": stats.get("entities"),
+        "relations": stats.get("relations"),
+        "communities": stats.get("communities"),
+        "chunks": sum(embeddings.values()),
+        "embedding_model": embedding_model,
+        "chunk_strategy": strategy,
+        "reindex_needed": False,
+    }
+    warnings: list[str] = []
+    stale_emb = {m: n for m, n in embeddings.items() if m != embedding_model}
+    if stale_emb:
+        warnings.append(
+            f"{sum(stale_emb.values())} chunks were embedded with another model ({', '.join(sorted(stale_emb))})"
+        )
+    stale_chunks = {s: n for s, n in strategies.items() if s != strategy}
+    if stale_chunks:
+        warnings.append(
+            f"{sum(stale_chunks.values())} chunks were cut with another chunking strategy "
+            f"({', '.join(sorted(stale_chunks))}; configured: {strategy})"
+        )
+    if warnings:
+        out["reindex_needed"] = True
+        warnings.append("re-index: POST /admin/rebuild-index (or scripts/ingest.py + scripts/build_graph.py)")
+    if not out["chunks"]:
+        warnings.append("the profile is empty: add documents (CV, projects) and re-index")
+    elif not stats.get("entities"):
+        warnings.append("knowledge graph is empty: run scripts/build_graph.py (or POST /admin/rebuild-index)")
+    if warnings:
+        out["warning"] = "; ".join(warnings)
+    return out
+
+
 @router.get("/health")
 async def health(request: Request) -> dict[str, Any]:
     out: dict[str, Any] = {"status": "ok"}
@@ -217,24 +256,7 @@ async def health(request: Request) -> dict[str, Any]:
     }
     try:
         stats = await tools.call("profile_kb", "kb_stats")
-        embedder = get_embedder()
-        stale = {m: n for m, n in stats.get("embeddings", {}).items() if m != embedder.model_id}
-        out["knowledge_base"] = {
-            "entities": stats.get("entities"),
-            "relations": stats.get("relations"),
-            "communities": stats.get("communities"),
-            "chunks": sum(stats.get("embeddings", {}).values()),
-            "embedding_model": embedder.model_id,
-        }
-        if stale:
-            out["knowledge_base"]["warning"] = (
-                f"{sum(stale.values())} chunks were embedded with another model ({', '.join(stale)}); "
-                "re-index: python scripts/ingest.py --reembed"
-            )
-        if not stats.get("entities"):
-            out["knowledge_base"]["warning"] = (
-                "knowledge graph is empty: run scripts/ingest.py and scripts/build_graph.py"
-            )
+        out["knowledge_base"] = knowledge_base_health(stats, get_embedder().model_id)
     except Exception as exc:
         out["knowledge_base"] = {"ok": False, "error": repr(exc)[:200]}
     healthy = (

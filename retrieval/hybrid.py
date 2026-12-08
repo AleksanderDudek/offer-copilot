@@ -90,13 +90,18 @@ async def text_ranking(pool: AsyncConnectionPool[Any], query: str, limit: int) -
 
 
 async def hybrid_search(
-    pool: AsyncConnectionPool[Any], embedder: Embedder, query: str, k: int = 6, candidates: int = 20
+    pool: AsyncConnectionPool[Any],
+    embedder: Embedder,
+    query: str,
+    k: int = 6,
+    candidates: int = 20,
+    rrf_k: int = RRF_K,
 ) -> list[ChunkHit]:
     vec = await vector_ranking(pool, embedder, query, candidates)
     txt = await text_ranking(pool, query, candidates)
     rows: dict[str, dict[str, Any]] = {r["chunk_id"]: r for r in (*vec, *txt)}
     rankings = {"vector": [r["chunk_id"] for r in vec], "text": [r["chunk_id"] for r in txt]}
-    fused = rrf(rankings)
+    fused = rrf(rankings, k=rrf_k)
     hits: list[ChunkHit] = []
     for chunk_id, score in sorted(fused.items(), key=lambda kv: kv[1], reverse=True)[:k]:
         r = rows[chunk_id]

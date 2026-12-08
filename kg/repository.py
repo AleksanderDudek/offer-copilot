@@ -62,11 +62,11 @@ class ProfileRepository:
             inserted = 0
             for c in chunks:
                 cur = await conn.execute(
-                    """INSERT INTO chunks (id, doc_id, ord, heading, text, content_hash)
-                       VALUES (%s, %s, %s, %s, %s, %s)
-                       ON CONFLICT (id) DO UPDATE SET ord = EXCLUDED.ord
+                    """INSERT INTO chunks (id, doc_id, ord, heading, text, content_hash, chunk_strategy)
+                       VALUES (%s, %s, %s, %s, %s, %s, %s)
+                       ON CONFLICT (id) DO UPDATE SET ord = EXCLUDED.ord, chunk_strategy = EXCLUDED.chunk_strategy
                        RETURNING (xmax = 0) AS inserted""",
-                    (c.id, doc_id, c.ord, c.heading, c.text, c.content_hash),
+                    (c.id, doc_id, c.ord, c.heading, c.text, c.content_hash, c.strategy),
                 )
                 row = await cur.fetchone()
                 inserted += 1 if row and row["inserted"] else 0
@@ -94,6 +94,13 @@ class ProfileRepository:
                     "UPDATE chunks SET embedding = %s, embedding_model = %s WHERE id = %s",
                     (vec, model_id, chunk_id),
                 )
+
+    async def chunk_strategies(self) -> dict[str, int]:
+        """Chunk counts per chunking strategy (more than one key, or a key other than the configured
+        strategy, means the index is out of date)."""
+        async with self.pool.connection() as conn:
+            cur = await conn.execute("SELECT chunk_strategy AS s, count(*) AS n FROM chunks GROUP BY 1")
+            return {r["s"]: int(r["n"]) for r in await cur.fetchall()}
 
     async def embedding_status(self) -> dict[str, int]:
         async with self.pool.connection() as conn:

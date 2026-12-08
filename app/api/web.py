@@ -29,6 +29,7 @@ API_PREFIXES = (
     "metrics",
     "models",
     "profile",
+    "readyz",
     "runs",
     "uploads",
 )

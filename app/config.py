@@ -42,6 +42,8 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql://copilot:copilot@localhost:5433/copilot"
     apply_migrations: bool = True
+    # GET /readyz (specs/014): how long the readiness probe waits for the database before answering 503
+    readyz_timeout_s: float = Field(default=2.0, gt=0)
 
     models_config_path: Path = ROOT / "config" / "models.yaml"
     model_profile: str | None = None

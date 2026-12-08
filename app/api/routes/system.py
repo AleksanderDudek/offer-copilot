@@ -1,11 +1,12 @@
-"""System routes: the UI shell, liveness (public), health, model configuration, audit trail."""
+"""System routes: the UI shell, liveness and readiness (public), health, model configuration, audit trail."""
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from fastapi import APIRouter, Query, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 from agentkit.llm.embeddings import get_embedder
 from app import audit
@@ -35,6 +36,22 @@ async def index(request: Request) -> FileResponse:
 async def healthz() -> dict[str, str]:
     """Liveness for probes: the process answers. No data, no dependencies, no authentication."""
     return {"status": "ok"}
+
+
+@public.get(
+    "/readyz",
+    responses={200: {"description": "The database answers."}, 503: {"description": "It does not (yet)."}},
+)
+async def readyz(request: Request) -> JSONResponse:
+    """Readiness for probes (specs/014 AC8): 200 when the database answers within ``READYZ_TIMEOUT_S``, 503 otherwise.
+    No authentication, so the body says nothing more; ``/health`` (with a key) has the details."""
+    try:
+        async with asyncio.timeout(request.app.state.settings.readyz_timeout_s):
+            async with request.app.state.pool.connection() as conn:
+                await conn.execute("SELECT 1")
+    except Exception:  # no pool yet, a refused connection, a timeout: all mean "do not send traffic here"
+        return JSONResponse({"status": "not ready"}, status_code=503)
+    return JSONResponse({"status": "ready"})
 
 
 @router.get("/audit")

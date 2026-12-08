@@ -1201,6 +1201,29 @@
         ]
       }
     },
+    "/readyz": {
+      "get": {
+        "description": "Readiness for probes (specs/014 AC8): 200 when the database answers within ``READYZ_TIMEOUT_S``, 503 otherwise.\nNo authentication, so the body says nothing more; ``/health`` (with a key) has the details.",
+        "operationId": "readyz_readyz_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "The database answers."
+          },
+          "503": {
+            "description": "It does not (yet)."
+          }
+        },
+        "summary": "Readyz",
+        "tags": [
+          "system"
+        ]
+      }
+    },
     "/runs": {
       "get": {
         "operationId": "list_runs_runs_get",

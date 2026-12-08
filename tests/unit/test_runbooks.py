@@ -13,7 +13,8 @@ import pytest
 import yaml
 
 from agentkit.llm.config import TaskConfig
-from app.config import ROOT, Settings
+from app.config import ROOT
+from tests.unit.doc_refs import resolve
 
 RUNBOOKS = ROOT / "docs" / "runbooks"
 PAGES = ["slow-run.md", "provider-errors.md", "mcp-errors.md", "run-backlog.md"]
@@ -38,22 +39,8 @@ def exists(kind: str, value: str) -> bool:
         return f'"{value}"' in python_sources("app", "agentkit")
     if kind == "log":
         return f'"{value}"' in python_sources("app", "agentkit", "mcp_servers")
-    if kind == "config":
-        file, _, dotted = value.partition("#")
-        node: Any = yaml_file(file)
-        for key in dotted.split("."):
-            if not isinstance(node, dict) or key not in node:
-                return False
-            node = node[key]
-        return True
-    if kind == "setting":
-        provider_envs = {
-            env
-            for p in yaml_file("config/models.yaml")["providers"].values()
-            for env in (p.get("api_key_env"), p.get("base_url_env"))
-            if env
-        }
-        return value.lower() in Settings.model_fields or value in provider_envs
+    if kind in ("config", "setting"):  # the same forms the governance documents use
+        return resolve(kind, value) is None
     if kind == "field":  # every part of the dotted path is a key the API writes
         sources = python_sources("app")
         return all(f'"{part}"' in sources for part in value.split("."))

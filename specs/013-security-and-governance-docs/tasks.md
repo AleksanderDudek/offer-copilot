@@ -7,7 +7,7 @@ tick the box and commit.
   `kg/build.py`, `evals/common.py` · test: `tests/unit/test_guardrails.py` (each of the four tasks: placeholders in
   the fake model's prompt, originals in the result; a skipped provider gets the text as is; `traced` unchanged) ·
   evals: graph ablation and injection (kg and guardrails changed)
-- [ ] **T2** — shared reference resolver · AC1 (negative cases) · `tests/unit/doc_refs.py`; `test_runbooks.py` takes
+- [x] **T2** — shared reference resolver · AC1 (negative cases) · `tests/unit/doc_refs.py`; `test_runbooks.py` takes
   `config` / `setting` from it · test: `tests/unit/test_doc_refs.py` (each kind resolves a good ref; fails, with a
   message, a renamed test, a nested function, a `live` test, an unconditionally skipped test, a non-test file, a
   document test, a missing file, an imported-not-defined name, a missing `Class.method`, a TS title that is not an

@@ -4,8 +4,10 @@
 #   make k8s-smoke    the smoke test against a running kind install
 #   make k8s-down     delete the kind cluster
 #   make helm-check   lint, render and validate the chart (kubeconform), chart tests
+#   make tf-check     format, validate, test (mock providers) and lint the Terraform module; creates nothing
 #
-# Pinned tools (CI installs the same versions): kind v0.33.0, Helm 4 (v4.3.3), kubeconform v0.8.0.
+# Pinned tools (CI installs the same versions): kind v0.33.0, Helm 4 (v4.3.3), kubeconform v0.8.0,
+# Terraform 1.17.3, tflint 0.66.0.
 
 SHELL := /bin/bash
 .SHELLFLAGS := -euo pipefail -c
@@ -24,8 +26,9 @@ HELM_ARGS ?=
 DOCKER_BUILD_ARGS ?=
 CONTEXT := kind-$(CLUSTER)
 SCHEMAS := deploy/helm/schemas/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json
+TF_DIR := deploy/terraform/gcp
 
-.PHONY: k8s-up k8s-smoke k8s-down helm-check
+.PHONY: k8s-up k8s-smoke k8s-down helm-check tf-check
 
 k8s-up:
 	@for tool in docker kind helm kubectl; do command -v $$tool > /dev/null || { echo "$$tool is required" >&2; exit 1; }; done
@@ -63,3 +66,14 @@ helm-check:
 	        -schema-location default -schema-location '$(SCHEMAS)' -; \
 	done
 	REQUIRE_HELM=1 uv run pytest -q tests/unit/test_helm_chart.py tests/unit/test_sync_chart_config.py
+
+tf-check:
+	@for tool in terraform tflint uv; do command -v $$tool > /dev/null || { echo "$$tool is required" >&2; exit 1; }; done
+	terraform -chdir='$(TF_DIR)' fmt -check -recursive
+	@# no backend: nothing is read from or written to a real state; the lock file pins the provider
+	terraform -chdir='$(TF_DIR)' init -backend=false -input=false -lockfile=readonly
+	terraform -chdir='$(TF_DIR)' validate
+	terraform -chdir='$(TF_DIR)' test
+	tflint --chdir='$(TF_DIR)' --init
+	tflint --chdir='$(TF_DIR)' --format=compact
+	uv run pytest -q tests/unit/test_terraform_contract.py

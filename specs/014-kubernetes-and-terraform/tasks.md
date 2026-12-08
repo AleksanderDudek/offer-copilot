@@ -36,7 +36,7 @@ pinned in the Makefile and the workflow.
   and record the outcome in `docs/deploy.md`; test: `tests/unit/test_makefile.py` (targets exist and call the
   scripts; `.api-key`, `.admin-token`, `.terraform/` and `*.tfstate*` are ignored by git and Docker; `secrets.sh`
   puts no value on a command line)
-- [ ] **T6** — Terraform GCP module (network, GKE with the DNS endpoint, Cloud SQL with the eval database, secrets,
+- [x] **T6** — Terraform GCP module (network, GKE with the DNS endpoint, Cloud SQL with the eval database, secrets,
   registry, bucket, workload IAM, GitHub federation and deployer) + `terraform test` with mock providers,
   `.tflint.hcl`, checkov skips with reasons, `make tf-check` · AC10 · tests: `deploy/terraform/gcp/tests/plan.tftest.hcl`,
   `tests/unit/test_terraform_contract.py` (`secret_keys` equals the chart's `externalSecrets.keys`; every

@@ -27,9 +27,19 @@ def recipe(target: str) -> str:
 def test_the_kubernetes_targets_exist_and_are_phony() -> None:
     phony = re.search(r"^\.PHONY:(.*)$", MAKEFILE, re.M)
     assert phony
-    for target in ("k8s-up", "k8s-smoke", "k8s-down", "helm-check"):
+    for target in ("k8s-up", "k8s-smoke", "k8s-down", "helm-check", "tf-check"):
         assert recipe(target).strip(), target
         assert target in phony.group(1).split(), target
+
+
+def test_tf_check_never_touches_a_real_backend_or_cloud() -> None:
+    check = recipe("tf-check")
+    for step in ("fmt -check -recursive", "validate", " test", "tflint", "test_terraform_contract.py"):
+        assert step in check, step
+    assert "init -backend=false" in check
+    assert "-lockfile=readonly" in check
+    for forbidden in ("apply", "plan", "destroy", "import"):
+        assert not re.search(rf"terraform[^\n]* {forbidden}\b", check), forbidden
 
 
 def test_k8s_up_builds_loads_installs_and_smokes() -> None:

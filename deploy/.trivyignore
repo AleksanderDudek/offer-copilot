@@ -1,0 +1,31 @@
+# trivy config deploy/ — accepted findings, one reason each (specs/014; tests/unit/test_deploy_scans.py checks
+# that every entry has a reason). checkov's skips are inline (#checkov:skip=…) and in deploy/.checkov.yaml.
+
+# Valkey and pgvector come from Docker Hub (official image, verified publisher), pinned by digest in values.yaml;
+# the app image itself comes from this project's Artifact Registry.
+KSV-0125
+
+# There is no IP endpoint to restrict: the control plane is reached through its DNS endpoint, which admits only
+# callers with IAM permission on the cluster (gke.tf).
+AVD-GCP-0061
+
+# The flagged rule is the explicit lowest-priority deny of all ingress (network.tf), not an allow.
+AVD-GCP-0074
+
+# Google-managed encryption for the files bucket; a customer-managed key adds a KMS key ring to run and rotate,
+# and the bucket is private with uniform access and Workload Identity only.
+AVD-GCP-0066
+
+# No CPU limits on purpose: CFS throttling stalls request handling and probes under bursts, while CPU requests
+# are set for scheduling (on Autopilot the requests are what is billed); memory limits are set everywhere.
+KSV-0011
+
+# The pods run as the image's own non-root user (uid/gid 1000, and 999 for Valkey and Postgres), with
+# runAsNonRoot, no privilege escalation, a read-only root and all capabilities dropped; the gcsfuse mount
+# options and the kind volumes are tied to those ids.
+KSV-0020
+KSV-0021
+
+# The chart's objects take their namespace from `helm --namespace` (the Makefile and the deploy job pass one,
+# copilot by default); trivy renders the chart without a namespace and so sees "default".
+KSV-0110

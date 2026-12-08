@@ -47,9 +47,11 @@ flowchart LR
   sends its connections to any replica, so a session id issued by one replica would be unknown to the next (the
   server answers 404). The servers use no session state (no notifications, sampling or elicitation; the trace
   context travels in each request's `_meta`). The HPA's minimum of 2 is for availability: the API is one client,
-  and HTTP keep-alive would pin its requests to the replicas it first reached, so the gateway's HTTP client
-  (`httpx_client_factory` of the adapter's connection) keeps an idle connection about 5 seconds; a new replica
-  then gets new connections as old ones close. Recorded in `docs/mcp-standards.md`.
+  and a Service balances connections, not requests, so reused connections would pin its calls to the replicas it
+  first reached. The gateway's HTTP client (`httpx_client_factory` of the adapter's connection) keeps no idle
+  connection: each call opens one, which costs far less inside the cluster than the call itself. (httpx's default
+  5-second idle expiry is not enough: under steady load a connection never idles.) Recorded in
+  `docs/mcp-standards.md`.
 - `templates/redis.yaml` — Valkey Deployment + Service, no persistence (`--save ""`), `/data` on an emptyDir.
 - `templates/postgres.yaml` — when `postgresql.enabled` (kind): pgvector StatefulSet with a PVC, `PGDATA` in a
   subdirectory of the mount (initdb refuses a non-empty directory, and a fresh volume can hold `lost+found`),
@@ -170,8 +172,8 @@ Third-party actions pinned to commit SHAs; `persist-credentials: false`; no othe
 - MCP: the HTTP transport is stateless; stdio is unchanged.
 - Python: `scripts/k8s_index.py` (env `API_URL`, `ADMIN_TOKEN`, `INDEX_EXTRACTOR`, `INDEX_TIMEOUT_S`) → exit 0 on
   `done`, 1 on `error` or timeout; `scripts/sync_chart_config.py [--check]`.
-- MCP client: `app/mcp_client.py::connections_from_settings` adds an `httpx_client_factory` with a short
-  keep-alive expiry to HTTP connections.
+- MCP client: `app/mcp_client.py::connections_from_settings` gives HTTP connections `per_request_http_client`
+  (the SDK's timeouts, no idle connections).
 - Make: `k8s-up`, `k8s-smoke`, `k8s-down`, `helm-check`, `tf-check`.
 - Secret keys (one Secret): `DATABASE_URL`, `MCP_AUTH_TOKEN`, `API_KEYS`, `ADMIN_TOKEN` (the API's admin endpoints;
   the index job), optional `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `GOOGLE_API_KEY`, `POSTGRES_PASSWORD` (kind),

@@ -122,6 +122,11 @@ SOAP is parsed with `defusedxml` (no entities, no external DTDs).
   sends the same token. Exactly one `Authorization` header is accepted; websocket connections are refused. A
   server bound beyond loopback **refuses to start** without a token (fail closed), so compose needs
   `MCP_AUTH_TOKEN` in `.env`.
+- **Stateless**: the HTTP app runs with `stateless_http=True` (`mcp_servers/common.py`), so no session lives on
+  the server and a Kubernetes Service may send any request to any replica. Tools therefore rely on no session
+  state: no server-to-client notifications, sampling or elicitation, and the trace context travels in each
+  request's `_meta`. The API's client (`app/mcp_client.py`) keeps no idle connection, so the Service, which
+  balances connections rather than requests, spreads the calls across replicas.
 - **Host check** (DNS-rebinding protection): loopback is always accepted; service names go in
   `MCP_ALLOWED_HOSTS` (`mcp-offers:*,…`; compose sets it). Unknown `Host` headers get `421`.
 - Why a shared token and not OAuth 2.1: these servers are called service-to-service inside one deployment, by one
@@ -151,7 +156,8 @@ span that joins the caller's trace through the W3C `traceparent` in the request 
 - Contract: a real stdio session per server (`tests/integration/test_mcp_stdio.py`,
   `test_legacy_ats.py::test_mcp_tools_over_stdio`): tool listed, schema fields, happy path, error path.
 - HTTP transport: a real FastMCP server under uvicorn — token, allowed host, refused host
-  (`tests/unit/test_mcp_auth.py`).
+  (`tests/unit/test_mcp_auth.py`); a session that crosses two server instances and a connection per request
+  (`tests/unit/test_mcp_http_replicas.py`).
 - Graph nodes call tools through `ToolGateway`; tests use `FakeTools` (`tests/graph_fakes.py`).
 
 ## Local legacy stack

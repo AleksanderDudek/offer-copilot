@@ -7,7 +7,7 @@ pinned in the Makefile and the workflow.
 - [x] **T1** — `GET /readyz` (`READYZ_TIMEOUT_S`), the Docker `HEALTHCHECK` on it · AC8 · `app/api/routes/system.py`,
   `app/config.py`, `Dockerfile` · test: `tests/unit/test_readyz.py` (200 with a working pool, 503 with a failing or
   slow one, no credentials needed, no error text in the body, not rate-limited, the image's healthcheck uses it)
-- [ ] **T1b** — stateless MCP HTTP transport; a connection per request from the gateway's HTTP client · AC4 ·
+- [x] **T1b** — stateless MCP HTTP transport; a connection per request from the gateway's HTTP client · AC4 ·
   `mcp_servers/common.py::http_app`, `app/mcp_client.py`, `docs/mcp-standards.md` · tests:
   `tests/unit/test_mcp_http_replicas.py` (a client session opened on one server instance calls a tool on a second
   instance; a stateful server would refuse it; the API's client opens a connection per request where a pooled one

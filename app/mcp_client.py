@@ -9,16 +9,44 @@ import os
 import sys
 from typing import Any
 
+import httpx
+
 from agentkit.mcp import MCPToolGateway, ToolCallError, ToolGateway
 from app.config import Settings
 
-__all__ = ["SERVERS", "MCPToolGateway", "ToolCallError", "ToolGateway", "connections_from_settings"]
+__all__ = [
+    "SERVERS",
+    "MCPToolGateway",
+    "ToolCallError",
+    "ToolGateway",
+    "connections_from_settings",
+    "per_request_http_client",
+]
 
 SERVERS = {
     "offers": "mcp_servers.offers.server",
     "profile_kb": "mcp_servers.profile_kb.server",
     "tracker": "mcp_servers.tracker.server",
 }
+
+
+def per_request_http_client(
+    headers: dict[str, str] | None = None,
+    timeout: httpx.Timeout | None = None,
+    auth: httpx.Auth | None = None,
+) -> httpx.AsyncClient:
+    """The MCP SDK's HTTP client (same timeouts), but keeping no idle connection: each request opens its own.
+
+    The API is the MCP servers' only client and its gateway holds one session per server for the process's life.
+    Behind a Kubernetes Service, connections are balanced, not requests, so reused connections would keep every
+    call on the replicas the API reached first and a replica the autoscaler adds would get none (specs/014 AC4).
+    A new connection inside the cluster costs far less than the tool call it carries."""
+    return httpx.AsyncClient(
+        headers=headers,
+        timeout=timeout or httpx.Timeout(30.0, read=300.0),
+        auth=auth,
+        limits=httpx.Limits(max_keepalive_connections=0),
+    )
 
 
 def connections_from_settings(settings: Settings, env: dict[str, str] | None = None) -> dict[str, Any]:
@@ -34,7 +62,12 @@ def connections_from_settings(settings: Settings, env: dict[str, str] | None = N
             else None
         )
         return {
-            name: {"transport": "streamable_http", "url": url, **({"headers": headers} if headers else {})}
+            name: {
+                "transport": "streamable_http",
+                "url": url,
+                "httpx_client_factory": per_request_http_client,
+                **({"headers": headers} if headers else {}),
+            }
             for name, url in urls.items()
         }
     child_env = {**os.environ, **(env or {})}

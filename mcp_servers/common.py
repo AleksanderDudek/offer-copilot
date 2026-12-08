@@ -190,6 +190,11 @@ def transport_security(allowed_hosts: str) -> TransportSecuritySettings:
 
 
 def http_app(server: FastMCP[Any], token: str | None) -> Any:
+    """The streamable HTTP app, stateless: the API's gateway keeps one long-lived session per server, and behind a
+    Kubernetes Service its requests reach any replica, which would not know a session id another replica issued.
+    The servers keep no session state (no notifications, sampling or elicitation; the trace context travels in
+    each request's ``_meta``), so nothing is lost."""
+    server.settings.stateless_http = True
     app = server.streamable_http_app()
     return BearerAuth(app, token) if token else app
 

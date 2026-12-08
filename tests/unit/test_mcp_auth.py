@@ -19,7 +19,7 @@ from mcp.client.streamable_http import streamable_http_client
 from mcp.server.fastmcp import FastMCP
 
 from app.config import Settings
-from app.mcp_client import connections_from_settings
+from app.mcp_client import connections_from_settings, per_request_http_client
 from mcp_servers.common import BearerAuth, http_app, transport_security
 
 
@@ -76,8 +76,10 @@ def test_client_sends_the_token_over_http_only() -> None:
     assert http["offers"]["headers"] == {"Authorization": "Bearer t0ken-for-tests"}
     plain = connections_from_settings(Settings(_env_file=None, mcp_transport="streamable_http"))
     assert "headers" not in plain["offers"]
+    assert {c["httpx_client_factory"] for c in plain.values()} == {per_request_http_client}  # specs/014 AC4
     stdio = connections_from_settings(Settings(_env_file=None), {})
     assert stdio["offers"]["transport"] == "stdio"
+    assert "httpx_client_factory" not in stdio["offers"]
 
 
 def test_transport_security_from_settings() -> None:

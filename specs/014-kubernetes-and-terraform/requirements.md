@@ -45,8 +45,9 @@ providers: no cloud credentials anywhere.
   Secret; and each server's `MCP_ALLOWED_HOSTS` names its Service. Because a Service spreads connections over the
   replicas, the HTTP transport keeps no session on the server: given a client session opened against one server
   instance, when it calls a tool on a second instance of the same server, then the call succeeds (a test runs two
-  instances in process). The gateway's HTTP client keeps an idle connection at most a few seconds, so a replica the
-  HPA adds receives new connections; the HPA's minimum of 2 is for availability first.
+  instances in process). The gateway's HTTP client keeps no idle connection, so each call opens its own and the
+  Service spreads calls across replicas, a new one included (a test counts the connections); the HPA's minimum of
+  2 is for availability first.
 - **AC5 (network policies)** — Given the chart, when it renders, then a policy denies ingress to every chart pod by
   default; MCP pods admit traffic only from API pods (and the index job does not reach them); Redis admits only the
   API; the in-cluster Postgres (kind) admits only the app's pods and jobs; the API admits traffic on its port. On

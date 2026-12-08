@@ -6,6 +6,10 @@ image:
   tag: ""                  # set by the pipeline: --set image.tag=$GITHUB_SHA
   pullPolicy: IfNotPresent
 
+# The pipeline builds the image with --build-arg PRELOAD_EMBEDDINGS=1: pods start without downloading the model
+embeddings:
+  preloaded: true
+
 serviceAccount:
   annotations:
     iam.gke.io/gcp-service-account: offer-copilot-workload@example-project.iam.gserviceaccount.com

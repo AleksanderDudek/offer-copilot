@@ -1,0 +1,232 @@
+# Chart, Terraform and policy checks on every pull request and push to main; a kind install on pull requests that
+# change what runs in the cluster; and on main, a keyless deploy to staging on GKE (specs/014, docs/deploy.md).
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  # a newer push to a pull request cancels its older run; every push to main runs to the end
+  group: deploy-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # The same versions as the Makefile's header and the local tools (docs/deploy.md)
+  HELM_VERSION: v4.3.3
+  KUBECONFORM_VERSION: v0.8.0
+  KUBECONFORM_SHA256: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883 # linux-amd64
+  KIND_VERSION: v0.33.0
+  TERRAFORM_VERSION: 1.17.3
+  TFLINT_VERSION: v0.66.0
+  CHECKOV_VERSION: 3.4.14
+  # Run from the image pinned by digest, not through an action whose tags can be moved
+  TRIVY_IMAGE: docker.io/aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+  RELEASE: offer-copilot
+  NAMESPACE: copilot
+
+jobs:
+  chart:
+    runs-on: ubuntu-latest
+    env:
+      REQUIRE_HELM: "1"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+        with:
+          enable-cache: true
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
+          checksum-policy: required
+      - name: Install kubeconform
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSLo "$RUNNER_TEMP/kubeconform.tar.gz" \
+            "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz"
+          echo "${KUBECONFORM_SHA256}  $RUNNER_TEMP/kubeconform.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/kubeconform.tar.gz" -C "$RUNNER_TEMP/bin" kubeconform
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - run: uv sync --frozen
+      # helm lint, template + kubeconform for each values file, and the chart tests with REQUIRE_HELM=1
+      - run: make helm-check
+
+  terraform:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+        with:
+          enable-cache: true
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+      - uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6.3.2
+        with:
+          tflint_version: ${{ env.TFLINT_VERSION }}
+      - run: uv sync --frozen
+      # fmt, validate, `terraform test` against mock providers, tflint: no backend, no cloud credentials
+      - run: make tf-check
+        env:
+          GITHUB_TOKEN: ${{ github.token }} # tflint --init fetches its Google ruleset from GitHub releases
+
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
+          checksum-policy: required
+      # Every skipped check carries its reason (tests/unit/test_deploy_scans.py)
+      - name: checkov (chart and Terraform)
+        run: uvx "checkov==${CHECKOV_VERSION}" -d deploy --config-file deploy/.checkov.yaml
+      - name: trivy config (chart and Terraform)
+        run: >-
+          docker run --rm -v "$PWD:/src:ro" -w /src "$TRIVY_IMAGE" config --quiet --exit-code 1
+          --ignorefile deploy/.trivyignore deploy/
+
+  changes:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    outputs:
+      kind: ${{ steps.paths.outputs.kind }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 2 # the pull request's merge commit and its first parent, the base branch
+      - id: paths
+        name: Does the change touch what runs in the cluster?
+        run: |
+          changed="$(git diff --name-only HEAD^1 HEAD)"
+          if grep -qE '^(deploy/|app/|agentkit/|kg/|retrieval/|mcp_servers/|config/|db/|scripts/|Dockerfile$|\.dockerignore$|Makefile$|pyproject\.toml$|uv\.lock$|\.github/workflows/deploy\.yml$)' <<< "$changed"; then
+            echo "kind=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "kind=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  kind:
+    needs: changes
+    if: needs.changes.outputs.kind == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          version: ${{ env.KIND_VERSION }}
+          install_only: true # make k8s-up creates the cluster from deploy/kind/cluster.yaml
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
+          checksum-policy: required
+      # cluster, image, Secret (generated values, no provider keys), chart, then the smoke test
+      - run: make k8s-up
+        env:
+          HELM_ARGS: --set embeddings.model=hash:256 # no model download in CI
+      - name: Cluster state on failure
+        if: failure()
+        run: |
+          kubectl --context kind-offer-copilot -n "$NAMESPACE" get pods,jobs,events -o wide || true
+          kubectl --context kind-offer-copilot -n "$NAMESPACE" logs deploy/offer-copilot-api --all-containers --tail=200 || true
+
+  staging:
+    # Repository variables (not environment variables): a job's `if` is evaluated before its environment is entered
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main'
+      && vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
+    needs: [chart, terraform, scan]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: staging
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write # the GitHub OIDC token, exchanged for the deployer's short-lived credentials
+    env:
+      IMAGE_REPOSITORY: ${{ vars.IMAGE_REPOSITORY }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      # Workload Identity Federation: no service account key exists (deploy/terraform/gcp/github.tf)
+      - id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOYER_SERVICE_ACCOUNT }}
+          token_format: access_token
+      - name: Log in to Artifact Registry
+        env:
+          TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: printf '%s' "$TOKEN" | docker login -u oauth2accesstoken --password-stdin "https://${IMAGE_REPOSITORY%%/*}"
+      - name: Build and push the image (the embedding model baked in)
+        run: |
+          image="$IMAGE_REPOSITORY:$GITHUB_SHA"
+          # tags are immutable in the registry: a re-run deploys the image the first run pushed
+          if docker manifest inspect "$image" > /dev/null 2>&1; then
+            echo "$image already exists"
+          else
+            docker build --build-arg PRELOAD_EMBEDDINGS=1 -t "$image" .
+            docker push "$image"
+          fi
+      # The control plane's DNS endpoint: reached through Google's front end with IAM, no IP allowlist
+      - uses: google-github-actions/get-gke-credentials@3da1e46a907576cefaa90c484278bb5b259dd395 # v3.0.0
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          cluster_name: ${{ vars.GKE_CLUSTER }}
+          location: ${{ vars.GKE_LOCATION }}
+          use_dns_based_endpoint: true
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
+          checksum-policy: required
+      - name: helm upgrade (rolled back if the release does not become ready)
+        env:
+          HELM_VALUES_GKE: ${{ vars.HELM_VALUES_GKE }} # terraform output -raw helm_values
+        run: |
+          printf '%s\n' "$HELM_VALUES_GKE" > "$RUNNER_TEMP/values-staging.yaml"
+          helm upgrade --install "$RELEASE" deploy/helm/offer-copilot --namespace "$NAMESPACE" \
+            -f deploy/helm/offer-copilot/values-gke.yaml -f "$RUNNER_TEMP/values-staging.yaml" \
+            --set image.tag="$GITHUB_SHA" --rollback-on-failure --wait --timeout 20m
+      - name: Summary
+        run: |
+          {
+            echo "### Staging: $RELEASE in $NAMESPACE"
+            echo "Image \`$IMAGE_REPOSITORY:$GITHUB_SHA\`"
+            echo '```'
+            kubectl -n "$NAMESPACE" get deploy,pods
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Log out of Artifact Registry
+        if: always()
+        run: docker logout "https://${IMAGE_REPOSITORY%%/*}" || true
+
+  staging-not-configured:
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main'
+      && vars.GCP_WORKLOAD_IDENTITY_PROVIDER == ''
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - run: >-
+          echo "::warning title=Staging not configured::main was not deployed: set the repository variables from
+          'terraform output github_variables' and HELM_VALUES_GKE (docs/deploy.md)."

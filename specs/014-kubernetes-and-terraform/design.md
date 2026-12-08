@@ -148,11 +148,13 @@ Identity binding for the chart's KSA; no Cloud SQL role, the app connects by pri
 `github.tf` (a Workload Identity pool and an OIDC provider for `token.actions.githubusercontent.com` with
 `attribute_condition` on `assertion.repository`, `assertion.ref == "refs/heads/main"` and `assertion.environment
 == "staging"`; a deployer service account the provider's principal may impersonate, with
-`artifactregistry.writer` on the repository and `container.developer` on the project), `outputs.tf` (the provider
-name and deployer email for the pipeline's variables, the static address, and `helm_values`: a YAML document with
-the image repository, the workload service account, the bucket, the Ingress address and name, the project and
-the forwarded ranges, for `helm -f`), `.tflint.hcl` (google ruleset),
-`tests/plan.tftest.hcl` (`mock_provider "google"`, `command = plan`, the assertions of AC10). Checkov skips, each
+`artifactregistry.writer` on the repository and `container.developer` on the project), `outputs.tf` (`github_variables`:
+the pipeline's repository variables — project, provider name, deployer email, cluster and location, image
+repository; the static address; and `helm_values`: a YAML document with the image repository, the workload service
+account, the bucket, the Ingress address and name, the project and the forwarded ranges, for `helm -f`),
+`.tflint.hcl` (google ruleset), `.terraform.lock.hcl` (committed, hashes for linux and darwin on amd64 and arm64),
+`tests/plan.tftest.hcl` (`mock_provider "google"` with `mock_resource` defaults; runs use `command = apply`,
+which against mock providers creates nothing, so computed values can be asserted; the assertions of AC10). Checkov skips, each
 with a reason, as `#checkov:skip=` comments next to the resource.
 
 ### Pipeline `.github/workflows/deploy.yml`
@@ -161,17 +163,24 @@ Triggers: every pull request and push to `main`. Jobs:
   (setup-terraform, setup-tflint, `make tf-check`), `scan` (checkov on `deploy/` with the chart's skip file
   `deploy/.checkov.yaml`, `trivy config deploy/` with `deploy/.trivyignore`; every skip carries a reason, checked
   by a test). These always run, so the deploy job's dependencies are never skipped.
-- `changes` + `kind`: a paths check (`deploy/**`, `Dockerfile`, `app/**`, `mcp_servers/**`, `config/**`, the
-  workflow) gates the kind job on pull requests (kind-action + `make k8s-up` with `HELM_ARGS` as above).
+- `changes` + `kind`: a paths check on the pull request's merge commit against its first parent (`deploy/`,
+  `Dockerfile`, `.dockerignore`, `app/`, `agentkit/`, `kg/`, `retrieval/`, `mcp_servers/`, `config/`, `db/`,
+  `scripts/`, `Makefile`, `pyproject.toml`, `uv.lock`, the workflow) gates the kind job on pull requests
+  (kind-action installs kind only; `make k8s-up` with `HELM_ARGS` as above).
 - `staging`: push to `main` only, `needs: [chart, terraform, scan]`, `environment: staging`, `concurrency: {group:
   deploy-staging, cancel-in-progress: false}`, `if: vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''`;
   `permissions: {contents: read, id-token: write}`; google-github-actions/auth with Workload Identity Federation
-  as the deployer service account, build and push to Artifact Registry, get GKE credentials through the DNS
-  endpoint, `helm upgrade --install --rollback-on-failure --wait --timeout 20m -f values-gke.yaml --set
-  image.tag=$GITHUB_SHA`.
+  as the deployer service account, build (`--build-arg PRELOAD_EMBEDDINGS=1`; `values-gke.yaml` sets
+  `embeddings.preloaded`) and push to Artifact Registry unless the commit's tag already exists (tags are
+  immutable, so a re-run reuses the image), get GKE credentials through the DNS endpoint, `helm upgrade --install
+  --rollback-on-failure --wait --timeout 20m -f values-gke.yaml -f <HELM_VALUES_GKE> --set image.tag=$GITHUB_SHA`.
+  The GCP settings are repository variables (a job's `if` cannot read environment variables), copied from the
+  Terraform outputs `github_variables` and `helm_values`.
 - `staging-not-configured`: push to `main` when the variable is empty; one step that prints a `::warning::`.
 
-Third-party actions pinned to commit SHAs; `persist-credentials: false`; no other job has `id-token: write`.
+Third-party actions pinned to commit SHAs (GitHub's own `actions/*` by major tag, as in the other workflows);
+trivy from its image pinned by digest, kubeconform by checksum; `persist-credentials: false`; no other job has
+`id-token: write`.
 
 ## Interfaces
 - HTTP: `GET /readyz` → 200 `{"status": "ready"}` | 503 `{"status": "not ready"}`; public, no rate limit.

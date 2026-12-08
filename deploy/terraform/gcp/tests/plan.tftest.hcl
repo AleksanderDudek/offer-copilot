@@ -217,6 +217,14 @@ run "helm_values" {
     condition     = startswith(yamldecode(output.helm_values).api.forwardedAllowIps, "130.211.0.0/22,35.191.0.0/16,")
     error_message = "uvicorn trusts the load balancer's ranges and address only"
   }
+  assert {
+    condition     = output.github_variables.IMAGE_REPOSITORY == yamldecode(output.helm_values).image.repository
+    error_message = "the pipeline pushes to the repository the chart pulls from"
+  }
+  assert {
+    condition     = output.github_variables.GCP_DEPLOYER_SERVICE_ACCOUNT == google_service_account.deployer.email
+    error_message = "the pipeline impersonates the deployer"
+  }
 }
 
 run "refuses_a_malformed_repository" {

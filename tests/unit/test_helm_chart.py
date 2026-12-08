@@ -251,6 +251,8 @@ def test_the_model_cache_is_a_volume_unless_the_image_has_the_model() -> None:
     assert "/models" in {m["mountPath"] for m in api["volumeMounts"]}
     pre = env_of(api_container(render("default", "--set", "embeddings.preloaded=true")))
     assert pre["FASTEMBED_CACHE_DIR"] == "/opt/models" and pre["HF_HUB_OFFLINE"] == "1"
+    # GKE runs the pipeline's image, built with PRELOAD_EMBEDDINGS=1 (tests/unit/test_workflows.py)
+    assert env_of(api_container(render("gke")))["FASTEMBED_CACHE_DIR"] == "/opt/models"
     dockerfile = (ROOT / "Dockerfile").read_text()
     assert "ARG PRELOAD_EMBEDDINGS=0" in dockerfile and "/opt/models" in dockerfile
 

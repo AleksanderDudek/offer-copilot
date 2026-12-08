@@ -98,8 +98,9 @@ providers: no cloud credentials anywhere.
 - **AC11 (pipeline)** — Given `.github/workflows/deploy.yml`, when its test runs (`tests/unit/test_workflows.py`),
   then on every pull request and every push to `main` the workflow lints, renders and tests the chart with
   `REQUIRE_HELM=1`, checks the Terraform (fmt, validate, test, tflint) and scans `deploy/` with checkov and
-  `trivy config` (each skip carries a reason, checked by a test); on pull requests that touch `deploy/`, the
-  `Dockerfile`, `app/`, `mcp_servers/`, `config/` or the workflow it runs `make k8s-up` on kind; and on a push to
+  `trivy config` (each skip carries a reason, checked by a test); on pull requests that touch what the image or
+  the cluster runs (`deploy/`, the `Dockerfile`, the Python packages, `config/`, `db/`, `scripts/`, the dependencies,
+  the `Makefile` or the workflow) it runs `make k8s-up` on kind; and on a push to
   `main`, after the chart, Terraform and scan jobs, a `staging` job (GitHub environment `staging`, one deploy at a
   time) builds and pushes the image to Artifact Registry and runs `helm upgrade --install --rollback-on-failure` on
   staging through keyless OIDC (Workload Identity Federation, no JSON key), only when the GCP variables exist; when

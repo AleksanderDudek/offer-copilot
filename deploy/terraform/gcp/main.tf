@@ -7,6 +7,8 @@ locals {
   workload_principal = "serviceAccount:${var.project_id}.svc.id.goog[${var.namespace}/${var.name}]"
   # Google front ends: the load balancer's health checks and proxied requests come from these ranges
   google_front_ends = ["130.211.0.0/22", "35.191.0.0/16"]
+  # The pipeline pushes the app image here, tagged with the commit SHA
+  image_repository = "${var.region}-docker.pkg.dev/${var.project_id}/${google_artifact_registry_repository.app.repository_id}/offer-copilot"
 }
 
 resource "google_project_service" "apis" {

@@ -41,7 +41,7 @@ pinned in the Makefile and the workflow.
   `.tflint.hcl`, checkov skips with reasons, `make tf-check` · AC10 · tests: `deploy/terraform/gcp/tests/plan.tftest.hcl`,
   `tests/unit/test_terraform_contract.py` (`secret_keys` equals the chart's `externalSecrets.keys`; every
   `#checkov:skip` has a reason); run fmt, validate, test, tflint, checkov, trivy config locally
-- [ ] **T7** — `.github/workflows/deploy.yml`, chart policy skip files (`deploy/.checkov.yaml`, `deploy/.trivyignore`) ·
+- [x] **T7** — `.github/workflows/deploy.yml`, chart policy skip files (`deploy/.checkov.yaml`, `deploy/.trivyignore`) ·
   AC11 · tests: `tests/unit/test_workflows.py` (checks on every PR and push; kind gated by paths; staging only on
   push to main, after chart, terraform and scan, in the `staging` environment with a concurrency group, only with
   the GCP variables, a separate warning job otherwise; OIDC permissions only on the staging job;

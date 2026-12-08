@@ -5,7 +5,7 @@ output "cluster" {
 
 output "image_repository" {
   description = "Where the deploy workflow pushes the image."
-  value       = "${var.region}-docker.pkg.dev/${var.project_id}/${google_artifact_registry_repository.app.repository_id}/offer-copilot"
+  value       = local.image_repository
 }
 
 output "workload_identity_provider" {
@@ -40,7 +40,7 @@ output "database" {
 output "helm_values" {
   description = "Values for helm -f, after values-gke.yaml (GitHub variable HELM_VALUES_GKE)."
   value = yamlencode({
-    image          = { repository = "${var.region}-docker.pkg.dev/${var.project_id}/${google_artifact_registry_repository.app.repository_id}/offer-copilot" }
+    image          = { repository = local.image_repository }
     serviceAccount = { annotations = { "iam.gke.io/gcp-service-account" = google_service_account.workload.email } }
     persistence    = { gcsfuse = { bucket = google_storage_bucket.files.name } }
     api            = { forwardedAllowIps = join(",", concat(local.google_front_ends, [google_compute_global_address.ingress.address])) }
@@ -51,4 +51,16 @@ output "helm_values" {
       keys   = [for k in var.secret_keys : k if k != "EVAL_DATABASE_URL"]
     }
   })
+}
+
+output "github_variables" {
+  description = "Repository variables for .github/workflows/deploy.yml (a job's `if` cannot read environment variables)."
+  value = {
+    GCP_PROJECT_ID                 = var.project_id
+    GCP_WORKLOAD_IDENTITY_PROVIDER = google_iam_workload_identity_pool_provider.github.name
+    GCP_DEPLOYER_SERVICE_ACCOUNT   = google_service_account.deployer.email
+    GKE_CLUSTER                    = google_container_cluster.main.name
+    GKE_LOCATION                   = google_container_cluster.main.location
+    IMAGE_REPOSITORY               = local.image_repository
+  }
 }

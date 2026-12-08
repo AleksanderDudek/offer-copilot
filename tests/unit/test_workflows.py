@@ -109,3 +109,117 @@ def test_no_input_or_event_text_is_spliced_into_a_shell_command(path: Path) -> N
             path.name,
             step.get("run"),
         )
+
+
+# specs/014 AC11: deploy.yml
+DEPLOY = ROOT / ".github" / "workflows" / "deploy.yml"
+
+
+def run_text(job: dict[str, Any]) -> str:
+    return "\n".join(step.get("run", "") for step in job.get("steps", []))
+
+
+def condition(job: dict[str, Any]) -> str:
+    return " ".join(str(job.get("if", "")).split())
+
+
+def test_deploy_checks_run_on_every_pull_request_and_push_to_main() -> None:
+    workflow = load(DEPLOY)
+    triggers = workflow.get("on") or workflow.get(True)  # YAML 1.1 reads a bare `on` as True
+    assert triggers["push"] == {"branches": ["main"]}
+    assert "pull_request" in triggers
+    assert not (triggers["pull_request"] or {}).get("paths"), "the checks run on every pull request"
+    jobs = workflow["jobs"]
+    for name in ("chart", "terraform", "scan"):
+        assert "if" not in jobs[name], f"{name} always runs, so the staging job's needs are never skipped"
+    assert "make helm-check" in run_text(jobs["chart"])
+    assert jobs["chart"]["env"]["REQUIRE_HELM"] == "1"
+    assert "make tf-check" in run_text(jobs["terraform"])
+    scan = run_text(jobs["scan"])
+    assert "-d deploy --config-file deploy/.checkov.yaml" in scan
+    assert "config" in scan and "--ignorefile deploy/.trivyignore deploy/" in scan and "--exit-code 1" in scan
+    assert "@sha256:" in workflow["env"]["TRIVY_IMAGE"], "trivy runs from an image pinned by digest"
+
+
+def test_deploy_installs_the_tools_and_names_the_release_the_makefile_does() -> None:
+    env = load(DEPLOY)["env"]
+    makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
+    header = makefile.split("SHELL :=")[0]
+    for key in ("HELM_VERSION", "KUBECONFORM_VERSION", "KIND_VERSION", "TERRAFORM_VERSION", "TFLINT_VERSION"):
+        assert str(env[key]).removeprefix("v") in header, key
+    for key in ("RELEASE", "NAMESPACE"):
+        assert re.search(rf"^{key} \?= {re.escape(env[key])}$", makefile, re.M), key
+    assert re.fullmatch(r"[0-9a-f]{64}", env["KUBECONFORM_SHA256"])
+
+
+def test_kind_runs_on_pull_requests_that_change_what_runs_in_the_cluster() -> None:
+    jobs = load(DEPLOY)["jobs"]
+    assert condition(jobs["changes"]) == "github.event_name == 'pull_request'"
+    kind = jobs["kind"]
+    assert kind["needs"] == "changes"
+    assert condition(kind) == "needs.changes.outputs.kind == 'true'"
+    step = next(s for s in kind["steps"] if "make k8s-up" in s.get("run", ""))
+    assert "--set embeddings.model=hash:256" in step["env"]["HELM_ARGS"], "no model download in CI"
+    pattern = re.search(r"grep -qE '([^']+)'", run_text(jobs["changes"]))
+    assert pattern
+    touches = re.compile(pattern.group(1))
+    for path in (
+        "deploy/helm/offer-copilot/values.yaml",
+        "Dockerfile",
+        "app/main.py",
+        "mcp_servers/offers/server.py",
+        "config/models.yaml",
+        "uv.lock",
+        "scripts/migrate.py",
+        ".github/workflows/deploy.yml",
+    ):
+        assert touches.search(path), path
+    for path in ("docs/deploy.md", "README.md", "web/src/app/page.tsx", "tests/unit/test_workflows.py"):
+        assert not touches.search(path), path
+
+
+def test_staging_deploys_main_keylessly_after_the_checks() -> None:
+    jobs = load(DEPLOY)["jobs"]
+    staging = jobs["staging"]
+    when = condition(staging)
+    assert "github.event_name == 'push'" in when and "github.ref == 'refs/heads/main'" in when
+    assert "vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''" in when
+    assert set(staging["needs"]) == {"chart", "terraform", "scan"}
+    assert staging["environment"] == "staging"
+    assert staging["concurrency"] == {"group": "deploy-staging", "cancel-in-progress": False}
+    assert staging["permissions"] == {"contents": "read", "id-token": "write"}
+
+    uses = {str(s.get("uses", "")).split("@")[0]: s for s in staging["steps"] if s.get("uses")}
+    auth = uses["google-github-actions/auth"]["with"]
+    assert {"workload_identity_provider", "service_account"} <= set(auth)
+    assert "credentials_json" not in auth, "Workload Identity Federation, no service account key"
+    assert uses["google-github-actions/get-gke-credentials"]["with"]["use_dns_based_endpoint"] is True
+
+    runs = run_text(staging)
+    assert "--build-arg PRELOAD_EMBEDDINGS=1" in runs, "values-gke.yaml sets embeddings.preloaded"
+    helm = next(line for line in runs.replace("\\\n", " ").splitlines() if "helm upgrade" in line)
+    for flag in (
+        "--install",
+        "--rollback-on-failure",
+        "--wait",
+        '--set image.tag="$GITHUB_SHA"',
+        "values-gke.yaml",
+    ):
+        assert flag in helm, flag
+    assert "--atomic" not in runs, "Helm 4 renamed it --rollback-on-failure"
+
+    warning = jobs["staging-not-configured"]
+    assert "vars.GCP_WORKLOAD_IDENTITY_PROVIDER == ''" in condition(warning)
+    assert "::warning" in run_text(warning)
+    assert warning["permissions"] == {}
+
+
+def test_deploy_holds_no_stored_credential_and_only_staging_gets_an_oidc_token() -> None:
+    workflow = load(DEPLOY)
+    assert "secrets." not in DEPLOY.read_text(encoding="utf-8")
+    assert workflow["permissions"] == {"contents": "read"}
+    oidc = [name for name, job in workflow["jobs"].items() if (job.get("permissions") or {}).get("id-token")]
+    assert oidc == ["staging"]
+    for step in steps(workflow):
+        if str(step.get("uses", "")).startswith("actions/checkout"):
+            assert step["with"]["persist-credentials"] is False

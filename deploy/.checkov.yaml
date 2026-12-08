@@ -1,0 +1,35 @@
+# checkov -d deploy --config-file deploy/.checkov.yaml — the chart's accepted findings, one reason each
+# (specs/014; tests/unit/test_deploy_scans.py checks that every skipped check has a reason). The Terraform
+# module's skips are inline (#checkov:skip=ID:reason), next to the resource they are about.
+#
+# Secret scanning is not repeated here: ci.yml runs trivy's secret scanner over the whole repository and the
+# pre-commit hook scans every commit.
+framework:
+  - helm
+  - terraform
+skip-path:
+  - deploy/helm/schemas
+  - \.terraform
+compact: true
+quiet: true
+skip-check:
+  # No CPU limits on purpose: CFS throttling stalls request handling and probes under bursts, while CPU requests
+  # are set for scheduling (on Autopilot the requests are what is billed); memory limits are set everywhere.
+  - CKV_K8S_11
+  # The pods run as the image's own non-root user (uid 1000; 999 for Valkey and Postgres), with runAsNonRoot,
+  # no privilege escalation, a read-only root and all capabilities dropped; the gcsfuse mount options and the
+  # kind volumes are tied to those ids.
+  - CKV_K8S_40
+  # The chart's objects take their namespace from `helm --namespace` (copilot in the Makefile and the deploy
+  # job); checkov renders the chart without one.
+  - CKV_K8S_21
+  # The app image's tag is the commit SHA in an Artifact Registry repository with immutable tags (registry.tf),
+  # so a tag names one image; Valkey and pgvector are pinned by digest in values.yaml.
+  - CKV_K8S_43
+  # With immutable tags IfNotPresent pulls each image once per node; Always would add a registry round trip to
+  # every pod start and make restarts depend on the registry.
+  - CKV_K8S_15
+  # The app reads its settings, secrets included, from the environment (pydantic-settings); the values are never
+  # logged, and each container gets only the keys it needs (one secretKeyRef per key; the provider keys only on
+  # the API and the evals job).
+  - CKV_K8S_35

@@ -2,7 +2,7 @@
 
 - [x] **T1** — `web/` scaffold (Next.js, TS strict, lint, Vitest), `scripts/export_openapi.py`, generated client,
   `lib/api.ts`, `lib/sse.ts`, `lib/run.ts` · AC3, AC8, AC10 (tests: `web/src/lib/*.test.ts`)
-- [ ] **T2** — serving the export from FastAPI (`WEB_DIR`, fallback to the bundled UI) · AC10
+- [x] **T2** — serving the export from FastAPI (`WEB_DIR`, fallback to the bundled UI) · AC10
   (tests: `tests/unit/test_web_serving.py`)
 - [ ] **T3** — pages: home (health hints, form, estimate), run (timeline, match, live draft, editor, triage,
   decisions, result, print), history, tracker, profile, dashboard, key dialog · AC1–AC9

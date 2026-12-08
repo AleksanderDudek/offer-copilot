@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Query, Request
@@ -11,7 +12,7 @@ from agentkit.llm.embeddings import get_embedder
 from app import audit
 from app.api.deps import Guard
 from app.api.models_view import models_view
-from app.config import ROOT
+from app.config import ROOT, Settings
 from app.mcp_client import MCPToolGateway
 from retrieval.config import get_retrieval_config
 
@@ -21,9 +22,17 @@ public = APIRouter(tags=["system"])
 router = APIRouter(tags=["system"], dependencies=[Guard])
 
 
+def web_index(settings: Settings) -> Path | None:
+    """The built web UI's entry page, if there is a build (``WEB_DIR``)."""
+    page = settings.web_dir / "index.html"
+    return page if page.is_file() else None
+
+
 @public.get("/", include_in_schema=False)
-async def index() -> FileResponse:
-    return FileResponse(STATIC / "index.html", media_type="text/html")
+async def index(request: Request) -> FileResponse:
+    """The web UI (``web/``, built) or, without a build, the bundled single-page UI."""
+    page = web_index(request.app.state.settings) or STATIC / "index.html"
+    return FileResponse(page, media_type="text/html")
 
 
 @public.get("/healthz")

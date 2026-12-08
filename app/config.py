@@ -57,6 +57,9 @@ class Settings(BaseSettings):
     taxonomy_path: Path = ROOT / "data" / "taxonomy" / "skills.yaml"
     # Uploaded files (offers, profile documents): local blob store root; Azure Blob arrives with stage 16.
     uploads_dir: Path = ROOT / "data" / "uploads"
+    # The web UI (specs/011): the static export of web/ (`pnpm build`). Served at `/` when it holds an index.html;
+    # otherwise `/` serves the bundled single-page UI (app/api/static).
+    web_dir: Path = ROOT / "web" / "out"
 
     mcp_transport: Literal["stdio", "streamable_http"] = "stdio"
     mcp_offers_url: str = "http://localhost:8101/mcp"

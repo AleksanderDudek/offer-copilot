@@ -10,7 +10,7 @@ One task at a time: test first, then code, then tick the box and commit.
   (`meta.only` sorted) · AC1, AC2 · test: `tests/unit/test_golden_set.py` (private alone, report untouched, every
   §11 offer once), `tests/unit/test_eval_gate.py` (smoke baseline matches a sorted subset run, not a full one),
   `tests/unit/test_workflows.py` (the PR gate runs and requires the smoke subset)
-- [ ] **T2** — `scripts/cost_model.py` + `docs/cost-model.md` (generated tables from the latest golden run) · AC3,
+- [x] **T2** — `scripts/cost_model.py` + `docs/cost-model.md` (generated tables from the latest golden run) · AC3,
   AC4 · test: `tests/unit/test_cost_model.py` (exact sums, profiles, `judge` left out, a non-`local` result
   preferred, cache share, DB cache tokens as measured, GPU count, break-even only for paid profiles and "never",
   priors fallback named, `--write` keeps the hand-written part)

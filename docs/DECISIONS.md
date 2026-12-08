@@ -162,3 +162,9 @@ Newest last. Each entry: what, why.
     moved by its owner; a SHA cannot. Dependabot (`.github/dependabot.yml`) proposes the bumps with the version in a
     comment; `tests/unit/test_workflows.py` fails on an unpinned third-party action or a job without explicit
     token permissions.
+56. **The cost model prices measured tokens, not estimates, and states its source** (`scripts/cost_model.py`,
+    `docs/cost-model.md`). It reuses `effective_tasks` and `compute_cost`, so a table cannot disagree with what a run
+    or `POST /runs/estimate` would charge; the eval-only `judge` is left out; a `local`-profile golden result is used
+    only when no other exists, with a note (a 2B model's token counts are not a cloud model's). Cache writes are left
+    out of the caching scenario (one write per cache lifetime), and break-even counts a GPU as a fixed monthly cost:
+    one GPU pays off from 730 × price / API cost per run, or never if a fully used GPU is still dearer per run.

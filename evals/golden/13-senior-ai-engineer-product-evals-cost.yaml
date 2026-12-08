@@ -1,0 +1,43 @@
+id: senior-ai-engineer-product-evals-cost
+title: Senior AI Engineer (Product) – evals, cost and full stack
+source: Synthetic listing in the style of a Senior AI Engineer ad (No Fluff Jobs, product studio); fictional company.
+language: en
+offer_text: |
+  Senior AI Engineer (Product)
+  Pinegrove Studio · Wrocław or remote · 27 000 – 34 000 PLN net B2B
+
+  We design and build AI products for start-ups and scale-ups, from the first workshop to the launch.
+
+  What you will do
+  - Build LLM features end to end: FastAPI back ends and Next.js front ends.
+  - Measure them: evaluation suites with LLM-as-judge, cost and latency per feature, business impact.
+  - Build semantic search with Qdrant and the OpenAI API.
+  - Keep delivery safe: CI/CD with DevSecOps checks, responsible AI reviews.
+  - Grow our reusable accelerators and run discovery workshops with clients.
+
+  Requirements
+  - Python
+  - FastAPI
+  - Next.js
+  - LLM evaluation
+  - OpenAI API
+  - Qdrant
+  - CI/CD
+
+  Nice to have
+  - PyTorch
+  - Fine-tuning
+expected:
+  optional: [TypeScript, DevSecOps, Responsible AI, Semantic search, English, PyTorch]   # never scored; PyTorch: the graph sees general ML (a document classifier), a judgement call
+  required: [Python, FastAPI, Next.js, LLM evaluation, OpenAI API, Qdrant, CI/CD]
+  nice_to_have: [Fine-tuning]
+  statuses:
+    Python: direct
+    FastAPI: direct
+    Next.js: missing
+    LLM evaluation: direct
+    OpenAI API: direct
+    Qdrant: transferable
+    CI/CD: direct
+    Fine-tuning: missing
+  gaps: [Next.js]

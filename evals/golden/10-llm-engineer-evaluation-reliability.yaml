@@ -1,0 +1,44 @@
+id: llm-engineer-evaluation-reliability
+title: LLM Engineer – Evaluation and Reliability
+source: Synthetic listing in the style of an LLM evaluation / prompt regression ad (No Fluff Jobs, AI software house); fictional company.
+language: en
+offer_text: |
+  LLM Engineer – Evaluation & Reliability
+  Quarry Labs · Gdańsk or remote · 24 000 – 32 000 PLN net B2B
+
+  Our clients' LLM features break silently when a prompt or a model changes. You will make sure they don't.
+
+  You will
+  - Build evaluation pipelines: golden datasets, LLM-as-judge, regression tests for prompts that run in CI.
+  - Version prompts and models, and trace every call in LangSmith (we are also trying Langfuse).
+  - Improve semantic search: chunking strategies, embeddings, vector databases (we run Weaviate).
+  - Track experiments in Weights & Biases.
+  - Keep infrastructure as code with Terraform and help with demos and proofs of concept for clients.
+
+  Requirements
+  - Python
+  - LLM evaluation
+  - LangSmith
+  - Weaviate
+  - Prompt engineering
+  - GitHub Actions
+  - Terraform
+
+  Nice to have
+  - Weights & Biases
+  - GCP
+expected:
+  optional: [Langfuse, Embeddings, Chunking, Semantic search, English]   # never scored
+  required: [Python, LLM evaluation, LangSmith, Weaviate, Prompt engineering, GitHub Actions, Terraform]
+  nice_to_have: [Weights & Biases, GCP]
+  statuses:
+    Python: direct
+    LLM evaluation: direct
+    LangSmith: transferable
+    Weaviate: transferable
+    Prompt engineering: direct
+    GitHub Actions: direct
+    Terraform: direct
+    Weights & Biases: missing
+    GCP: transferable
+  gaps: [Weights & Biases]

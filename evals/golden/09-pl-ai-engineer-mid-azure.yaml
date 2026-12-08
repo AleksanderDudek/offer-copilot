@@ -1,0 +1,43 @@
+id: pl-ai-engineer-mid-azure
+title: AI Engineer (Mid) – Azure, RAG i agenci
+source: Synthetic Polish listing in the style of a mid AI Engineer ad (No Fluff Jobs, Azure-based product); fictional company.
+language: pl
+offer_text: |
+  AI Engineer (Mid)
+  Mostowa Data Sp. z o.o. · Wrocław / zdalnie · B2B 18 000 – 24 000 PLN netto + VAT
+
+  Budujemy asystentów AI dla firm z branży ubezpieczeniowej i bankowej, w całości na Microsoft Azure.
+
+  Twoje zadania:
+  - rozwój pipeline'ów RAG na Azure AI Search i Azure AI Foundry,
+  - przetwarzanie dokumentów (Azure Document Intelligence, Blob Storage),
+  - budowa agentów w LangGraph i dbanie o context engineering,
+  - rozwój API w FastAPI oraz prostych interfejsów w React,
+  - współpraca z działem compliance przy wdrożeniach w regulowanych branżach.
+
+  Wymagania:
+  - Python
+  - Azure
+  - FastAPI
+  - LangGraph
+  - RAG
+  - React
+
+  Mile widziane:
+  - Next.js
+  - MCP (Model Context Protocol)
+  - angielski na poziomie B2
+expected:
+  optional: [Azure AI Search, Azure AI Foundry, Azure Document Intelligence, Azure Blob Storage, English, Context engineering]   # never scored
+  required: [Python, Azure, FastAPI, LangGraph, RAG, React]
+  nice_to_have: [Next.js, Model Context Protocol]
+  statuses:
+    Python: direct
+    Azure: transferable
+    FastAPI: direct
+    LangGraph: transferable
+    RAG: direct
+    React: direct
+    Next.js: missing
+    Model Context Protocol: direct
+  gaps: [Next.js]

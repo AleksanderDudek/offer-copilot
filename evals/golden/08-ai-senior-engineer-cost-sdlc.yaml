@@ -1,0 +1,45 @@
+id: ai-senior-engineer-cost-sdlc
+title: AI Senior Engineer – agentic products, cost and AI-assisted delivery
+source: Synthetic listing in the style of an AI Senior Engineer ad (No Fluff Jobs, fintech product company); fictional company.
+language: en
+offer_text: |
+  AI Senior Engineer
+  Brightline Lending Labs · Remote (EU) · 30 000 – 38 000 PLN net B2B
+
+  We are a regulated lending company putting agentic features into our credit and collections products.
+  You will lead the engineering of those features from prototype to production.
+
+  Responsibilities
+  - Build agents on the Claude API with LangGraph; expose internal systems to them as MCP servers.
+  - Model and optimise the cost of every feature: model choice per task, caching, open-source models where they fit.
+  - Make AI part of our delivery: Claude Code and GitHub Copilot in daily work, spec-driven development, AI review in CI.
+  - Harden what ships: evaluations as a release gate, monitoring, guardrails, audit trails.
+  - Work with compliance on data protection and the EU AI Act.
+
+  Must have
+  - Python
+  - Claude API
+  - LangGraph
+  - Model Context Protocol
+  - LLM evaluation
+  - GitHub Actions
+  - AWS
+
+  Nice to have
+  - vLLM (self-hosted inference)
+  - Terraform
+expected:
+  optional: [Claude Code, GitHub Copilot, Spec-driven development, Observability, Cost optimisation, English]   # never scored
+  required: [Python, Claude API, LangGraph, Model Context Protocol, LLM evaluation, GitHub Actions, AWS]
+  nice_to_have: [vLLM, Terraform]
+  statuses:
+    Python: direct
+    Claude API: direct
+    LangGraph: transferable
+    Model Context Protocol: direct
+    LLM evaluation: direct
+    GitHub Actions: direct
+    AWS: direct
+    vLLM: missing
+    Terraform: direct
+  gaps: [vLLM]

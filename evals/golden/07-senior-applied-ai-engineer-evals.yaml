@@ -1,0 +1,50 @@
+id: senior-applied-ai-engineer-evals
+title: Senior Applied AI Engineer – agents and evaluation
+source: Synthetic listing in the style of a Senior Applied AI Engineer ad (No Fluff Jobs, AI consultancy); fictional company.
+language: en
+offer_text: |
+  Senior Applied AI Engineer
+  Halvorsen Applied AI · Warsaw (hybrid) or remote in Poland · 28 000 – 36 000 PLN net B2B
+
+  We build production LLM systems for clients in finance, retail and manufacturing: agents that use tools,
+  retrieval over messy enterprise data, and the evaluation harnesses that prove they work.
+
+  What you will do
+  - Design agent architectures with LangGraph and connect them to client systems through MCP servers.
+  - Build RAG pipelines and own context engineering: what goes into the prompt, in what order, within budget.
+  - Set up evaluation frameworks with LLM-as-judge and golden sets, and track quality, cost and latency.
+  - Ship to production on Docker and Kubernetes and keep the systems healthy.
+  - Join discovery workshops and turn client problems into proofs of concept.
+
+  Requirements
+  - Python
+  - LangGraph
+  - Model Context Protocol (MCP)
+  - RAG
+  - LLM evaluation (LLM-as-judge, golden sets)
+  - Prompt engineering
+  - Docker
+  - Kubernetes
+
+  Nice to have
+  - CrewAI
+  - LangSmith
+  - GCP
+  - Pydantic AI
+expected:
+  optional: [English, Context engineering, Pydantic AI]   # may be extracted or not; never scored
+  required: [Python, LangGraph, Model Context Protocol, RAG, LLM evaluation, Prompt engineering, Docker, Kubernetes]
+  nice_to_have: [CrewAI, LangSmith, GCP]
+  statuses:
+    Python: direct
+    LangGraph: transferable
+    Model Context Protocol: direct
+    RAG: direct
+    LLM evaluation: direct
+    Prompt engineering: direct
+    Docker: direct
+    Kubernetes: direct
+    CrewAI: transferable
+    LangSmith: transferable
+    GCP: transferable
+  gaps: []

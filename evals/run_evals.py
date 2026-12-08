@@ -33,6 +33,11 @@ async def main() -> int:
     parser.add_argument("--override", action="append", default=[], help="task=provider:model")
     parser.add_argument("--retrieval", choices=["graph", "hybrid"], default="graph")
     parser.add_argument("--only", action="append", default=None, help="golden case id (repeatable)")
+    parser.add_argument(
+        "--private",
+        action="store_true",
+        help="also run evals/golden/private/ (real offers; results go to evals/results/private/)",
+    )
     parser.add_argument("--no-judge", action="store_true", help="skip the LLM-judge grounding metric")
     parser.add_argument(
         "--judge-profile", default=None, help="model profile for the judge (default: same as runs)"
@@ -48,7 +53,7 @@ async def main() -> int:
     args = parser.parse_args()
     setup_logging("WARNING", as_json=False)
     overrides = dict(o.split("=", 1) for o in args.override)
-    cases = load_golden(only=args.only)
+    cases = load_golden(only=args.only, private=args.private)
 
     results = []
     spent = 0.0
@@ -86,6 +91,7 @@ async def main() -> int:
         "judge": not args.no_judge,
         "judge_model": args.judge_model,
         "only": args.only,  # a subset run never stands in for the full golden set at the gate
+        "private": args.private,  # nor does a run with real offers (saved apart, never committed)
     }
     path = save("golden", meta, {"aggregate": agg, "results": result_dicts(results)})
     print(json.dumps(agg, indent=2))

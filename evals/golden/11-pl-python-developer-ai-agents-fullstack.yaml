@@ -1,0 +1,45 @@
+id: pl-python-developer-ai-agents-fullstack
+title: Python Developer – agenci AI (FastAPI + React)
+source: Synthetic Polish listing in the style of a Python + AI agents ad (No Fluff Jobs, software house); fictional company.
+language: pl
+offer_text: |
+  Python Developer – AI Agents (FastAPI + React)
+  Krokus Software House · Poznań / zdalnie · B2B 20 000 – 27 000 PLN netto + VAT
+
+  Tworzymy dla klientów systemy wieloagentowe: od prototypu po wdrożenie na produkcji.
+
+  Czym się zajmiesz:
+  - budową agentów w LangGraph i CrewAI (testujemy też Pydantic AI i Agno),
+  - pisaniem serwerów MCP integrujących agentów z systemami klientów,
+  - rozwojem backendu w FastAPI z bazą PostgreSQL,
+  - frontendem w React (TypeScript),
+  - konteneryzacją aplikacji (Docker) i wdrożeniami na Kubernetes.
+  Na co dzień pracujemy z Cursorem i GitHub Copilotem.
+
+  Wymagamy:
+  - Python
+  - FastAPI
+  - React
+  - LangGraph
+  - CrewAI
+  - Docker
+  - PostgreSQL
+
+  Mile widziane:
+  - MCP
+  - Kubernetes
+expected:
+  optional: [Pydantic AI, Agno, TypeScript, Cursor, GitHub Copilot, Multi-agent systems]   # never scored
+  required: [Python, FastAPI, React, LangGraph, CrewAI, Docker, PostgreSQL]
+  nice_to_have: [Model Context Protocol, Kubernetes]
+  statuses:
+    Python: direct
+    FastAPI: direct
+    React: direct
+    LangGraph: transferable
+    CrewAI: transferable
+    Docker: direct
+    PostgreSQL: direct
+    Model Context Protocol: direct
+    Kubernetes: direct
+  gaps: []

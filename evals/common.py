@@ -58,9 +58,16 @@ class GoldenCase:
     gaps: list[str] = field(default_factory=list)
 
 
-def load_golden(directory: Path = GOLDEN_DIR, only: Sequence[str] | None = None) -> list[GoldenCase]:
-    cases = []
-    for path in sorted(directory.glob("*.yaml")):
+def load_golden(
+    directory: Path = GOLDEN_DIR, only: Sequence[str] | None = None, private: bool = False
+) -> list[GoldenCase]:
+    """The public cases; with ``private`` also ``<directory>/private/*.yaml`` (real offers, git-ignored)."""
+    paths = sorted(directory.glob("*.yaml"))
+    if private:
+        paths += sorted((directory / "private").glob("*.yaml"))
+    cases: list[GoldenCase] = []
+    seen: set[str] = set()
+    for path in paths:
         raw = yaml.safe_load(path.read_text(encoding="utf-8"))
         exp = raw["expected"]
         case = GoldenCase(
@@ -74,6 +81,9 @@ def load_golden(directory: Path = GOLDEN_DIR, only: Sequence[str] | None = None)
             optional=list(exp.get("optional") or []),
             gaps=list(exp.get("gaps") or []),
         )
+        if case.id in seen:
+            raise ValueError(f"golden case id {case.id!r} is used twice ({path.name})")
+        seen.add(case.id)
         if not only or case.id in only:
             cases.append(case)
     return cases
@@ -328,9 +338,11 @@ def aggregate(results: list[CaseResult]) -> dict[str, Any]:
 
 
 def save(kind: str, meta: dict[str, Any], payload: dict[str, Any]) -> Path:
-    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+    """A run with private cases goes to ``results/private/`` (git-ignored): it holds real offers' results."""
+    directory = RESULTS_DIR / "private" if meta.get("private") else RESULTS_DIR
+    directory.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-    path = RESULTS_DIR / f"{stamp}-{kind}.json"
+    path = directory / f"{stamp}-{kind}.json"
     path.write_text(
         json.dumps(
             {"kind": kind, "created_at": stamp, "meta": meta, **payload},

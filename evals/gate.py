@@ -53,8 +53,8 @@ def load_results(since: str | None) -> list[dict[str, Any]]:
 
 def newest(results: list[dict[str, Any]], baseline: dict[str, Any]) -> dict[str, Any] | None:
     for r in results:
-        if r.get("kind") != baseline["kind"]:
-            continue
+        if r.get("kind") != baseline["kind"] or resolve(r, "meta.private"):
+            continue  # a run with private (real) offers is not comparable and never a baseline
         if all(resolve(r, k) == v for k, v in baseline.get("where", {}).items()):
             return r
     return None

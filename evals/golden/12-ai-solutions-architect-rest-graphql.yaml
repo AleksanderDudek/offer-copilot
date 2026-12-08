@@ -1,0 +1,46 @@
+id: ai-solutions-architect-rest-graphql
+title: AI Solutions Architect – RAG platforms, REST and GraphQL
+source: Synthetic listing in the style of an AI Architect ad (No Fluff Jobs, IT services company); fictional company.
+language: en
+offer_text: |
+  AI Solutions Architect
+  Orbitwise Consulting · Kraków (hybrid) · 32 000 – 40 000 PLN net B2B
+
+  You will design LLM platforms for enterprise clients and stay hands-on enough to build the first version.
+
+  Responsibilities
+  - Architect RAG and knowledge-graph solutions over client document estates.
+  - Design APIs: REST for services, GraphQL for client applications.
+  - Choose cloud services on AWS and Azure; define Kubernetes deployments and Terraform modules.
+  - Write reference implementations and reusable blueprints for delivery teams.
+  - Support presales: solution proposals, estimates, workshops.
+
+  Requirements
+  - Python
+  - RAG
+  - REST API design
+  - GraphQL
+  - AWS
+  - Azure
+  - Kubernetes
+  - Terraform
+
+  Nice to have
+  - GraphRAG / knowledge graphs
+  - Java
+expected:
+  optional: [Solution architecture, Observability, English, Presales]   # never scored
+  required: [Python, RAG, REST API, GraphQL, AWS, Azure, Kubernetes, Terraform]
+  nice_to_have: [GraphRAG, Java]
+  statuses:
+    Python: direct
+    RAG: direct
+    REST API: direct
+    GraphQL: missing
+    AWS: direct
+    Azure: transferable
+    Kubernetes: direct
+    Terraform: direct
+    GraphRAG: transferable
+    Java: missing
+  gaps: [GraphQL]

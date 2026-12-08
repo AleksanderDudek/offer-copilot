@@ -26,3 +26,7 @@ models_cache/
 .DS_Store
 .idea/
 .vscode/
+
+# real offers for evals and their results (specs/012, ADR 0015)
+evals/golden/private/
+evals/results/private/

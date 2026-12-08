@@ -1,0 +1,44 @@
+id: jjit-senior-ai-forward-deployed-engineer
+title: Senior AI Forward Deployed Software Engineer – legacy integrations
+source: Synthetic listing in the style of a Senior AI Forward Deployed Engineer ad (Just Join IT, IT services company); fictional company.
+language: en
+offer_text: |
+  Senior AI Forward Deployed Software Engineer
+  Northgate IT Services · Katowice (hybrid, client visits) · 30 000 – 37 000 PLN net B2B
+
+  You will sit with our clients' teams and connect AI agents to the systems they already run: ERPs, mainframe
+  exports, SOAP services nobody wants to touch, nightly SFTP batches.
+
+  Responsibilities
+  - Build multi-agent workflows that read from and write to legacy systems safely.
+  - Wrap legacy interfaces (SOAP, SFTP file drops) behind clean REST and GraphQL APIs.
+  - Stream events through Kafka; deploy on the client's Kubernetes clusters.
+  - Own reliability on site: retries, idempotent imports, audit trails.
+
+  Requirements
+  - Python
+  - Multi-agent systems
+  - Kafka
+  - REST API
+  - GraphQL
+  - Kubernetes
+  - SOAP
+
+  Nice to have
+  - Java
+  - RabbitMQ
+expected:
+  optional: [SFTP, ERP integration, English, Polish]   # never scored
+  required: [Python, Multi-agent systems, Kafka, REST API, GraphQL, Kubernetes, SOAP]
+  nice_to_have: [Java, RabbitMQ]
+  statuses:
+    Python: direct
+    Multi-agent systems: direct
+    Kafka: direct
+    REST API: direct
+    GraphQL: missing
+    Kubernetes: direct
+    SOAP: missing
+    Java: missing
+    RabbitMQ: transferable
+  gaps: [GraphQL, SOAP]

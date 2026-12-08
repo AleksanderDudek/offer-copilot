@@ -5,10 +5,17 @@ from __future__ import annotations
 
 from typing import Any
 
+from pydantic import BaseModel, Field
+
 from app.audit import current_principal
 from app.mcp_client import ToolCallError, ToolGateway
 from app.models.schemas import ApplicationStatus
 from app.services.errors import NotFoundError, UpstreamError
+
+
+class StatusUpdate(BaseModel):
+    status: ApplicationStatus
+    note: str = Field(default="", max_length=1000)
 
 
 class ApplicationService:

@@ -34,6 +34,7 @@ from app.config import Settings, get_settings
 from app.db import apply_migrations, create_pool
 from app.graph.builder import build_graph
 from app.graph.checkpoint import make_serde
+from app.graphql.router import graphql_router
 from app.guardrails import get_guardrails_config
 from app.guardrails.pii import presidio_names
 from app.mcp_client import MCPToolGateway, ToolGateway, connections_from_settings
@@ -140,6 +141,7 @@ def create_app(settings: Settings | None = None, overrides: Overrides | None = N
         BodyLimit, upload_paths=("/uploads", "/profile/documents"), upload_max_bytes=settings.upload_max_bytes
     )
     app.include_router(router)
+    app.include_router(graphql_router(settings, app.state.authenticator))
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
     return app
 

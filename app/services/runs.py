@@ -13,7 +13,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -627,13 +627,19 @@ class RunManager:
             "trail": [str(m.content) for m in v.get("messages", [])],
         }
 
+    _SUMMARY = """SELECT id AS run_id, status, mode, title, company, match_score, cost_usd, error, created_at,
+                         left(input, 140) AS input, file_ref
+                  FROM runs"""
+
     async def list(self, limit: int = 30) -> list[dict[str, Any]]:
         async with self.pool.connection() as conn:
-            cur = await conn.execute(
-                """SELECT id AS run_id, status, mode, title, company, match_score, cost_usd, error, created_at,
-                          left(input, 140) AS input, file_ref
-                   FROM runs ORDER BY created_at DESC LIMIT %s""",
-                (limit,),
-            )
+            cur = await conn.execute(f"{self._SUMMARY} ORDER BY created_at DESC LIMIT %s", (limit,))
             rows = await cur.fetchall()
         return [{**r, "created_at": r["created_at"].isoformat()} for r in rows]
+
+    async def summaries(self, run_ids: Sequence[str]) -> dict[str, dict[str, Any]]:
+        """List rows (as ``list`` returns them) for these runs, in one query; missing runs are left out."""
+        async with self.pool.connection() as conn:
+            cur = await conn.execute(f"{self._SUMMARY} WHERE id = ANY(%s)", ([*run_ids],))
+            rows = await cur.fetchall()
+        return {r["run_id"]: {**r, "created_at": r["created_at"].isoformat()} for r in rows}

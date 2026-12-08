@@ -75,6 +75,8 @@ class Settings(BaseSettings):
     local_hosts: str = "localhost,127.0.0.1,::1"
     rate_limit_reads_per_minute: int = Field(default=600, ge=1)
     rate_limit_writes_per_minute: int = Field(default=30, ge=1)
+    # GraphQL (specs/010): schema introspection for clients and tools; GraphiQL is served in local mode only.
+    graphql_introspection: bool = True
     redis_url: str | None = None  # rate limits (and caches) shared across processes; memory when unset
     # Tool-result caches in the MCP servers (ADR 0014): auto = Redis when REDIS_URL is set, else process memory.
     cache_backend: Literal["auto", "redis", "memory", "none"] = "auto"

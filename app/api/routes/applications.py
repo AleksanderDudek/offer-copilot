@@ -5,17 +5,12 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter
-from pydantic import BaseModel, Field
 
 from app.api.deps import Applications, Guard
 from app.models.schemas import ApplicationStatus
+from app.services.applications import StatusUpdate
 
 router = APIRouter(tags=["applications"], dependencies=[Guard])
-
-
-class StatusUpdate(BaseModel):
-    status: ApplicationStatus
-    note: str = Field(default="", max_length=1000)
 
 
 @router.get("/applications")

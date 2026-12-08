@@ -34,6 +34,7 @@ dependencies = [
     "pyyaml~=6.0.4",
     "redis~=8.2.0",
     "selectolax~=1.0.2",
+    "strawberry-graphql~=0.345.0",
     "uvicorn[standard]~=0.55.0",
 ]
 
@@ -93,6 +94,11 @@ exclude = ["^tests/", "^evals/", "^scripts/"]
 [[tool.mypy.overrides]]
 module = ["fastembed.*", "networkx.*", "pgvector.*", "selectolax.*", "langchain_mcp_adapters.*", "langchain_ollama.*", "langchain_google_genai.*"]
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# `@strawberry.field(description=...)` is typed as returning Any, which strict mode reports on every resolver.
+module = ["app.graphql.*"]
+disallow_untyped_decorators = false
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

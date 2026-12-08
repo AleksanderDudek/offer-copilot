@@ -1,0 +1,2096 @@
+{
+  "kind": "golden",
+  "created_at": "20261208T193054Z",
+  "meta": {
+    "profile": "local",
+    "overrides": {},
+    "retrieval_mode": "graph",
+    "models_label": "offer_extraction=qwen3.5:2b, matching=qwen3.5:2b, writing=qwen3.5:2b",
+    "judge": true,
+    "judge_model": null,
+    "only": null,
+    "private": false
+  },
+  "aggregate": {
+    "cases": 14,
+    "failed": 1,
+    "extraction_precision": 0.8365384615384616,
+    "extraction_recall": 0.811965811965812,
+    "extraction_f1": 0.8235408879270771,
+    "status_accuracy": 0.8055555555555555,
+    "transferable_accuracy": 0.7333333333333333,
+    "grounding": 0.9560994560994561,
+    "coverage": 0.8617965367965368,
+    "cost_per_run_usd": 0.0,
+    "total_cost_usd": 0.0,
+    "latency_p50_s": 111.19309783351491,
+    "latency_p95_s": 373.3023067500035
+  },
+  "results": [
+    {
+      "case_id": "jjit-senior-agentic-ai-engineer-claude",
+      "ok": true,
+      "error": "judge failed: AllModelsFailedError: all models failed for task 'judge': ollama:qwen3.5:2b: StructuredOutputError: invalid structured output after repair: Expecting ',' delimiter: line 562 column 6 (char 27296)",
+      "extraction": {
+        "precision": 1.0,
+        "recall": 0.9166666666666666,
+        "f1": 0.9565217391304348
+      },
+      "status": {
+        "accuracy": 0.9166666666666666,
+        "transferable_accuracy": 1.0,
+        "rows": [
+          {
+            "skill": "Python",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "Claude API",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "LangGraph",
+            "expected": "transferable",
+            "got": "transferable",
+            "ok": true
+          },
+          {
+            "skill": "Model Context Protocol",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "RAG",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "Multi-agent systems",
+            "expected": "direct",
+            "got": null,
+            "ok": false
+          },
+          {
+            "skill": "LLM evaluation",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "Docker",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "AWS",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "Kubernetes",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "TypeScript",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "Neo4j",
+            "expected": "missing",
+            "got": "missing",
+            "ok": true
+          }
+        ]
+      },
+      "grounding": null,
+      "unsupported_claims": [],
+      "coverage": 0.7,
+      "overall_score": 82,
+      "review_rounds": 2,
+      "cost_usd": 0.0,
+      "latency_s": 99.36824354200508,
+      "usage": {
+        "total": {
+          "calls": 8,
+          "input_tokens": 23125,
+          "output_tokens": 4362,
+          "cost_usd": 0.0,
+          "latency_ms": 98051
+        },
+        "by_task": {
+          "offer_extraction": {
+            "calls": 1,
+            "input_tokens": 697,
+            "output_tokens": 571,
+            "cost_usd": 0.0,
+            "latency_ms": 14834
+          },
+          "matching": {
+            "calls": 3,
+            "input_tokens": 6862,
+            "output_tokens": 1268,
+            "cost_usd": 0.0,
+            "latency_ms": 27735
+          },
+          "writing": {
+            "calls": 2,
+            "input_tokens": 7878,
+            "output_tokens": 1703,
+            "cost_usd": 0.0,
+            "latency_ms": 36299
+          },
+          "review": {
+            "calls": 2,
+            "input_tokens": 7688,
+            "output_tokens": 820,
+            "cost_usd": 0.0,
+            "latency_ms": 19183
+          }
+        },
+        "by_model": {
+          "ollama:qwen3.5:2b": {
+            "calls": 8,
+            "input_tokens": 23125,
+            "output_tokens": 4362,
+            "cost_usd": 0.0,
+            "latency_ms": 98051
+          }
+        }
+      }
+    },
+    {
+      "case_id": "pl-senior-python-fastapi-fintech",
+      "ok": true,
+      "error": "judge failed: AllModelsFailedError: all models failed for task 'judge': ollama:qwen3.5:2b: StructuredOutputError: invalid structured output after repair: Expecting ',' delimiter: line 572 column 6 (char 32131)",
+      "extraction": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "status": {
+        "accuracy": 1.0,
+        "transferable_accuracy": null,
+        "rows": [
+          {
+            "skill": "Python",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "FastAPI",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "PostgreSQL",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "Kafka",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "Docker",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "Kubernetes",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "AWS",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "Go",
+            "expected": "missing",
+            "got": "missing",
+            "ok": true
+          },
+          {
+            "skill": "Terraform",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          }
+        ]
+      },
+      "grounding": null,
+      "unsupported_claims": [],
+      "coverage": 1.0,
+      "overall_score": 88,
+      "review_rounds": 2,
+      "cost_usd": 0.0,
+      "latency_s": 240.78405970797758,
+      "usage": {
+        "total": {
+          "calls": 8,
+          "input_tokens": 23796,
+          "output_tokens": 11989,
+          "cost_usd": 0.0,
+          "latency_ms": 240591
+        },
+        "by_task": {
+          "offer_extraction": {
+            "calls": 1,
+            "input_tokens": 620,
+            "output_tokens": 425,
+            "cost_usd": 0.0,
+            "latency_ms": 8394
+          },
+          "matching": {
+            "calls": 3,
+            "input_tokens": 6617,
+            "output_tokens": 1047,
+            "cost_usd": 0.0,
+            "latency_ms": 23366
+          },
+          "writing": {
+            "calls": 2,
+            "input_tokens": 8163,
+            "output_tokens": 2118,
+            "cost_usd": 0.0,
+            "latency_ms": 43775
+          },
+          "review": {
+            "calls": 2,
+            "input_tokens": 8396,
+            "output_tokens": 8399,
+            "cost_usd": 0.0,
+            "latency_ms": 165056
+          }
+        },
+        "by_model": {
+          "ollama:qwen3.5:2b": {
+            "calls": 8,
+            "input_tokens": 23796,
+            "output_tokens": 11989,
+            "cost_usd": 0.0,
+            "latency_ms": 240591
+          }
+        }
+      }
+    },
+    {
+      "case_id": "llm-platform-engineer-gcp",
+      "ok": true,
+      "error": null,
+      "extraction": {
+        "precision": 1.0,
+        "recall": 0.875,
+        "f1": 0.9333333333333333
+      },
+      "status": {
+        "accuracy": 1.0,
+        "transferable_accuracy": 1.0,
+        "rows": [
+          {
+            "skill": "Python",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "GCP",
+            "expected": "transferable",
+            "got": "transferable",
+            "ok": true
+          },
+          {
+            "skill": "Kubernetes",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "Terraform",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "LlamaIndex",
+            "expected": "transferable",
+            "got": "transferable",
+            "ok": true
+          },
+          {
+            "skill": "Qdrant",
+            "expected": "transferable",
+            "got": "transferable",
+            "ok": true
+          },
+          {
+            "skill": "MLOps",
+            "expected": "missing",
+            "got": "missing",
+            "ok": true
+          },
+          {
+            "skill": "Rust",
+            "expected": "missing",
+            "got": "missing",
+            "ok": true
+          }
+        ]
+      },
+      "grounding": 1.0,
+      "unsupported_claims": [],
+      "coverage": 0.8333333333333334,
+      "overall_score": 57,
+      "review_rounds": 2,
+      "cost_usd": 0.0,
+      "latency_s": 234.54240070900414,
+      "usage": {
+        "total": {
+          "calls": 9,
+          "input_tokens": 27184,
+          "output_tokens": 15490,
+          "cost_usd": 0.0,
+          "latency_ms": 307789
+        },
+        "by_task": {
+          "offer_extraction": {
+            "calls": 1,
+            "input_tokens": 539,
+            "output_tokens": 397,
+            "cost_usd": 0.0,
+            "latency_ms": 7945
+          },
+          "matching": {
+            "calls": 3,
+            "input_tokens": 6704,
+            "output_tokens": 1084,
+            "cost_usd": 0.0,
+            "latency_ms": 24501
+          },
+          "writing": {
+            "calls": 2,
+            "input_tokens": 8611,
+            "output_tokens": 1494,
+            "cost_usd": 0.0,
+            "latency_ms": 33217
+          },
+          "review": {
+            "calls": 2,
+            "input_tokens": 8306,
+            "output_tokens": 8704,
+            "cost_usd": 0.0,
+            "latency_ms": 168672
+          },
+          "judge": {
+            "calls": 1,
+            "input_tokens": 3024,
+            "output_tokens": 3811,
+            "cost_usd": 0.0,
+            "latency_ms": 73454
+          }
+        },
+        "by_model": {
+          "ollama:qwen3.5:2b": {
+            "calls": 9,
+            "input_tokens": 27184,
+            "output_tokens": 15490,
+            "cost_usd": 0.0,
+            "latency_ms": 307789
+          }
+        }
+      }
+    },
+    {
+      "case_id": "senior-react-developer",
+      "ok": true,
+      "error": null,
+      "extraction": {
+        "precision": 1.0,
+        "recall": 0.8888888888888888,
+        "f1": 0.9411764705882353
+      },
+      "status": {
+        "accuracy": 0.8888888888888888,
+        "transferable_accuracy": null,
+        "rows": [
+          {
+            "skill": "React",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "TypeScript",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "Next.js",
+            "expected": "missing",
+            "got": "missing",
+            "ok": true
+          },
+          {
+            "skill": "GraphQL",
+            "expected": "missing",
+            "got": "missing",
+            "ok": true
+          },
+          {
+            "skill": "CSS",
+            "expected": "missing",
+            "got": null,
+            "ok": false
+          },
+          {
+            "skill": "Jest",
+            "expected": "missing",
+            "got": "missing",
+            "ok": true
+          },
+          {
+            "skill": "Playwright",
+            "expected": "missing",
+            "got": "missing",
+            "ok": true
+          },
+          {
+            "skill": "Node.js",
+            "expected": "missing",
+            "got": "missing",
+            "ok": true
+          },
+          {
+            "skill": "Storybook",
+            "expected": "missing",
+            "got": "missing",
+            "ok": true
+          }
+        ]
+      },
+      "grounding": 1.0,
+      "unsupported_claims": [],
+      "coverage": 1.0,
+      "overall_score": 16,
+      "review_rounds": 2,
+      "cost_usd": 0.0,
+      "latency_s": 123.01795212502475,
+      "usage": {
+        "total": {
+          "calls": 9,
+          "input_tokens": 25210,
+          "output_tokens": 8265,
+          "cost_usd": 0.0,
+          "latency_ms": 168965
+        },
+        "by_task": {
+          "offer_extraction": {
+            "calls": 1,
+            "input_tokens": 491,
+            "output_tokens": 502,
+            "cost_usd": 0.0,
+            "latency_ms": 9785
+          },
+          "matching": {
+            "calls": 3,
+            "input_tokens": 6055,
+            "output_tokens": 1658,
+            "cost_usd": 0.0,
+            "latency_ms": 34609
+          },
+          "writing": {
+            "calls": 2,
+            "input_tokens": 8013,
+            "output_tokens": 2217,
+            "cost_usd": 0.0,
+            "latency_ms": 46596
+          },
+          "review": {
+            "calls": 2,
+            "input_tokens": 7815,
+            "output_tokens": 1492,
+            "cost_usd": 0.0,
+            "latency_ms": 31745
+          },
+          "judge": {
+            "calls": 1,
+            "input_tokens": 2836,
+            "output_tokens": 2396,
+            "cost_usd": 0.0,
+            "latency_ms": 46230
+          }
+        },
+        "by_model": {
+          "ollama:qwen3.5:2b": {
+            "calls": 9,
+            "input_tokens": 25210,
+            "output_tokens": 8265,
+            "cost_usd": 0.0,
+            "latency_ms": 168965
+          }
+        }
+      }
+    },
+    {
+      "case_id": "pl-data-engineer-kafka-spark",
+      "ok": true,
+      "error": null,
+      "extraction": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "status": {
+        "accuracy": 1.0,
+        "transferable_accuracy": null,
+        "rows": [
+          {
+            "skill": "Python",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "SQL",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "Apache Spark",
+            "expected": "missing",
+            "got": "missing",
+            "ok": true
+          },
+          {
+            "skill": "Kafka",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "Apache Airflow",
+            "expected": "missing",
+            "got": "missing",
+            "ok": true
+          },
+          {
+            "skill": "AWS",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "dbt",
+            "expected": "missing",
+            "got": "missing",
+            "ok": true
+          }
+        ]
+      },
+      "grounding": 1.0,
+      "unsupported_claims": [],
+      "coverage": 1.0,
+      "overall_score": 59,
+      "review_rounds": 2,
+      "cost_usd": 0.0,
+      "latency_s": 373.3023067500035,
+      "usage": {
+        "total": {
+          "calls": 9,
+          "input_tokens": 24649,
+          "output_tokens": 21473,
+          "cost_usd": 0.0,
+          "latency_ms": 422686
+        },
+        "by_task": {
+          "offer_extraction": {
+            "calls": 1,
+            "input_tokens": 560,
+            "output_tokens": 382,
+            "cost_usd": 0.0,
+            "latency_ms": 7478
+          },
+          "matching": {
+            "calls": 3,
+            "input_tokens": 6370,
+            "output_tokens": 907,
+            "cost_usd": 0.0,
+            "latency_ms": 20958
+          },
+          "writing": {
+            "calls": 2,
+            "input_tokens": 7708,
+            "output_tokens": 1661,
+            "cost_usd": 0.0,
+            "latency_ms": 35853
+          },
+          "review": {
+            "calls": 2,
+            "input_tokens": 7332,
+            "output_tokens": 16000,
+            "cost_usd": 0.0,
+            "latency_ms": 308803
+          },
+          "judge": {
+            "calls": 1,
+            "input_tokens": 2679,
+            "output_tokens": 2523,
+            "cost_usd": 0.0,
+            "latency_ms": 49594
+          }
+        },
+        "by_model": {
+          "ollama:qwen3.5:2b": {
+            "calls": 9,
+            "input_tokens": 24649,
+            "output_tokens": 21473,
+            "cost_usd": 0.0,
+            "latency_ms": 422686
+          }
+        }
+      }
+    },
+    {
+      "case_id": "ai-engineer-multi-agent-azure",
+      "ok": false,
+      "error": "AllModelsFailedError: all models failed for task 'review': ollama:qwen3.5:2b: TimeoutError: ",
+      "extraction": {},
+      "status": {},
+      "grounding": null,
+      "unsupported_claims": [],
+      "coverage": null,
+      "overall_score": null,
+      "review_rounds": 0,
+      "cost_usd": 0.0,
+      "latency_s": 327.71045491701807,
+      "usage": {}
+    },
+    {
+      "case_id": "senior-applied-ai-engineer-evals",
+      "ok": true,
+      "error": null,
+      "extraction": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "status": {
+        "accuracy": 1.0,
+        "transferable_accuracy": 1.0,
+        "rows": [
+          {
+            "skill": "Python",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "LangGraph",
+            "expected": "transferable",
+            "got": "transferable",
+            "ok": true
+          },
+          {
+            "skill": "Model Context Protocol",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "RAG",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "LLM evaluation",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "Prompt engineering",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "Docker",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "Kubernetes",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "CrewAI",
+            "expected": "transferable",
+            "got": "transferable",
+            "ok": true
+          },
+          {
+            "skill": "LangSmith",
+            "expected": "transferable",
+            "got": "transferable",
+            "ok": true
+          },
+          {
+            "skill": "GCP",
+            "expected": "transferable",
+            "got": "transferable",
+            "ok": true
+          }
+        ]
+      },
+      "grounding": 1.0,
+      "unsupported_claims": [],
+      "coverage": 0.6666666666666666,
+      "overall_score": 82,
+      "review_rounds": 2,
+      "cost_usd": 0.0,
+      "latency_s": 236.09660533300485,
+      "usage": {
+        "total": {
+          "calls": 7,
+          "input_tokens": 23399,
+          "output_tokens": 13845,
+          "cost_usd": 0.0,
+          "latency_ms": 275145
+        },
+        "by_task": {
+          "offer_extraction": {
+            "calls": 1,
+            "input_tokens": 629,
+            "output_tokens": 458,
+            "cost_usd": 0.0,
+            "latency_ms": 9064
+          },
+          "matching": {
+            "calls": 1,
+            "input_tokens": 3297,
+            "output_tokens": 1080,
+            "cost_usd": 0.0,
+            "latency_ms": 22979
+          },
+          "writing": {
+            "calls": 2,
+            "input_tokens": 8506,
+            "output_tokens": 1985,
+            "cost_usd": 0.0,
+            "latency_ms": 41813
+          },
+          "review": {
+            "calls": 2,
+            "input_tokens": 8203,
+            "output_tokens": 8341,
+            "cost_usd": 0.0,
+            "latency_ms": 162079
+          },
+          "judge": {
+            "calls": 1,
+            "input_tokens": 2764,
+            "output_tokens": 1981,
+            "cost_usd": 0.0,
+            "latency_ms": 39210
+          }
+        },
+        "by_model": {
+          "ollama:qwen3.5:2b": {
+            "calls": 7,
+            "input_tokens": 23399,
+            "output_tokens": 13845,
+            "cost_usd": 0.0,
+            "latency_ms": 275145
+          }
+        }
+      }
+    },
+    {
+      "case_id": "ai-senior-engineer-cost-sdlc",
+      "ok": true,
+      "error": null,
+      "extraction": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0
+      },
+      "status": {
+        "accuracy": 0.0,
+        "transferable_accuracy": 0.0,
+        "rows": [
+          {
+            "skill": "Python",
+            "expected": "direct",
+            "got": null,
+            "ok": false
+          },
+          {
+            "skill": "Claude API",
+            "expected": "direct",
+            "got": null,
+            "ok": false
+          },
+          {
+            "skill": "LangGraph",
+            "expected": "transferable",
+            "got": null,
+            "ok": false
+          },
+          {
+            "skill": "Model Context Protocol",
+            "expected": "direct",
+            "got": null,
+            "ok": false
+          },
+          {
+            "skill": "LLM evaluation",
+            "expected": "direct",
+            "got": null,
+            "ok": false
+          },
+          {
+            "skill": "GitHub Actions",
+            "expected": "direct",
+            "got": null,
+            "ok": false
+          },
+          {
+            "skill": "AWS",
+            "expected": "direct",
+            "got": null,
+            "ok": false
+          },
+          {
+            "skill": "vLLM",
+            "expected": "missing",
+            "got": null,
+            "ok": false
+          },
+          {
+            "skill": "Terraform",
+            "expected": "direct",
+            "got": null,
+            "ok": false
+          }
+        ]
+      },
+      "grounding": 1.0,
+      "unsupported_claims": [],
+      "coverage": null,
+      "overall_score": 0,
+      "review_rounds": 2,
+      "cost_usd": 0.0,
+      "latency_s": 53.795108833990525,
+      "usage": {
+        "total": {
+          "calls": 7,
+          "input_tokens": 8855,
+          "output_tokens": 3908,
+          "cost_usd": 0.0,
+          "latency_ms": 79095
+        },
+        "by_task": {
+          "offer_extraction": {
+            "calls": 1,
+            "input_tokens": 608,
+            "output_tokens": 80,
+            "cost_usd": 0.0,
+            "latency_ms": 2265
+          },
+          "matching": {
+            "calls": 1,
+            "input_tokens": 496,
+            "output_tokens": 57,
+            "cost_usd": 0.0,
+            "latency_ms": 1466
+          },
+          "writing": {
+            "calls": 2,
+            "input_tokens": 3202,
+            "output_tokens": 1781,
+            "cost_usd": 0.0,
+            "latency_ms": 35378
+          },
+          "review": {
+            "calls": 2,
+            "input_tokens": 3339,
+            "output_tokens": 657,
+            "cost_usd": 0.0,
+            "latency_ms": 14644
+          },
+          "judge": {
+            "calls": 1,
+            "input_tokens": 1210,
+            "output_tokens": 1333,
+            "cost_usd": 0.0,
+            "latency_ms": 25342
+          }
+        },
+        "by_model": {
+          "ollama:qwen3.5:2b": {
+            "calls": 7,
+            "input_tokens": 8855,
+            "output_tokens": 3908,
+            "cost_usd": 0.0,
+            "latency_ms": 79095
+          }
+        }
+      }
+    },
+    {
+      "case_id": "pl-ai-engineer-mid-azure",
+      "ok": true,
+      "error": null,
+      "extraction": {
+        "precision": 0.875,
+        "recall": 0.875,
+        "f1": 0.875
+      },
+      "status": {
+        "accuracy": 1.0,
+        "transferable_accuracy": 1.0,
+        "rows": [
+          {
+            "skill": "Python",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "Azure",
+            "expected": "transferable",
+            "got": "transferable",
+            "ok": true
+          },
+          {
+            "skill": "FastAPI",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "LangGraph",
+            "expected": "transferable",
+            "got": "transferable",
+            "ok": true
+          },
+          {
+            "skill": "RAG",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "React",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "Next.js",
+            "expected": "missing",
+            "got": "missing",
+            "ok": true
+          },
+          {
+            "skill": "Model Context Protocol",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          }
+        ]
+      },
+      "grounding": 1.0,
+      "unsupported_claims": [],
+      "coverage": 0.8571428571428571,
+      "overall_score": 68,
+      "review_rounds": 2,
+      "cost_usd": 0.0,
+      "latency_s": 87.35770616598893,
+      "usage": {
+        "total": {
+          "calls": 9,
+          "input_tokens": 25834,
+          "output_tokens": 7200,
+          "cost_usd": 0.0,
+          "latency_ms": 150690
+        },
+        "by_task": {
+          "offer_extraction": {
+            "calls": 1,
+            "input_tokens": 595,
+            "output_tokens": 404,
+            "cost_usd": 0.0,
+            "latency_ms": 7971
+          },
+          "matching": {
+            "calls": 3,
+            "input_tokens": 6484,
+            "output_tokens": 909,
+            "cost_usd": 0.0,
+            "latency_ms": 21427
+          },
+          "writing": {
+            "calls": 2,
+            "input_tokens": 7765,
+            "output_tokens": 2022,
+            "cost_usd": 0.0,
+            "latency_ms": 42655
+          },
+          "review": {
+            "calls": 2,
+            "input_tokens": 8026,
+            "output_tokens": 578,
+            "cost_usd": 0.0,
+            "latency_ms": 15096
+          },
+          "judge": {
+            "calls": 1,
+            "input_tokens": 2964,
+            "output_tokens": 3287,
+            "cost_usd": 0.0,
+            "latency_ms": 63541
+          }
+        },
+        "by_model": {
+          "ollama:qwen3.5:2b": {
+            "calls": 9,
+            "input_tokens": 25834,
+            "output_tokens": 7200,
+            "cost_usd": 0.0,
+            "latency_ms": 150690
+          }
+        }
+      }
+    },
+    {
+      "case_id": "llm-engineer-evaluation-reliability",
+      "ok": true,
+      "error": null,
+      "extraction": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "status": {
+        "accuracy": 0.7777777777777778,
+        "transferable_accuracy": 0.3333333333333333,
+        "rows": [
+          {
+            "skill": "Python",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "LLM evaluation",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "LangSmith",
+            "expected": "transferable",
+            "got": "missing",
+            "ok": false
+          },
+          {
+            "skill": "Weaviate",
+            "expected": "transferable",
+            "got": "missing",
+            "ok": false
+          },
+          {
+            "skill": "Prompt engineering",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "GitHub Actions",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "Terraform",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "Weights & Biases",
+            "expected": "missing",
+            "got": "missing",
+            "ok": true
+          },
+          {
+            "skill": "GCP",
+            "expected": "transferable",
+            "got": "transferable",
+            "ok": true
+          }
+        ]
+      },
+      "grounding": 0.9615384615384616,
+      "unsupported_claims": [
+        {
+          "claim": "Alex Kowalczyk has 8+ years of experience with Python typing, asyncio, and packaging.",
+          "supported": false,
+          "source": "Source material states 'Python — expert (8+ years, typing, asyncio, packaging)' but does not explicitly state he *has* these specific skills or attributes as a fact in the CV text."
+        },
+        {
+          "claim": "Alex Kowalczyk has 3 years of experience with LangChain agents and human-in-the-loop approval.",
+          "supported": false,
+          "source": "Source material states 'Multi-agent systems — regular (LangChain agents, human-in-the-loop approval)' but does not explicitly state he *has* these specific skills or attributes as a fact in the CV text."
+        },
+        {
+          "claim": "Alex Kowalczyk has 3 years of experience with prompt engineering.",
+          "supported": false,
+          "source": "Source material states 'Prompt engineering — advanced' under Skills but does not explicitly state he *has* this specific skill or attribute as a fact in the CV text."
+        },
+        {
+          "claim": "Alex Kowalczyk has 3 years of experience with RAG including hybrid search and reranking.",
+          "supported": false,
+          "source": "Source material states 'RAG — advanced (hybrid search, reranking, evaluation)' under Skills but does not explicitly state he *has* these specific skills or attributes as a fact in the CV text."
+        }
+      ],
+      "coverage": 0.8333333333333334,
+      "overall_score": 63,
+      "review_rounds": 2,
+      "cost_usd": 0.0,
+      "latency_s": 87.7068610000133,
+      "usage": {
+        "total": {
+          "calls": 9,
+          "input_tokens": 26649,
+          "output_tokens": 11900,
+          "cost_usd": 0.0,
+          "latency_ms": 241463
+        },
+        "by_task": {
+          "offer_extraction": {
+            "calls": 1,
+            "input_tokens": 590,
+            "output_tokens": 408,
+            "cost_usd": 0.0,
+            "latency_ms": 8107
+          },
+          "matching": {
+            "calls": 3,
+            "input_tokens": 6611,
+            "output_tokens": 1121,
+            "cost_usd": 0.0,
+            "latency_ms": 24928
+          },
+          "writing": {
+            "calls": 2,
+            "input_tokens": 8168,
+            "output_tokens": 1774,
+            "cost_usd": 0.0,
+            "latency_ms": 38264
+          },
+          "review": {
+            "calls": 2,
+            "input_tokens": 8304,
+            "output_tokens": 597,
+            "cost_usd": 0.0,
+            "latency_ms": 16131
+          },
+          "judge": {
+            "calls": 1,
+            "input_tokens": 2976,
+            "output_tokens": 8000,
+            "cost_usd": 0.0,
+            "latency_ms": 154033
+          }
+        },
+        "by_model": {
+          "ollama:qwen3.5:2b": {
+            "calls": 9,
+            "input_tokens": 26649,
+            "output_tokens": 11900,
+            "cost_usd": 0.0,
+            "latency_ms": 241463
+          }
+        }
+      }
+    },
+    {
+      "case_id": "pl-python-developer-ai-agents-fullstack",
+      "ok": true,
+      "error": null,
+      "extraction": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0
+      },
+      "status": {
+        "accuracy": 0.0,
+        "transferable_accuracy": 0.0,
+        "rows": [
+          {
+            "skill": "Python",
+            "expected": "direct",
+            "got": null,
+            "ok": false
+          },
+          {
+            "skill": "FastAPI",
+            "expected": "direct",
+            "got": null,
+            "ok": false
+          },
+          {
+            "skill": "React",
+            "expected": "direct",
+            "got": null,
+            "ok": false
+          },
+          {
+            "skill": "LangGraph",
+            "expected": "transferable",
+            "got": null,
+            "ok": false
+          },
+          {
+            "skill": "CrewAI",
+            "expected": "transferable",
+            "got": null,
+            "ok": false
+          },
+          {
+            "skill": "Docker",
+            "expected": "direct",
+            "got": null,
+            "ok": false
+          },
+          {
+            "skill": "PostgreSQL",
+            "expected": "direct",
+            "got": null,
+            "ok": false
+          },
+          {
+            "skill": "Model Context Protocol",
+            "expected": "direct",
+            "got": null,
+            "ok": false
+          },
+          {
+            "skill": "Kubernetes",
+            "expected": "direct",
+            "got": null,
+            "ok": false
+          }
+        ]
+      },
+      "grounding": 0.5555555555555556,
+      "unsupported_claims": [
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        },
+        {
+          "claim": "Alex Kowalczyk built the internal MCP tooling platform at Fintera.",
+          "supported": false,
+          "source": "budowa internal MCP tooling platform"
+        }
+      ],
+      "coverage": null,
+      "overall_score": 0,
+      "review_rounds": 2,
+      "cost_usd": 0.0,
+      "latency_s": 58.788580833992455,
+      "usage": {
+        "total": {
+          "calls": 7,
+          "input_tokens": 9326,
+          "output_tokens": 10806,
+          "cost_usd": 0.0,
+          "latency_ms": 209943
+        },
+        "by_task": {
+          "offer_extraction": {
+            "calls": 1,
+            "input_tokens": 602,
+            "output_tokens": 223,
+            "cost_usd": 0.0,
+            "latency_ms": 4939
+          },
+          "matching": {
+            "calls": 1,
+            "input_tokens": 498,
+            "output_tokens": 50,
+            "cost_usd": 0.0,
+            "latency_ms": 1445
+          },
+          "writing": {
+            "calls": 2,
+            "input_tokens": 3183,
+            "output_tokens": 2033,
+            "cost_usd": 0.0,
+            "latency_ms": 40586
+          },
+          "review": {
+            "calls": 2,
+            "input_tokens": 3579,
+            "output_tokens": 500,
+            "cost_usd": 0.0,
+            "latency_ms": 11777
+          },
+          "judge": {
+            "calls": 1,
+            "input_tokens": 1464,
+            "output_tokens": 8000,
+            "cost_usd": 0.0,
+            "latency_ms": 151196
+          }
+        },
+        "by_model": {
+          "ollama:qwen3.5:2b": {
+            "calls": 7,
+            "input_tokens": 9326,
+            "output_tokens": 10806,
+            "cost_usd": 0.0,
+            "latency_ms": 209943
+          }
+        }
+      }
+    },
+    {
+      "case_id": "ai-solutions-architect-rest-graphql",
+      "ok": true,
+      "error": null,
+      "extraction": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "status": {
+        "accuracy": 1.0,
+        "transferable_accuracy": 1.0,
+        "rows": [
+          {
+            "skill": "Python",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "RAG",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "REST API",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "GraphQL",
+            "expected": "missing",
+            "got": "missing",
+            "ok": true
+          },
+          {
+            "skill": "AWS",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "Azure",
+            "expected": "transferable",
+            "got": "transferable",
+            "ok": true
+          },
+          {
+            "skill": "Kubernetes",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "Terraform",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "GraphRAG",
+            "expected": "transferable",
+            "got": "transferable",
+            "ok": true
+          },
+          {
+            "skill": "Java",
+            "expected": "missing",
+            "got": "missing",
+            "ok": true
+          }
+        ]
+      },
+      "grounding": 1.0,
+      "unsupported_claims": [],
+      "coverage": 0.875,
+      "overall_score": 73,
+      "review_rounds": 2,
+      "cost_usd": 0.0,
+      "latency_s": 92.12861233300646,
+      "usage": {
+        "total": {
+          "calls": 9,
+          "input_tokens": 27362,
+          "output_tokens": 5393,
+          "cost_usd": 0.0,
+          "latency_ms": 116951
+        },
+        "by_task": {
+          "offer_extraction": {
+            "calls": 1,
+            "input_tokens": 556,
+            "output_tokens": 393,
+            "cost_usd": 0.0,
+            "latency_ms": 7690
+          },
+          "matching": {
+            "calls": 3,
+            "input_tokens": 7104,
+            "output_tokens": 1153,
+            "cost_usd": 0.0,
+            "latency_ms": 25937
+          },
+          "writing": {
+            "calls": 2,
+            "input_tokens": 8254,
+            "output_tokens": 2040,
+            "cost_usd": 0.0,
+            "latency_ms": 42991
+          },
+          "review": {
+            "calls": 2,
+            "input_tokens": 8478,
+            "output_tokens": 588,
+            "cost_usd": 0.0,
+            "latency_ms": 15317
+          },
+          "judge": {
+            "calls": 1,
+            "input_tokens": 2970,
+            "output_tokens": 1219,
+            "cost_usd": 0.0,
+            "latency_ms": 25016
+          }
+        },
+        "by_model": {
+          "ollama:qwen3.5:2b": {
+            "calls": 9,
+            "input_tokens": 27362,
+            "output_tokens": 5393,
+            "cost_usd": 0.0,
+            "latency_ms": 116951
+          }
+        }
+      }
+    },
+    {
+      "case_id": "senior-ai-engineer-product-evals-cost",
+      "ok": true,
+      "error": null,
+      "extraction": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "status": {
+        "accuracy": 1.0,
+        "transferable_accuracy": 1.0,
+        "rows": [
+          {
+            "skill": "Python",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "FastAPI",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "Next.js",
+            "expected": "missing",
+            "got": "missing",
+            "ok": true
+          },
+          {
+            "skill": "LLM evaluation",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "OpenAI API",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "Qdrant",
+            "expected": "transferable",
+            "got": "transferable",
+            "ok": true
+          },
+          {
+            "skill": "CI/CD",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "Fine-tuning",
+            "expected": "missing",
+            "got": "missing",
+            "ok": true
+          }
+        ]
+      },
+      "grounding": 1.0,
+      "unsupported_claims": [],
+      "coverage": 0.8571428571428571,
+      "overall_score": 68,
+      "review_rounds": 2,
+      "cost_usd": 0.0,
+      "latency_s": 389.63415508298203,
+      "usage": {
+        "total": {
+          "calls": 9,
+          "input_tokens": 26049,
+          "output_tokens": 21839,
+          "cost_usd": 0.0,
+          "latency_ms": 431650
+        },
+        "by_task": {
+          "offer_extraction": {
+            "calls": 1,
+            "input_tokens": 581,
+            "output_tokens": 439,
+            "cost_usd": 0.0,
+            "latency_ms": 8567
+          },
+          "matching": {
+            "calls": 3,
+            "input_tokens": 6755,
+            "output_tokens": 1169,
+            "cost_usd": 0.0,
+            "latency_ms": 25864
+          },
+          "writing": {
+            "calls": 2,
+            "input_tokens": 7881,
+            "output_tokens": 2087,
+            "cost_usd": 0.0,
+            "latency_ms": 43807
+          },
+          "review": {
+            "calls": 2,
+            "input_tokens": 8012,
+            "output_tokens": 16000,
+            "cost_usd": 0.0,
+            "latency_ms": 311201
+          },
+          "judge": {
+            "calls": 1,
+            "input_tokens": 2820,
+            "output_tokens": 2144,
+            "cost_usd": 0.0,
+            "latency_ms": 42211
+          }
+        },
+        "by_model": {
+          "ollama:qwen3.5:2b": {
+            "calls": 9,
+            "input_tokens": 26049,
+            "output_tokens": 21839,
+            "cost_usd": 0.0,
+            "latency_ms": 431650
+          }
+        }
+      }
+    },
+    {
+      "case_id": "jjit-senior-ai-forward-deployed-engineer",
+      "ok": true,
+      "error": null,
+      "extraction": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "status": {
+        "accuracy": 0.8888888888888888,
+        "transferable_accuracy": 1.0,
+        "rows": [
+          {
+            "skill": "Python",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "Multi-agent systems",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "Kafka",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "REST API",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "GraphQL",
+            "expected": "missing",
+            "got": "missing",
+            "ok": true
+          },
+          {
+            "skill": "Kubernetes",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "SOAP",
+            "expected": "missing",
+            "got": "missing",
+            "ok": true
+          },
+          {
+            "skill": "Java",
+            "expected": "missing",
+            "got": "transferable",
+            "ok": false
+          },
+          {
+            "skill": "RabbitMQ",
+            "expected": "transferable",
+            "got": "transferable",
+            "ok": true
+          }
+        ]
+      },
+      "grounding": 1.0,
+      "unsupported_claims": [],
+      "coverage": 0.8571428571428571,
+      "overall_score": 64,
+      "review_rounds": 2,
+      "cost_usd": 0.0,
+      "latency_s": 88.46333387499908,
+      "usage": {
+        "total": {
+          "calls": 9,
+          "input_tokens": 27100,
+          "output_tokens": 5366,
+          "cost_usd": 0.0,
+          "latency_ms": 116642
+        },
+        "by_task": {
+          "offer_extraction": {
+            "calls": 1,
+            "input_tokens": 570,
+            "output_tokens": 349,
+            "cost_usd": 0.0,
+            "latency_ms": 7261
+          },
+          "matching": {
+            "calls": 3,
+            "input_tokens": 7423,
+            "output_tokens": 1179,
+            "cost_usd": 0.0,
+            "latency_ms": 26373
+          },
+          "writing": {
+            "calls": 2,
+            "input_tokens": 8164,
+            "output_tokens": 1532,
+            "cost_usd": 0.0,
+            "latency_ms": 33711
+          },
+          "review": {
+            "calls": 2,
+            "input_tokens": 8114,
+            "output_tokens": 878,
+            "cost_usd": 0.0,
+            "latency_ms": 20889
+          },
+          "judge": {
+            "calls": 1,
+            "input_tokens": 2829,
+            "output_tokens": 1428,
+            "cost_usd": 0.0,
+            "latency_ms": 28408
+          }
+        },
+        "by_model": {
+          "ollama:qwen3.5:2b": {
+            "calls": 9,
+            "input_tokens": 27100,
+            "output_tokens": 5366,
+            "cost_usd": 0.0,
+            "latency_ms": 116642
+          }
+        }
+      }
+    }
+  ]
+}

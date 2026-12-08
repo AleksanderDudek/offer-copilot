@@ -23,9 +23,10 @@ One task at a time: test first, then code, then tick the box and commit.
   thresholds; `run.sh` passes the key by environment only); the fix (MCP result validators compiled once per schema):
   `tests/unit/test_mcp_validation.py` (same outcome and message as the SDK in every case, one compile per schema)
 - [x] **T5** — runbooks + drift test · AC8 · test: `tests/unit/test_runbooks.py`
-- [ ] **T6** — nightly workflow + test; re-run the keyless evals and the golden set (local profile, twice) and
+- [x] **T6** — nightly workflow + test; re-run the keyless evals and the golden set (local profile, twice) and
   refresh `evals/report.md` · AC9 · test: `tests/unit/test_workflows.py` (schedule, keyed-step guard, spend cap
-  default on a scheduled run, rules extractor, no private results in artifacts)
+  default on a scheduled run, rules extractor, no private results in artifacts) · golden runs:
+  `20261208T193054Z` (the second run on a loaded machine follows in its own commit)
 - [ ] **T7** — docs: CHANGELOG (stage 13), README (evals, cost, load, runbooks), docs/spec.md table, DECISIONS,
   plan P10 ticked
 

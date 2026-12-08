@@ -1,0 +1,26 @@
+# Guardrails (app/guardrails, docs/spec.md §12, ADR 0007). Every guardrail that fires becomes a GuardrailEvent in
+# the run state, a `guardrail_triggered` SSE event and a span event in the trace.
+input:
+  max_offer_chars: 40000        # longer offers are cut (event `input_size/truncated`)
+injection:
+  enabled: true
+  threshold: 2.0                # heuristic score at which offer text is treated as suspicious
+  model_check: true             # ask the `guardrail_check` task about flagged text (never called for clean text)
+  model_benign_confidence: 0.7  # the model must be this sure to clear flagged text
+  model_clear_max_score: 3.0    # …and may clear only scores up to this (it reads the attacker's own text)
+  never_cleared: [override_instructions, override_instructions_pl, role_markers, hidden_text]
+  action: neutralize            # neutralize (cut the instruction, continue) | block (stop the run) | flag (log only)
+pii:
+  enabled: true
+  engine: regex                 # regex | presidio (adds person names; optional, not installed by default)
+  presidio:                     # used with engine: presidio — uv pip install presidio-analyzer && python -m spacy download <model>
+    language: en
+    model: en_core_web_lg       # Polish offers and profiles: pl_core_news_lg (language: pl)
+    min_score: 0.6
+  kinds: [email, phone, pesel, iban, profile_url]
+  # Providers trusted with personal data: local inference and the customer's own Azure tenant.
+  skip_providers: [ollama, vllm, azure]
+  # Tasks whose output may carry other people's contact data back (analysis, not documents for the candidate).
+  restore_foreign_for: [guardrail_check, supervisor]
+output:
+  foreign_contacts: block       # block: reviewer issue (the writer must remove them) | flag

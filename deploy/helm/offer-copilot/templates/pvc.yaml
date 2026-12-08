@@ -1,0 +1,20 @@
+{{- if and (eq .Values.persistence.mode "pvc") (not .Values.persistence.pvc.existingClaim) }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "oc.fullname" . }}-data
+  labels:
+    {{- include "oc.labels" (dict "ctx" . "component" "data") | nindent 4 }}
+  annotations:
+    # profile documents and offer uploads outlive an uninstall; delete the claim by hand to drop them
+    helm.sh/resource-policy: keep
+spec:
+  accessModes:
+    - {{ .Values.persistence.pvc.accessMode }}
+  {{- with .Values.persistence.pvc.storageClassName }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.persistence.pvc.size }}
+{{- end }}

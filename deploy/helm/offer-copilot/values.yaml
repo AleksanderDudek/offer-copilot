@@ -1,0 +1,70 @@
+# Offer Copilot chart — defaults (specs/014, docs/deploy.md).
+# Secrets are never values: every pod reads them from the Secret `secrets.existingSecret`, made by
+# deploy/kind/secrets.sh on kind or by the External Secrets Operator from GCP Secret Manager (externalSecrets).
+
+image:
+  repository: offer-copilot
+  tag: ""                  # defaults to the chart's appVersion; the pipeline sets the commit SHA
+  pullPolicy: IfNotPresent
+
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}          # GKE: iam.gke.io/gcp-service-account: <workload service account email>
+
+secrets:
+  # One Secret with the keys DATABASE_URL, MCP_AUTH_TOKEN, API_KEYS, ADMIN_TOKEN (required), the provider keys
+  # below (optional, API only), POSTGRES_PASSWORD (in-cluster Postgres) and EVAL_DATABASE_URL (evals).
+  existingSecret: offer-copilot
+  providerKeys: [ANTHROPIC_API_KEY, OPENAI_API_KEY, GOOGLE_API_KEY]
+
+# MODEL_PROFILE for every app container ("" = the default profile of config/models.yaml)
+modelProfile: ""
+
+embeddings:
+  model: ""                # EMBEDDINGS_MODEL ("" = config/models.yaml); "hash:256" needs no download (CI)
+  # true: the image was built with --build-arg PRELOAD_EMBEDDINGS=1 and holds the model in /opt/models,
+  # so pods download nothing and need no network for it
+  preloaded: false
+
+# Extra non-secret settings for every app container (the app's settings, docs/configuration in .env.example)
+env: {}
+
+config:
+  # Replace one of config/*.yaml for this release, e.g.
+  #   overrides:
+  #     slo.yaml: |
+  #       ...
+  overrides: {}
+
+scratch:
+  tmpSize: 256Mi
+  modelsSize: 2Gi          # the embedding model cache (emptyDir) unless embeddings.preloaded
+
+persistence:
+  # pvc: one claim for profile documents and offer uploads (one node, e.g. kind: ReadWriteOnce is enough;
+  #      several nodes: a ReadWriteMany class). gcsfuse: a GCS bucket mounted through the GKE GCS FUSE driver.
+  mode: pvc
+  pvc:
+    existingClaim: ""
+    storageClassName: ""
+    accessMode: ReadWriteOnce
+    size: 1Gi
+  gcsfuse:
+    bucket: ""
+
+api:
+  replicaCount: 1          # must stay 1 (finding F1); the chart refuses anything else
+  terminationGracePeriodSeconds: 30
+  startupFailureThreshold: 120   # x 5 s: room for the first embedding-model download
+  # Peers allowed to set X-Forwarded-For (uvicorn FORWARDED_ALLOW_IPS); the load balancer's ranges on GKE
+  forwardedAllowIps: ""
+  service:
+    annotations: {}
+  nodeSelector: {}
+  resources:
+    requests: { cpu: 250m, memory: 768Mi }
+    limits: { memory: 2Gi }

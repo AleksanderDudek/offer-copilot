@@ -1,0 +1,24 @@
+{{- /* config/*.yaml (copied into the chart by scripts/sync_chart_config.py); config.overrides.<file> replaces one. */}}
+{{- $overrides := .Values.config.overrides | default dict }}
+{{- $files := list }}
+{{- range $path, $_ := .Files.Glob "files/config/*.yaml" }}
+{{- $files = append $files (base $path) }}
+{{- end }}
+{{- range $name, $_ := $overrides }}
+{{- if not (has $name $files) }}
+{{- fail (printf "config.overrides.%s: no such file in config/ (the chart has %s)" $name (join ", " $files)) }}
+{{- end }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "oc.fullname" . }}-config
+  labels:
+    {{- include "oc.labels" (dict "ctx" . "component" "config") | nindent 4 }}
+data:
+{{- range $path, $_ := .Files.Glob "files/config/*.yaml" }}
+{{- $name := base $path }}
+  {{- /* "|" keeps exactly one final newline, as the files have */}}
+  {{ $name }}: |
+    {{- (get $overrides $name | default ($.Files.Get $path)) | trimSuffix "\n" | nindent 4 }}
+{{- end }}

@@ -1,0 +1,18 @@
+# GKE Autopilot (deploy/terraform/gcp, docs/deploy.md). Values in <angle brackets> come from `terraform output`.
+image:
+  repository: <region>-docker.pkg.dev/<project>/offer-copilot/offer-copilot
+  tag: ""                  # set by the pipeline: --set image.tag=$GITHUB_SHA
+  pullPolicy: IfNotPresent
+
+serviceAccount:
+  annotations:
+    iam.gke.io/gcp-service-account: <workload_service_account>
+
+persistence:
+  mode: gcsfuse
+  gcsfuse:
+    bucket: <files_bucket>
+
+api:
+  # Google's front ends and the load balancer's own address (it appends both to X-Forwarded-For)
+  forwardedAllowIps: "130.211.0.0/22,35.191.0.0/16,<ingress_address>"

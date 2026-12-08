@@ -100,7 +100,8 @@ flowchart LR
 
 ### Values files
 - `values.yaml` — safe defaults: no Secret values, `secrets.existingSecret: offer-copilot`, Postgres off, Valkey on,
-  Ingress off, evals off, `auth.requireApiKeys: true`.
+  Ingress off, evals off. `API_KEYS` is a required Secret key: behind an Ingress no request is local, so the API
+  without keys would refuse everything.
 - `values-kind.yaml` — image `offer-copilot:dev`, `pullPolicy: Never`, Postgres on, small resources, PVC mode.
 - `values-gke.yaml` — Artifact Registry image (tag set by the pipeline), GCS FUSE, Workload Identity annotation,
   Cloud SQL private IP in `DATABASE_URL` (from Secret Manager through ExternalSecret), Ingress (GKE class, the

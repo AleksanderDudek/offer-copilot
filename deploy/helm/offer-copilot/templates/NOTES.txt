@@ -1,0 +1,9 @@
+Offer Copilot {{ .Chart.AppVersion }} is installed as release {{ .Release.Name }} in {{ .Release.Namespace }}.
+
+The API runs as one replica on purpose (finding F1); do not scale it.
+
+Reach it locally:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "oc.fullname" . }}-api 8000:8000
+  open http://127.0.0.1:8000
+
+Requests need an API key from the Secret {{ .Values.secrets.existingSecret }} (key API_KEYS); see docs/deploy.md.

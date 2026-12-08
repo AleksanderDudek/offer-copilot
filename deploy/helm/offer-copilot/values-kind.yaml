@@ -1,0 +1,13 @@
+# kind (make k8s-up): the locally built image, Postgres in the cluster, one PVC for the files, small requests.
+image:
+  repository: offer-copilot
+  tag: dev
+  pullPolicy: Never        # loaded into the nodes by `kind load docker-image`
+
+persistence:
+  mode: pvc
+
+api:
+  resources:
+    requests: { cpu: 100m, memory: 512Mi }
+    limits: { memory: 1536Mi }

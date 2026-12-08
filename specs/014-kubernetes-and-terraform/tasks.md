@@ -12,7 +12,7 @@ pinned in the Makefile and the workflow.
   `tests/unit/test_mcp_http_replicas.py` (a client session opened on one server instance calls a tool on a second
   instance; a stateful server would refuse it; the API's client opens a connection per request where a pooled one
   would reuse it), `tests/unit/test_mcp_auth.py` (HTTP connections carry the client factory, stdio ones do not)
-- [ ] **T2** — chart skeleton: helpers (labels, pod and container security, writable paths), ServiceAccount, ConfigMap
+- [x] **T2** — chart skeleton: helpers (labels, pod and container security, writable paths), ServiceAccount, ConfigMap
   with synced config files, API Deployment + Service (singleton guard, `FORWARDED_ALLOW_IPS`), values files, the
   `PRELOAD_EMBEDDINGS` build argument · AC1, AC2, AC3, AC6 · `scripts/sync_chart_config.py`, `Dockerfile` · tests:
   `tests/unit/test_helm_chart.py` (render each values file; every pod hardened, every writable path a volume; API

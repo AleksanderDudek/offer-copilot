@@ -1,0 +1,97 @@
+{{- /* The API: one process per database until finding F1 is fixed (docs/reports/load-test.md, specs/014 AC3). */}}
+{{- if ne (int .Values.api.replicaCount) 1 }}
+{{- fail "api.replicaCount must be 1 (finding F1, docs/reports/load-test.md): live run events do not fan out across processes and a run has no owner with a heartbeat, so a second API process on the same database could resume another's run" }}
+{{- end }}
+{{- $fullname := include "oc.fullname" . }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}-api
+  labels:
+    {{- include "oc.labels" (dict "ctx" . "component" "api") | nindent 4 }}
+spec:
+  replicas: 1
+  # Recreate: the old pod stops before the new one starts, so two API processes never share the database
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "oc.selectorLabels" (dict "ctx" . "component" "api") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "oc.labels" (dict "ctx" . "component" "api") | nindent 8 }}
+      annotations:
+        {{- include "oc.podAnnotations" (dict "ctx" . "data" true) | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "oc.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {{- include "oc.podSecurity" 1000 | nindent 8 }}
+      terminationGracePeriodSeconds: {{ .Values.api.terminationGracePeriodSeconds }}
+      containers:
+        - name: api
+          image: {{ include "oc.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- include "oc.containerSecurity" . | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            {{- include "oc.appEnv" . | trim | nindent 12 }}
+            {{- with .Values.api.forwardedAllowIps }}
+            # uvicorn trusts X-Forwarded-For only from these peers, so rate limits key on the real client
+            - name: FORWARDED_ALLOW_IPS
+              value: {{ . | quote }}
+            {{- end }}
+            {{- include "oc.secretEnv" (dict "ctx" . "keys" (list "DATABASE_URL" "MCP_AUTH_TOKEN" "API_KEYS" "ADMIN_TOKEN") "optional" .Values.secrets.providerKeys) | trim | nindent 12 }}
+          startupProbe:
+            # the first start may download the embedding model
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 5
+            failureThreshold: {{ .Values.api.startupFailureThreshold }}
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.api.resources | nindent 12 }}
+          volumeMounts:
+            {{- include "oc.scratchMounts" . | trim | nindent 12 }}
+            {{- include "oc.configMounts" . | trim | nindent 12 }}
+            {{- include "oc.dataMounts" (dict "ctx" .) | trim | nindent 12 }}
+      volumes:
+        {{- include "oc.scratchVolumes" . | trim | nindent 8 }}
+        {{- include "oc.configVolume" . | trim | nindent 8 }}
+        {{- include "oc.dataVolumes" (dict "ctx" .) | trim | nindent 8 }}
+      {{- with .Values.api.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}-api
+  labels:
+    {{- include "oc.labels" (dict "ctx" . "component" "api") | nindent 4 }}
+  {{- with .Values.api.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "oc.selectorLabels" (dict "ctx" . "component" "api") | nindent 4 }}
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http

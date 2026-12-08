@@ -1,0 +1,16 @@
+# Service level objectives (docs/spec.md §10.1, specs/008). GET /metrics/summary reports each target as met / not
+# met / no data for the requested window. Metric names are the keys of the summary's `values`.
+version: 1
+targets:
+  - { metric: time_to_first_event_p95_s,    op: "<=", target: 1.0,  description: "first SSE event after POST /runs" }
+  - { metric: time_to_decision_p95_s,       op: "<=", target: 180,  description: "run start → triage or approval pause" }
+  - { metric: cost_per_run_p95_usd,         op: "<=", target: 0.60, description: "spend of one run (all resumes)" }
+  - { metric: run_error_rate,               op: "<=", target: 0.05, description: "runs ending in error" }
+  - { metric: llm_fallback_rate,            op: "<=", target: 0.10, description: "calls answered by a fallback model" }
+# Per-node latency budgets (ms): a node over budget logs a warning; the summary shows node p95 against them.
+node_latency_ms:
+  supervisor: 2000
+  offer_analyst: 45000
+  profile_matcher: 60000
+  writer: 90000
+  reviewer: 30000

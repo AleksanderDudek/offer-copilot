@@ -32,6 +32,15 @@ RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev --no-ins
 COPY . .
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev
 
+# Optional: bake the embedding model in (`--build-arg PRELOAD_EMBEDDINGS=1`), so pods need neither the download nor
+# a writable cache; the Helm chart's `embeddings.preloaded` points FASTEMBED_CACHE_DIR at it (specs/014).
+ARG PRELOAD_EMBEDDINGS=0
+RUN if [ "$PRELOAD_EMBEDDINGS" = "1" ]; then \
+      mkdir -p /opt/models && \
+      FASTEMBED_CACHE_DIR=/opt/models HF_HOME=/tmp/hf python -c "import asyncio; from agentkit.llm.embeddings import get_embedder; asyncio.run(get_embedder().embed_query('warm-up'))" && \
+      chmod -R a+rX /opt/models && rm -rf /tmp/hf; \
+    fi
+
 RUN useradd --create-home --uid 1000 app && mkdir -p /models /app/data/profile /app/data/uploads && chown -R app /models /app
 # The web UI is copied after the chown: root-owned and read-only to the app, so a compromised process cannot
 # rewrite the pages (and their CSP hashes) it serves.

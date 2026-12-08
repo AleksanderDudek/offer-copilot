@@ -1,0 +1,9 @@
+apiVersion: v2
+name: offer-copilot
+description: >-
+  Offer Copilot on Kubernetes: the API (one replica, finding F1), three MCP servers, Valkey for rate limits and,
+  on kind, Postgres with pgvector (specs/014, docs/deploy.md).
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.30.0-0"

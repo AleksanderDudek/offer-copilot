@@ -1,0 +1,40 @@
+# Alert rules (docs/spec.md §10, specs/008). GET /metrics/summary lists the rules that fire for the window;
+# with Helm the same thresholds become Prometheus rules. Metric names: keys of the summary's `values`.
+version: 1
+rules:
+  - name: run_cost_high
+    metric: cost_per_run_p95_usd
+    op: ">"
+    threshold: 1.0
+    severity: warning
+    message: "p95 run cost above $1 — check the model profile or the matching research loop"
+  - name: decision_slow
+    metric: time_to_decision_p95_s
+    op: ">"
+    threshold: 300
+    severity: warning
+    message: "runs take over 5 minutes to reach a decision — see node latency p95 and provider timeouts"
+  - name: fallbacks_frequent
+    metric: llm_fallback_rate
+    op: ">"
+    threshold: 0.2
+    severity: critical
+    message: "over 20% of calls fall back — a provider is failing or a key has no credit"
+  - name: reviewer_fails_often
+    metric: reviewer_fail_rate
+    op: ">"
+    threshold: 0.5
+    severity: warning
+    message: "the reviewer rejects most drafts — check the writing prompt or model"
+  - name: guardrails_busy
+    metric: guardrail_hits_per_run
+    op: ">"
+    threshold: 2.0
+    severity: info
+    message: "many guardrail hits per run — offers may carry injection attempts, or PII rules are too broad"
+  - name: runs_failing
+    metric: run_error_rate
+    op: ">"
+    threshold: 0.1
+    severity: critical
+    message: "over 10% of runs end in error — check /health and the runbooks"

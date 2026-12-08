@@ -8,9 +8,10 @@ from typing import Any
 import pytest
 from psycopg_pool import AsyncConnectionPool
 
+from agentkit.llm.fake import FakeChatModel
 from app.main import Overrides
 from tests.api_harness import api_settings, serve
-from tests.graph_fakes import FakeTools
+from tests.graph_fakes import FakeTools, Script
 
 ALICE, BOB = "alice-key-0123456789", "bob-key-9876543210ab"
 KEYS = f"alice:{ALICE},bob:{BOB}"
@@ -22,7 +23,10 @@ def db(clean_db: AsyncConnectionPool[Any]) -> AsyncConnectionPool[Any]:
     return clean_db
 
 
-async def test_api_keys(db: AsyncConnectionPool[Any], migrated_url: str, tmp_path: Path) -> None:
+async def test_api_keys(
+    db: AsyncConnectionPool[Any], migrated_url: str, tmp_path: Path, fakes: dict[str, FakeChatModel]
+) -> None:
+    fakes["primary"].responder = Script()  # the run it starts needs no provider key
     settings = api_settings(migrated_url, tmp_path, api_keys=KEYS)
     async with serve(
         settings, Overrides(tools=FakeTools()), client=REMOTE, base_url="http://api.example"

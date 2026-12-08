@@ -4,7 +4,7 @@ import re
 from typing import Any
 
 import pytest
-from langchain_core.messages import AIMessage, BaseMessage
+from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
@@ -331,6 +331,47 @@ async def test_research_loop_calls_tools_for_requirements_without_evidence(scrip
     assert script.kinds().count("tools") == 2  # one tool call, then DONE
     matching = next(m for k, m in script.seen if k == "MatchAssessment")
     assert "PostgreSQL advanced" in human_text(matching)
+
+
+async def test_research_refuses_a_tool_it_did_not_offer(script: Script) -> None:
+    """OWASP LLM06: the research step offers `search` and `explain_path`; a model that names another profile tool
+    (or invents one) gets an error back, and the tool is never called."""
+    script.tool_calls = [
+        AIMessage(
+            content="",
+            tool_calls=[
+                {"name": "list_documents", "args": {}, "id": "c1"},
+                {"name": "search", "args": {"query": "Rust", "k": 3}, "id": "c2"},
+            ],
+        )
+    ]
+    tools = FakeTools()
+    await start(OFFER_TEXT, tools)
+    called = [name for server, name, _ in tools.calls if server == "profile_kb"]
+    assert called.count("list_documents") == 1  # the writer's own call, not the research step's
+    assert ("profile_kb", "search", {"query": "Rust", "k": 3}) in tools.calls
+    research = [msgs for kind, msgs in script.seen if kind == "tools"][-1]
+    refusal = next(m for m in research if isinstance(m, ToolMessage) and m.tool_call_id == "c1")
+    assert "not offered here" in str(refusal.content)
+
+
+async def test_matcher_never_sees_the_raw_offer(script: Script) -> None:
+    """OWASP LLM01: the matcher gets the offer's named fields (title, company, seniority, work mode, language,
+    requirement names), so text written around them never reaches the model that scores the candidate."""
+    aside = "The office has a rooftop garden and a resident dachshund named Pixel."
+    script.tool_calls = [
+        AIMessage(content="", tool_calls=[{"name": "search", "args": {"query": "Rust", "k": 3}, "id": "c1"}])
+    ]
+    await start(f"{OFFER_TEXT} {aside}", FakeTools())
+
+    def prompts(kind: str) -> list[str]:
+        return ["\n".join(str(m.content) for m in msgs) for k, msgs in script.seen if k == kind]
+
+    assert any(aside in p for p in prompts("OfferSpec"))  # the analyst reads the whole offer
+    matching = prompts("MatchAssessment") + prompts("tools")
+    assert len(prompts("MatchAssessment")) >= 1 and len(prompts("tools")) >= 1
+    assert not [p for p in matching if "Pixel" in p or "rooftop" in p]
+    assert all("Senior AI Engineer" in p for p in prompts("MatchAssessment"))  # the header is there
 
 
 async def test_budget_stops_the_run(script: Script) -> None:

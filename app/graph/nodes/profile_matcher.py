@@ -97,7 +97,8 @@ async def _research(
     """Let the model search for the weak requirements. Returns usage, trail and every chunk id it was shown
     (new or already retrieved for another requirement: a batch must see what research found for it)."""
     tools = runtime.context.tools
-    lc_tools = await tools.langchain_tools("profile_kb", ["search", "explain_path"])
+    offered = ("search", "explain_path")
+    lc_tools = await tools.langchain_tools("profile_kb", list(offered))
     usage: list[UsageRecord] = []
     convo: list[BaseMessage] = [
         HumanMessage(content=f"{context}\n\nRequirements without evidence so far: {', '.join(weak)}")
@@ -118,6 +119,12 @@ async def _research(
         convo.append(ai)
         for call in ai.tool_calls[:3]:
             try:
+                if (
+                    call["name"] not in offered
+                ):  # least privilege: only what this step offered, never another tool
+                    raise ToolCallError(
+                        "profile_kb", call["name"], f"not offered here; use one of {list(offered)}"
+                    )
                 out = await tools.call("profile_kb", call["name"], dict(call["args"]))
                 found = out.get("hits", []) if isinstance(out, dict) else []
                 labels = [reg.add_hit(h, requirement=None) for h in found]

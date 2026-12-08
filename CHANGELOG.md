@@ -420,3 +420,26 @@ Stages follow `docs/spec.md` §12. Decisions that go beyond the spec are in `doc
     `Referrer-Policy`): GraphiQL cannot be framed with a mutation filled in. Introspection defaults to off with
     API keys; `connection_init` within 5 s; WebSocket frames up to 1 MiB in the image; only string
     `Authorization` / `X-API-Key` values are read, the first of repeated headers wins.
+
+## v3 · stage 12 — Next.js web UI (`specs/011-next-js-frontend`, ADR 0009)
+- **`web/`:** Next.js (App Router) + TypeScript strict, built as a static export that the API serves at `/`
+  (`WEB_DIR`; without a build the bundled page stays). `pnpm dev` proxies the API paths to `API_ORIGIN`.
+- **Typed client:** `scripts/export_openapi.py` writes `web/openapi.json`, `openapi-typescript` generates
+  `src/api/schema.d.ts`, `openapi-fetch` calls it; both have a `--check` in CI. Errors show the API's own sentence.
+- **Pages:** new run (URL / text / file, quick check or full application, model profile, per-task overrides, live
+  estimate, hints for what is missing); run (timeline with time and cost per step, running cost, activity log,
+  match with evidence and graph paths, the draft while it is written, editor with live preview, approve with edits /
+  request changes / reject, triage, copy / download / print the CV, title and notification when a decision waits);
+  history; tracker; profile (documents, upload, delete, re-index progress); dashboard (metrics, SLOs, alerts, evals).
+- **Events** over `fetch` streaming (so the API key header can be sent), resumed after the last `seq` with backoff;
+  the stored draft replaces the streamed one before approval is possible.
+- **Access:** on a 401 the UI asks for a key once (one dialog for concurrent calls), keeps it in this browser only.
+- **Safety and accessibility:** offer text and model output render as text (Markdown without HTML or images, links
+  only `http(s)`, `rel="noopener noreferrer nofollow"`); status as icon + word + colour; skip link, visible focus,
+  labelled controls, live regions, reduced motion; an axe check (WCAG 2.2 AA tags) of every page finds no serious or
+  critical violations (it found one: the CV preview is now a focusable region).
+- **Tests:** Vitest for the client, the event parser, the run reducer and formatting; Playwright against the real app
+  on fake models (`scripts/e2e_server.py`, database `copilot_e2e`): paste → approve with an edit → tracker, quick
+  check → write, axe on every page.
+- **Delivery:** a `node:24` stage in the `Dockerfile` builds the export into the image; CI job `web` (lint, types,
+  unit, API types, build, Playwright with Postgres) and `export_openapi.py --check` in `lint`.

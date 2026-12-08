@@ -134,8 +134,8 @@ Each phase: write `specs/NNN-*/` → tests first → implementation → gates �
 - [x] GraphQL (Strawberry) (spec 010): queries, mutations, `runEvents` subscription, DataLoaders, depth limit; contract tests REST ≡ GraphQL.
 
 ### P9 — Next.js frontend (v3 stage 12)
-- [ ] `web/` app: new run (URL/text/file, quick/full, profile + estimate, overrides), run view (timeline, match, live draft, editor, approval/triage), history, tracker, profile, dashboard; OpenAPI client; a11y; print view.
-- [ ] Static export into the image (multi-stage Dockerfile); Playwright e2e against the API on the fake provider.
+- [x] `web/` app: new run (URL/text/file, quick/full, profile + estimate, overrides), run view (timeline, match, live draft, editor, approval/triage), history, tracker, profile, dashboard; OpenAPI client; a11y; print view.
+- [x] Static export into the image (multi-stage Dockerfile); Playwright e2e against the API on the fake provider. (spec 011)
 
 ### P10 — evals, load, ops docs (v3 stage 13)
 - [ ] Golden set + 9 synthetic offers; `scripts/cost_model.py` + `docs/cost-model.md`; k6 scenarios + `docs/reports/load-test.md`; `docs/runbooks/*`; `config/slo.yaml`; re-run retrieval ablation; nightly workflow.

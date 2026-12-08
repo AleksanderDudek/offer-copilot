@@ -1,6 +1,6 @@
 # 011 — Next.js frontend: requirements
 
-**Status:** accepted  ·  **Spec section:** docs/spec.md §9.3, §9.4, stage 12; ADR 0009  ·  **Owner:** maintainer
+**Status:** implemented  ·  **Spec section:** docs/spec.md §9.3, §9.4, stage 12; ADR 0009  ·  **Owner:** maintainer
 (accepted autonomously, see specs/001)
 
 ## Problem

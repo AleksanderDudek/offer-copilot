@@ -87,6 +87,35 @@ uv run python scripts/run_offer.py https://justjoin.it/job-offer/... [--profile 
 Quality gates: `uv run ruff check . && uv run ruff format --check . && uv run mypy agentkit app kg retrieval mcp_servers && uv run pytest`
 (unit tests need no keys; integration tests use the compose Postgres and spawn the real MCP servers).
 
+## Web UI
+
+`web/` is a Next.js + TypeScript app built as a static export that the API serves at `/` (one origin, one image;
+ADR 0009). Without a build, `/` serves the older bundled page.
+
+```bash
+cd web && pnpm install
+pnpm dev                 # http://localhost:3000, API calls proxied to http://127.0.0.1:8000 (API_ORIGIN)
+pnpm build               # web/out, served by the API at http://127.0.0.1:8000 (WEB_DIR)
+```
+
+- **New run** — paste a URL or the offer text, or upload a file; *Quick check* (analysis and match, then you
+  decide whether to write) or *Full application*; the model profile, per-task overrides and a live cost estimate.
+  Hints say what is missing first (database, model keys, your own profile).
+- **Run** — a timeline of the steps with their time and cost, the running cost, an activity log of tool and model
+  calls, the match (each requirement as icon + word + colour, with its evidence and graph path), the draft as the
+  writer writes it, then an editor with a live preview: approve (with your edits), ask for changes or reject. The
+  tab title and an optional browser notification say when a decision waits; the CV prints on its own (save as PDF).
+- **History**, **Tracker** (move an application along), **Profile** (your documents, upload, delete, re-index
+  progress) and **Dashboard** (cost and latency per task and model, SLOs, alerts, latest evaluations).
+- With `API_KEYS` set, the UI asks for a key on the first 401 and keeps it in this browser only (`X-API-Key`).
+- Offer text and model output are shown as text: Markdown without HTML or images, links only `http(s)`.
+
+Gates in `web/`: `pnpm lint && pnpm typecheck && pnpm test && pnpm check:api && pnpm build`. The API types come
+from the app's OpenAPI document (`uv run python scripts/export_openapi.py` → `web/openapi.json` → `pnpm gen:api`);
+`check:api` and `export_openapi.py --check` fail when they are stale. `pnpm test:e2e` runs Playwright against the
+real app on fake models (`scripts/e2e_server.py`, its own database `copilot_e2e`): paste an offer → approve with
+an edit → tracker, quick check → write, and an axe check of every page.
+
 ## Your profile
 
 Markdown with optional front matter (`type: cv | projects | skills | preferences`). The LLM extractor reads any

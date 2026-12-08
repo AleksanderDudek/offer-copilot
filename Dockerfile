@@ -1,5 +1,18 @@
 # syntax=docker/dockerfile:1.7
 # One image for the API, the three MCP servers and the bootstrap job (different commands in compose).
+
+# The web UI (web/, Next.js static export): built here, served by the API at / (specs/011, ADR 0009).
+FROM node:24-slim AS web
+ENV NEXT_TELEMETRY_DISABLED=1 \
+    PNPM_HOME=/pnpm \
+    PATH="/pnpm:$PATH"
+RUN corepack enable
+WORKDIR /web
+COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
+RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile
+COPY web/ ./
+RUN pnpm build
+
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -18,6 +31,7 @@ COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev --no-install-project
 COPY . .
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev
+COPY --from=web /web/out /app/web/out
 
 RUN useradd --create-home --uid 1000 app && mkdir -p /models /app/data/profile /app/data/uploads && chown -R app /models /app
 USER app

@@ -23,6 +23,8 @@ jobs:
       - run: uv run mypy agentkit app kg retrieval mcp_servers
       - name: Agent rules are generated from docs/constitution.md
         run: uv run python scripts/gen_agent_rules.py --check
+      - name: web/openapi.json matches the app's OpenAPI document
+        run: uv run python scripts/export_openapi.py --check
 
   test:
     runs-on: ubuntu-latest
@@ -49,6 +51,59 @@ jobs:
       - run: uv sync --frozen
       # unit + integration (real Postgres, real MCP servers over stdio, fake LLM); `live` tests are excluded
       - run: uv run pytest -q
+
+  web:
+    # The web UI (specs/011): lint, types, unit tests, API types, static export, then Playwright on the
+    # real app with fake models (scripts/e2e_server.py) and an axe check of the main pages.
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: copilot
+          POSTGRES_PASSWORD: copilot
+          POSTGRES_DB: copilot
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U copilot -d copilot"
+          --health-interval 3s --health-timeout 3s --health-retries 20
+    env:
+      E2E_DATABASE_URL: postgresql://copilot:copilot@localhost:5432/copilot_e2e
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: web/package.json
+          cache: true
+          cache_dependency_path: web/pnpm-lock.yaml
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+        working-directory: .
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - name: src/api/schema.d.ts matches web/openapi.json
+        run: pnpm check:api
+      - run: pnpm build
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:e2e
+      - uses: actions/upload-artifact@v6
+        if: failure()
+        with:
+          name: playwright-report
+          path: web/playwright-report
+          retention-days: 7
 
   security:
     # DevSecOps: static analysis, dependency audit, secret scan, filesystem/IaC scan, SBOM.
@@ -81,7 +136,7 @@ jobs:
 
   docker:
     runs-on: ubuntu-latest
-    needs: [lint, test]
+    needs: [lint, test, web]
     steps:
       - uses: actions/checkout@v6
       - run: docker build -t offer-copilot:ci .

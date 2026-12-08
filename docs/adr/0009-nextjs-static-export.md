@@ -24,4 +24,4 @@ Chosen: **static export**. `web/` builds to static files that FastAPI serves at 
 - Bad / trade-off: No SSR/ISR (not needed); Next.js middleware unavailable.
 
 ## Links
-- docs/spec.md §9.3 · `web/`, `Dockerfile`
+- docs/spec.md §9.3 · `specs/011-next-js-frontend/` · `web/` (`next.config.ts`: export for builds, rewrites in dev) · `app/api/routes/system.py` + `app/main.py` (`WEB_DIR` mount, bundled fallback) · `Dockerfile` (`web` stage) · `scripts/e2e_server.py`, `web/e2e/`

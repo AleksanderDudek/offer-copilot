@@ -8,7 +8,8 @@ how the system is evaluated and where it falls short. The model table is generat
 ## Purpose
 Help one job candidate answer one job offer: read the offer, match its requirements against the candidate's own
 profile with cited evidence, and draft a tailored CV and a short message for the candidate to check, edit and send
-themself. The candidate decides; nothing is sent by the system, and nothing is saved before the candidate approves.
+themself. The candidate decides; nothing is sent by the system, and nothing is saved to the tracker before the
+candidate approves, unless they start the run with `options.auto_approve` (risk R14).
 
 ## Intended users and uses
 - **A candidate** on their own job search, with their own documents as the profile (or the demo profile to try it).
@@ -33,13 +34,13 @@ themself. The candidate decides; nothing is sent by the system, and nothing is s
 | `matching` | each run | `anthropic:claude-sonnet-5-5` → `anthropic:claude-opus-5-5` | `anthropic:claude-haiku-5-5` → `anthropic:claude-sonnet-5-5` | `anthropic:claude-haiku-5-5` → `anthropic:claude-sonnet-5-5` | `ollama:qwen3.5:2b`† | `anthropic:claude-opus-5-5` → `anthropic:claude-sonnet-5-5` |
 | `writing` | each full application | `anthropic:claude-sonnet-5-5` → `anthropic:claude-opus-5-5` | `anthropic:claude-sonnet-5-5` → `anthropic:claude-opus-5-5` | `anthropic:claude-sonnet-5-5` → `anthropic:claude-opus-5-5` | `ollama:qwen3.5:2b`† | `anthropic:claude-opus-5-5` → `anthropic:claude-sonnet-5-5` |
 | `review` | each full application | `anthropic:claude-haiku-5-5` → `anthropic:claude-sonnet-5-5` | `anthropic:claude-haiku-5-5` → `anthropic:claude-sonnet-5-5` | `anthropic:claude-haiku-5-5` → `anthropic:claude-sonnet-5-5` | `ollama:qwen3.5:2b`† | `anthropic:claude-sonnet-5-5` → `anthropic:claude-haiku-5-5` |
-| `kg_extraction` | profile indexing with `--extractor llm` (the default is rules) | `anthropic:claude-haiku-5-5` → `anthropic:claude-sonnet-5-5` | `anthropic:claude-haiku-5-5` → `anthropic:claude-sonnet-5-5` | `anthropic:claude-haiku-5-5` → `anthropic:claude-sonnet-5-5` | `ollama:qwen3.5:2b`† | `anthropic:claude-haiku-5-5` → `anthropic:claude-sonnet-5-5` |
+| `kg_extraction` | profile indexing by `scripts/build_graph.py` and the compose bootstrap (default `auto`: the model when it is reachable, else rules); a re-index through the API only when `PROFILE_REBUILD_EXTRACTOR` is auto or llm (default rules) | `anthropic:claude-haiku-5-5` → `anthropic:claude-sonnet-5-5` | `anthropic:claude-haiku-5-5` → `anthropic:claude-sonnet-5-5` | `anthropic:claude-haiku-5-5` → `anthropic:claude-sonnet-5-5` | `ollama:qwen3.5:2b`† | `anthropic:claude-haiku-5-5` → `anthropic:claude-sonnet-5-5` |
 | `entity_resolution` | profile indexing, for ambiguous entity names | `anthropic:claude-haiku-5-5` | `anthropic:claude-haiku-5-5` | `anthropic:claude-haiku-5-5` | `ollama:qwen3.5:2b`† | `anthropic:claude-haiku-5-5` |
 | `community_summary` | profile indexing | `anthropic:claude-haiku-5-5` | `anthropic:claude-haiku-5-5` | `anthropic:claude-haiku-5-5` | `ollama:qwen3.5:2b`† | `anthropic:claude-haiku-5-5` |
 | `guardrail_check` | each run, only for offer text the heuristics flag | `anthropic:claude-haiku-5-5` → `anthropic:claude-sonnet-5-5` | `anthropic:claude-haiku-5-5` → `anthropic:claude-sonnet-5-5` | `anthropic:claude-haiku-5-5` → `anthropic:claude-sonnet-5-5` | `ollama:qwen3.5:2b`† | `anthropic:claude-haiku-5-5` → `anthropic:claude-sonnet-5-5` |
 | `judge` | evaluations only | `anthropic:claude-opus-5-5` | `anthropic:claude-opus-5-5` | `anthropic:claude-opus-5-5` | `ollama:qwen3.5:2b`† | `anthropic:claude-opus-5-5` |
 
-† A provider trusted with personal data (`pii.skip_providers`: `ollama`, `vllm`, `azure`): local inference or the customer's own Azure tenant. Every other provider receives pseudonymised text. A model after → is a fallback, tried in order when the one before fails.
+† A provider trusted with personal data (`pii.skip_providers`: `ollama`, `vllm`, `azure`): local inference or the customer's own Azure tenant. Every other provider receives pseudonymised text. Trust follows the provider's name, not where it runs: an `ollama` model with a `-cloud` tag, or a base URL that points off the machine, is still sent the profile as it is (risk R2). A model after → is a fallback, tried in order when the one before fails.
 
 Embeddings: `fastembed:sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`.
 <!-- model-card:end -->
@@ -49,9 +50,11 @@ per-task overrides (`MODEL__<TASK>`, or a run's `model_overrides`) can replace a
 and only models in the catalogue (`code: config/models.yaml`) are accepted.
 
 ## Data the models see
-- **The offer**, as fetched, pasted or uploaded, always inside an `<untrusted_offer>` block, after sanitising and
-  injection screening (`code: app/guardrails/injection.py::screen_offer`). The matcher sees only the offer's title,
-  company, seniority, work mode, language and requirement names.
+- **The offer**, as fetched, pasted or uploaded, after sanitising and injection screening
+  (`code: app/guardrails/injection.py::screen_offer`), inside an `<untrusted_offer>` block wherever a prompt carries
+  its text (`code: agentkit/context/isolation.py::wrap_untrusted`). The matcher sees only the offer's title, company,
+  seniority, work mode, language and requirement names; where the matcher and the writer list those names outside
+  the block, each is cut to one line and escaped (`code: agentkit/context/isolation.py::inline_untrusted`).
 - **The candidate's profile**: the chunks retrieved as evidence for each requirement and, for the writer, the base
   CV; while indexing with the model extractor, the profile's chunks.
 - **Previous steps' output**: the extracted requirements, the match, the draft, the reviewer's remarks, the

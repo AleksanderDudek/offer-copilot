@@ -26,7 +26,8 @@ a decision, written down, so that features do not drift into it (spec 013, `docs
 
 ## Decision outcome
 Chosen: **option 1**. The system holds one profile (`db/migrations/001_profile.sql` has no owner or tenant column),
-cannot compare people, sends nothing to an employer and saves nothing without the candidate's approval. Features
+cannot compare people, sends nothing to an employer and saves nothing to the tracker without the candidate's
+approval, given at the draft or in advance with `options.auto_approve` when the candidate starts the run (R14). Features
 that would change that (several profiles, a ranking, sending on the candidate's behalf, a hosted service for others)
 need a new ADR and a new AI Act assessment first. The risk register records recruiter use as R12, owned by the
 deployer.

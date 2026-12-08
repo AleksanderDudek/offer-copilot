@@ -3,7 +3,8 @@
 What Offer Copilot stores, for how long, and how it is deleted. It is written for the candidate who runs the tool
 on their own data and for a deployer who runs it for someone else. `tests/unit/test_governance_docs.py` checks this
 page against the code: every table the system creates has a row, no row names a table that does not exist, every
-deletion path cites the test that proves it, and the audit catalogue matches the actions the code writes.
+deletion path cites the test that proves it, a fixed period cites the code that sets it, and the audit catalogue
+matches the actions the code writes.
 
 ## Settings
 
@@ -14,7 +15,7 @@ deletion path cites the test that proves it, and the audit catalogue matches the
 | `setting: RETENTION_SWEEP_HOURS` | 24 | How often the sweep runs; 0 turns it off (`POST /admin/retention` still runs it once). |
 
 Each sweep also deletes offer uploads that no run uses once they are a day old, whatever the day settings say
-(`code: app/services/retention.py::RetentionService.sweep`). With the defaults nothing else is deleted
+(`code: app/services/retention.py::ORPHAN_UPLOAD_HOURS`, `code: app/services/retention.py::RetentionService.sweep`). With the defaults nothing else is deleted
 automatically: a deployer who handles other people's data sets both day settings (risk R7 in the
 [risk register](risk-register.md)).
 
@@ -24,7 +25,8 @@ On request, the candidate deletes:
 - the profile: `DELETE /profile` (documents, chunks, the knowledge graph and the files), or one document:
   `DELETE /profile/documents/{id}`.
 
-Every deletion through the API writes an audit row with counts, never content.
+Every deletion through the API or the sweep writes an audit row with counts, never content, except the writes
+listed under [Not audited](#not-audited).
 
 ## Stores
 
@@ -38,7 +40,7 @@ Every deletion through the API writes an audit row with counts, never content.
 | `table: checkpoint_migrations` | LangGraph's schema version | For the life of the database | — | no personal data |
 | `table: applications` | The tracker: CV and message as approved, the offer as extracted, notes, status history | Until deleted outside the system | No API path: the database | no deletion path (R8) |
 | `table: audit_log` | Who did what and when: action, entity id, run id, trace id, principal, counts and statuses (never content) | `setting: AUDIT_RETENTION_DAYS` | The sweep through `prune_audit_log()` only (updates and other deletes are refused) | `test: tests/integration/test_audit.py::test_audit_log_is_append_only` |
-| `table: uploads` | Offer files' metadata (name, size, checksum, purpose); the bytes are in the upload folder | A day if no run uses it, else with its run | The sweep; `DELETE /runs/{id}` | `test: tests/integration/test_api_uploads.py::test_retention_sweep`, `test: tests/integration/test_api_uploads.py::test_a_shared_upload_survives_deleting_one_run` |
+| `table: uploads` | Offer files' metadata (name, size, checksum, purpose); the bytes are in the upload folder | `code: app/services/retention.py::ORPHAN_UPLOAD_HOURS` (a day) if no run uses it, else with its run | The sweep; `DELETE /runs/{id}` | `test: tests/integration/test_api_uploads.py::test_retention_sweep`, `test: tests/integration/test_api_uploads.py::test_a_shared_upload_survives_deleting_one_run` |
 | `table: documents` | The profile's documents (name hashed in the audit log) and their text | Until deleted | `DELETE /profile`, `DELETE /profile/documents/{id}` | `test: tests/integration/test_api_profile.py::test_delete_profile`, `test: tests/integration/test_api_profile.py::test_profile_documents_lifecycle` |
 | `table: chunks` | Chunks of the profile with embeddings | With their document | Cascade from `documents` | `test: tests/integration/test_api_profile.py::test_delete_profile` |
 | `table: kg_extractions` | Cached knowledge-graph extractions per chunk | With their document | Cascade from `documents` | `test: tests/integration/test_api_profile.py::test_delete_profile` |
@@ -51,14 +53,15 @@ Every deletion through the API writes an audit row with counts, never content.
 | `table: schema_migrations` | Names of the applied migrations | For the life of the database | — | no personal data |
 | `table: legacy_ats_imports` | Import reports: file checksum, path, source (never a password), counts, rejected line numbers | Until deleted outside the system | No API path: the database | no deletion path (R8) |
 | `table: legacy_ats_statuses` | The latest status per offer reference from the legacy ATS, with its position and recruiter note | Until deleted outside the system | No API path: the database | no deletion path (R8) |
-| Upload folder (`setting: UPLOADS_DIR`) | The bytes of uploaded offer files | As `uploads` | With its `uploads` row (a file two rows share stays until the last goes) | `test: tests/integration/test_api_uploads.py::test_a_shared_upload_survives_deleting_one_run` |
+| Upload folder (`setting: UPLOADS_DIR`) | The bytes of uploaded offer files | As `uploads` | With its `uploads` row (a file two rows share stays until the last goes) | `test: tests/integration/test_api_uploads.py::test_run_from_an_uploaded_file`, `test: tests/integration/test_api_uploads.py::test_a_shared_upload_survives_deleting_one_run` |
 | Profile folder (`setting: PROFILE_DIR`) | The candidate's own profile documents | Until deleted | `DELETE /profile`, `DELETE /profile/documents/{id}` | `test: tests/integration/test_api_profile.py::test_delete_profile` |
 | MCP caches (process memory, or Redis with `setting: REDIS_URL`) | Profile search results (per index version) and fetched offer pages up to 256 KB | `setting: PROFILE_CACHE_TTL_S`, `setting: OFFER_CACHE_TTL_S` | Expiry; a profile change moves the index version on | `test: tests/integration/test_mcp_cache.py::test_a_deleted_profile_leaves_the_cache_without_another_call` |
-| Embedding cache (process memory) | Embeddings of recent search queries | Until the process restarts | Restart | no personal data beyond the queries' skill names |
-| Rate-limit counters (process memory or Redis) | Request counts per key and per address | 61 seconds | Expiry | `test: tests/unit/test_api_auth.py::test_memory_limiter_windows` |
-| Traces (OTLP, Langfuse) | Spans with ids, token counts, cost, prompt versions, guardrail events, errors cut to 300 characters; human decisions as scores | Decided outside the system (the tracing backend's retention) | The tracing backend | no deletion path (R8) |
-| Logs (stdout, JSON) | Events of the API and the MCP servers: tool names and timings, run ids, warnings; never prompts, completions or keys | Decided outside the system (whatever collects stdout) | The log collector | no deletion path (R8) |
+| Embedding cache (process memory of the profile MCP server) | Embeddings of recent profile search queries, with the query text | Until newer queries push them out (`code: agentkit/llm/embeddings.py::CachedQueryEmbedder`) or the process restarts | Eviction; restart | `test: tests/unit/test_cache.py::test_query_embeddings_are_computed_once` |
+| Rate-limit counters (process memory or Redis) | Request counts per API key and, for failed sign-ins, per client address | The minute they count; in memory until the first request after it (`code: app/api/ratelimit.py::MemoryLimiter.hit`), in Redis `code: app/api/ratelimit.py::REDIS_GRACE_S` second more | Dropped when the next minute starts; Redis expiry | `test: tests/unit/test_api_auth.py::test_the_memory_limiter_forgets_finished_windows`, `test: tests/unit/test_api_auth.py::test_redis_limiter_counts_and_fails_open` |
+| Traces (OTLP, Langfuse) | Spans with ids, token counts, cost, prompt versions, guardrail events, an exception's type and its message cut to 300 characters without the stack (`code: agentkit/tracing/tracer.py::span`); human decisions as scores | Decided outside the system (the tracing backend's retention) | The tracing backend | no deletion path (R8) |
+| Logs (stderr, JSON) | Events of the API and the MCP servers: tool names and timings, run ids, warnings, an exception's stack with its message cut to 300 characters (`code: agentkit/tracing/logging.py::exception_text`); never prompts, completions or keys | Decided outside the system (whatever collects stdout) | The log collector | no deletion path (R8) |
 | Browser (the web UI's local storage) | The API key the candidate entered | Until the candidate clears it ("Remove stored key" in the key dialog, or the browser's site data) | The candidate | `test: web/src/lib/api.test.ts::keeps the key in this browser and forgets it on request` |
+| Container image | The code, configuration, prompts and the built web UI; never `.env`, the profile or upload folders, private evaluation cases or results (`.dockerignore`) | Until the registry deletes it | The registry's own retention | `test: tests/unit/test_ci_security.py::test_the_image_leaves_personal_data_out` |
 | Private evaluation folders (`evals/golden/private/`, `evals/results/private/`) | The candidate's real offers and the results of runs on them | Until deleted by hand | The candidate; git-ignored, never committed or uploaded by CI | `test: tests/unit/test_golden_set.py::test_private_results_are_saved_apart_and_kept_out_of_git` |
 
 ## Audit log
@@ -95,3 +98,6 @@ Writes that leave no audit row, each recorded as a risk:
   are audited (R8).
 - Audit pruning itself: `prune_audit_log()` deletes rows without writing one (R7).
 - Legacy ATS status rows: the import that writes them is audited with counts (R8).
+- The command-line tools run by hand on the database: `scripts/ingest.py` replaces profile documents and chunks, and
+  `scripts/build_graph.py` replaces the knowledge graph, without an audit row; the API and the MCP servers never
+  call them (R7).

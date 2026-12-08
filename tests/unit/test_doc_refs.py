@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.unit.doc_refs import audit_writes, refs, resolve, tables, unresolved
+from tests.unit.doc_refs import audit_writes, malformed, refs, resolve, tables, unresolved
 
 
 @pytest.mark.parametrize(
@@ -24,6 +24,9 @@ from tests.unit.doc_refs import audit_writes, refs, resolve, tables, unresolved
         ("code", "app/services/runs.py::RunManager.delete"),
         ("code", "app/guardrails/config.py::PiiConfig.skip_providers"),
         ("code", "web/src/components/Markdown.tsx::Markdown"),
+        ("code", "prompts/writing/v1.md"),  # a prompt is versioned code
+        ("doc", "docs/adr/0001-mcp-only-data-access.md"),
+        ("doc", "docs/governance/risk-register.md#r4-prompt-injection"),
         ("config", "config/guardrails.yaml#input.max_offer_chars"),
         ("setting", "RETENTION_DAYS"),
         ("setting", "ANTHROPIC_API_KEY"),
@@ -48,6 +51,8 @@ def test_a_good_reference_holds(kind: str, value: str) -> None:
         ("test", "app/config.py::Settings", "not a test module"),
         ("test", "tests/unit/test_doc_refs.py::test_a_good_reference_holds", "document test"),
         ("test", "tests/unit/test_governance_docs.py::test_anything", "document test"),
+        ("test", "./tests/unit/test_governance_docs.py::test_anything", "document test"),
+        ("test", "tests/unit/./test_doc_refs.py::test_a_good_reference_holds", "document test"),
         ("test", "tests/unit/test_nowhere.py::test_x", "does not exist"),
         ("test", "tests/unit/test_runbooks.py", "<file>::<test>"),
         ("test", "web/src/components/Markdown.test.tsx::drops raw HTML", "no it/test/describe titled"),
@@ -58,12 +63,17 @@ def test_a_good_reference_holds(kind: str, value: str) -> None:
         ("code", "web/src/components/Markdown.tsx::NoSuchComponent", "never names"),
         ("code", "../outside.py", "not a path inside the repository"),
         ("code", "/etc/hosts", "not a path inside the repository"),
+        ("code", "docs/spec.md", "is a document, not code"),
+        ("doc", "app/config.py", "not a Markdown document"),
+        ("doc", "docs/no-such-page.md", "does not exist"),
         ("config", "config/guardrails.yaml#input.no_such_key", "has no key"),
         ("config", "config/guardrails.yaml", "<file>#<dotted.key>"),
         ("setting", "NO_SUCH_SETTING", "not a setting"),
         ("table", "no_such_table", "creates table"),
         ("result", "evals/results/private/mine.json", "private result"),
         ("result", "evals/results/no-such-result.json", "does not exist"),
+        ("result", "README.md", "not an evaluation result"),
+        ("result", "evals/golden/offers.json", "not an evaluation result"),
         ("audit", "run.exploded", "writes action"),
         ("nope", "x", "unknown reference kind"),
     ],
@@ -76,10 +86,29 @@ def test_a_broken_reference_says_why(kind: str, value: str, why: str) -> None:
 def test_placeholders_are_not_references_and_failures_are_listed() -> None:
     text = "`test: <path>::<function>` `table: runs` `table: gone` `audit: run.created` `code: x.py`"
     assert refs(text) == [("table", "runs"), ("table", "gone"), ("audit", "run.created"), ("code", "x.py")]
+    # a title that contains markup is a reference to check, not a placeholder
+    assert refs("`test: web/src/a.test.tsx::renders <b> as text`") == [
+        ("test", "web/src/a.test.tsx::renders <b> as text")
+    ]
     assert unresolved(text) == [
         "table: gone — no migration, app/db.py or the checkpointer creates table gone",
         "code: x.py — x.py does not exist",
     ]
+
+
+@pytest.mark.parametrize(
+    "span",
+    ["`tests: tests/unit/test_x.py::test_a`", "`test:tests/unit/test_x.py::test_a`", "`Code: app/x.py`",
+     "`code:`", "`codes: app/x.py`", "`code:  app/x.py`", "`config : config/x.yaml#a`"],
+)  # fmt: skip
+def test_a_reference_the_check_would_skip_is_malformed(span: str) -> None:
+    assert malformed(f"see {span} here") == [span]
+
+
+def test_a_reference_and_ordinary_inline_code_are_not_malformed() -> None:
+    text = "`code: app/x.py` `Note: ordinary` `configuration: x` `x: y` `uv run pytest` `alert: x`"
+    assert malformed(text) == []
+    assert malformed("`alert:x` `alert: x`", ("alert",)) == ["`alert:x`"]  # the runbooks' own kinds
 
 
 def write(root: Path, path: str, text: str) -> None:
@@ -99,7 +128,11 @@ def test_markers_and_nesting_in_python_tests(tmp_path: Path) -> None:
         "@pytest.mark.live\nasync def test_live(): ...\n"
         "class TestGroup:\n    def test_method(self): ...\n"
         "@pytest.mark.live\nclass TestLiveGroup:\n    def test_method(self): ...\n"
-        "def helper(): ...\n",
+        "def helper(): ...\n"
+        "@pytest.mark.xfail(run=False, reason='hangs')\ndef test_never_run(): ...\n"
+        "@pytest.mark.xfail(reason='known')\ndef test_expected_failure(): ...\n"
+        'def test_skips_itself():\n    """Doc."""\n    pytest.skip(\'later\')\n'
+        "def test_skips_later():\n    if False:\n        pytest.skip('never')\n",
     )
     write(
         tmp_path,
@@ -110,6 +143,21 @@ def test_markers_and_nesting_in_python_tests(tmp_path: Path) -> None:
         tmp_path,
         "tests/unit/test_live_module.py",
         "import pytest\npytestmark = [pytest.mark.live]\ndef test_a(): ...\n",
+    )
+    write(
+        tmp_path,
+        "tests/unit/test_annotated_live.py",
+        "import pytest\npytestmark: list = [pytest.mark.live]\ndef test_a(): ...\n",
+    )
+    write(
+        tmp_path,
+        "tests/unit/test_missing_dep.py",
+        "import pytest\nlib = pytest.importorskip('no_such_module_for_doc_refs')\ndef test_a(): ...\n",
+    )
+    write(
+        tmp_path,
+        "tests/unit/test_present_dep.py",
+        "import pytest\nyaml = pytest.importorskip('yaml')\ndef test_a(): ...\n",
     )
 
     def why(name: str) -> str | None:
@@ -128,6 +176,14 @@ def test_markers_and_nesting_in_python_tests(tmp_path: Path) -> None:
     assert "nested too deep" in (why("tests/unit/test_x.py::TestGroup::test_method::x") or "")
     assert "skipped unconditionally" in (why("tests/unit/test_gone.py::test_a") or "")
     assert "live test" in (why("tests/unit/test_live_module.py::test_a") or "")
+    assert "live test" in (why("tests/unit/test_annotated_live.py::test_a") or "")
+    assert "skipped unconditionally" in (why("tests/unit/test_missing_dep.py::test_a") or "")
+    assert why("tests/unit/test_present_dep.py::test_a") is None
+    assert "skipped unconditionally" in (why("tests/unit/test_x.py::test_never_run") or "")
+    assert why("tests/unit/test_x.py::test_expected_failure") is None  # it runs; a pass fails the suite
+    assert "skipped unconditionally" in (why("tests/unit/test_x.py::test_skips_itself") or "")
+    assert why("tests/unit/test_x.py::test_skips_later") is None
+    assert why("tests/unit/./test_x.py::test_outer") is None
 
 
 def test_skipped_typescript_tests(tmp_path: Path) -> None:
@@ -141,6 +197,30 @@ def test_skipped_typescript_tests(tmp_path: Path) -> None:
     assert resolve("test", "web/src/a.test.tsx::A", root=tmp_path) is None
     for title in ("later", "someday", "broken"):
         assert "is skipped" in (resolve("test", f"web/src/a.test.tsx::{title}", root=tmp_path) or "")
+
+    write(
+        tmp_path,
+        "web/src/b.test.tsx",
+        "// it('commented', () => {});\n"
+        "/* test('blocked', () => {});\n   it('blocked too', () => {}); */\n"
+        "const url = 'http://x/* not a comment */';\n"
+        "describe.skip('Off', () => {\n  it('inside off', () => {});\n});\n"
+        "describe('On', () => {\n  it('inside on', () => {});\n"
+        "  test('self skip', () => {\n    test.skip();\n    expect(1).toBe(1);\n  });\n"
+        "  test('late skip', () => {\n    expect(1).toBe(1);\n    test.skip(true, 'never');\n  });\n"
+        "  it('regex', () => {\n    expect(/x/.test('not a title')).toBe(false);\n  });\n"
+        "});\n",
+    )
+
+    def why(title: str) -> str:
+        return resolve("test", f"web/src/b.test.tsx::{title}", root=tmp_path) or ""
+
+    for title in ("commented", "blocked", "blocked too", "not a title"):
+        assert "has no it/test/describe titled" in why(title), title
+    for title in ("Off", "inside off", "self skip"):
+        assert "is skipped" in why(title), title
+    for title in ("On", "inside on", "late skip", "regex"):
+        assert why(title) == "", title
 
 
 def test_tables_come_from_migrations_the_ledger_and_the_checkpointer(tmp_path: Path) -> None:
@@ -164,6 +244,33 @@ def test_tables_come_from_migrations_the_ledger_and_the_checkpointer(tmp_path: P
     found = tables(tmp_path)
     assert "b" in found and "schema_migrations" in found and "checkpoints" in found
     assert "a" not in found and "commented_out" not in found
+
+    write(
+        tmp_path, "db/migrations/003.sql", "/* CREATE TABLE in_block (x int); */\nCREATE TABLE a (y int);\n"
+    )
+    write(tmp_path, "db/migrations/004.sql", "CREATE TABLE c (x int);\nDROP TABLE b, c;\n")
+    tables.cache_clear()
+    found = tables(tmp_path)
+    assert "a" in found, "a table dropped and created again exists"
+    assert "b" not in found and "c" not in found and "in_block" not in found
+
+
+@pytest.mark.parametrize(
+    "ddl",
+    [
+        "ALTER TABLE a RENAME TO b;",
+        "alter table if exists a rename to b;",
+        "CREATE UNLOGGED TABLE u (x int);",
+        "CREATE TEMPORARY TABLE t (x int);",
+        'CREATE TABLE "Quoted" (x int);',
+        'DROP TABLE IF EXISTS public."Quoted";',
+    ],
+)
+def test_ddl_the_table_list_cannot_follow_fails_loudly(tmp_path: Path, ddl: str) -> None:
+    write(tmp_path, "db/migrations/001.sql", f"CREATE TABLE a (x int);\n{ddl}\n")
+    write(tmp_path, "app/db.py", "")
+    with pytest.raises(ValueError, match="teach _sql_tables"):
+        tables(tmp_path)
 
 
 def test_audit_actions_are_read_from_the_code(tmp_path: Path) -> None:

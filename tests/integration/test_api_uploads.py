@@ -110,7 +110,13 @@ async def test_upload_size_is_checked_before_the_body_is_read(
     assert await scalar(seeded, "SELECT count(*) FROM uploads") == 1
 
 
-async def test_run_from_an_uploaded_file(client: httpx.AsyncClient, seeded: AsyncConnectionPool[Any]) -> None:
+def blobs(tmp_path: Path) -> list[Path]:
+    return [p for p in (tmp_path / "uploads").rglob("*") if p.is_file()]
+
+
+async def test_run_from_an_uploaded_file(
+    client: httpx.AsyncClient, seeded: AsyncConnectionPool[Any], tmp_path: Path
+) -> None:
     ref = (await client.post("/uploads", files=file("acme-offer.md", OFFER_MD.encode()))).json()["file_ref"]
 
     for bad in ({"input": OFFER_MD, "file_ref": ref}, {}, {"file_ref": "up_0123456789abcdef"}):
@@ -129,12 +135,21 @@ async def test_run_from_an_uploaded_file(client: httpx.AsyncClient, seeded: Asyn
     assert created["input_kind"] == "file" and created["principal"] == "local"
 
     # deleting the run takes its events, checkpoints and (now unused) offer file with it
+    checkpoint_tables = ("checkpoints", "checkpoint_blobs", "checkpoint_writes")
+    before = {
+        table: await scalar(seeded, f"SELECT count(*) FROM {table} WHERE thread_id = %s", run_id)
+        for table in checkpoint_tables
+    }
+    assert before["checkpoints"] > 0 and before["checkpoint_blobs"] > 0, before
+    assert len(blobs(tmp_path)) == 1
     assert (await client.delete(f"/runs/{run_id}")).status_code == 204
     assert (await client.get(f"/runs/{run_id}")).status_code == 404
     assert (await client.delete(f"/runs/{run_id}")).status_code == 404
     assert await scalar(seeded, "SELECT count(*) FROM run_events WHERE run_id = %s", run_id) == 0
-    assert await scalar(seeded, "SELECT count(*) FROM checkpoints WHERE thread_id = %s", run_id) == 0
+    for table in checkpoint_tables:
+        assert await scalar(seeded, f"SELECT count(*) FROM {table} WHERE thread_id = %s", run_id) == 0, table
     assert await scalar(seeded, "SELECT count(*) FROM uploads WHERE id = %s", ref) == 0
+    assert blobs(tmp_path) == []  # the bytes, not only the row
     actions = await scalar(
         seeded, "SELECT array_agg(action ORDER BY id) FROM audit_log WHERE entity_id IN (%s, %s)", run_id, ref
     )
@@ -142,7 +157,7 @@ async def test_run_from_an_uploaded_file(client: httpx.AsyncClient, seeded: Asyn
 
 
 async def test_a_shared_upload_survives_deleting_one_run(
-    client: httpx.AsyncClient, seeded: AsyncConnectionPool[Any]
+    client: httpx.AsyncClient, seeded: AsyncConnectionPool[Any], tmp_path: Path
 ) -> None:
     ref = (await client.post("/uploads", files=file("offer.md", OFFER_MD.encode()))).json()["file_ref"]
     first = (await client.post("/runs", json={"file_ref": ref})).json()["run_id"]
@@ -152,6 +167,10 @@ async def test_a_shared_upload_survives_deleting_one_run(
     assert (await client.delete(f"/runs/{first}")).status_code == 204
     assert await scalar(seeded, "SELECT count(*) FROM uploads WHERE id = %s", ref) == 1
     assert (await client.get(f"/runs/{second}")).status_code == 200
+    assert len(blobs(tmp_path)) == 1
+    assert (await client.delete(f"/runs/{second}")).status_code == 204  # the last run that used it
+    assert await scalar(seeded, "SELECT count(*) FROM uploads WHERE id = %s", ref) == 0
+    assert blobs(tmp_path) == []
 
 
 class BlockingTools(FakeTools):

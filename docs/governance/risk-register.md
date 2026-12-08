@@ -24,8 +24,8 @@ deployed; the AI Act entry (R11) also when the Official Journal publishes an ame
   `code: app/graph/nodes/reviewer.py::deterministic_review`, `code: app/graph/nodes/reviewer.py::reviewer`.
 - The candidate approves, edits or rejects every draft; the page says a model wrote it:
   `code: app/graph/nodes/approval.py::human_approval`, `code: web/src/components/AiNote.tsx::AiNote`.
-- The golden set measures grounding with a judge (threshold 0.95); every PR runs a smoke subset:
-  `code: evals/common.py::THRESHOLDS`.
+- The golden set measures grounding with a judge (threshold 0.95); every PR runs a smoke subset when the CI has a
+  model key (without one the gate checks the heuristics and retrieval only): `code: evals/common.py::THRESHOLDS`.
 **Tests:**
 - `test: tests/unit/test_graph.py::test_review_loop_is_capped_at_two_rounds`
 - `test: tests/unit/test_graph.py::test_happy_path_url_to_interrupt_then_approve_with_edits`
@@ -51,7 +51,9 @@ check, and the note asks them to read every line.
 - `test: tests/unit/test_llm_config.py::test_local_profile_is_fully_offline`
 **Residual:** names, employers, dates and the CV's content go to the provider as they are (the task needs them);
 person names are masked only with the optional Presidio engine. The provider's own retention applies: choose one
-with a zero-retention agreement or the `local` profile for sensitive profiles.
+with a zero-retention agreement or the `local` profile for sensitive profiles. Trust follows the provider's name:
+an `ollama` model with a `-cloud` tag, or an Ollama or vLLM base URL that points off the machine, is still sent the
+profile unpseudonymised; the deployer who changes those keeps them local.
 
 ### R3: Other people's contact data ends up in the CV or the message
 **Likelihood:** low
@@ -85,7 +87,10 @@ itself, with the recruiter's data, is stored in the run until it is deleted (see
 - `test: tests/unit/test_graph.py::test_injection_is_cut_before_extraction_and_recorded`
 - `test: tests/unit/test_graph.py::test_matcher_never_sees_the_raw_offer`
 **Residual:** paraphrased instructions and other languages slip past the heuristics (three known misses in the
-evaluation set); the effect is bounded by what the offer can reach (extraction and the writer's brief).
+evaluation set); the effect is bounded by what the offer can reach (extraction and the writer's brief). Requirement
+names come from the offer and reach the matcher's and the writer's prompts outside the `<untrusted_offer>` block:
+each is one line of at most 80 characters, without angle brackets, and escaped, so it cannot close the block or
+open a new one, but its words are still read.
 
 ### R5: Matching is wrong or biased and misleads the candidate
 **Likelihood:** medium
@@ -161,7 +166,7 @@ backend until the API has a path (accepted for a single-candidate deployment).
 - Retries with timeouts, then fallback models per task: `code: agentkit/llm/structured.py`,
   `config: config/models.yaml#tasks.writing.fallbacks`.
 - A failed run keeps its checkpoint and can be retried; alerts and runbooks cover provider errors:
-  `code: app/services/runs.py::RunManager.retry`, `code: docs/runbooks/provider-errors.md`.
+  `code: app/services/runs.py::RunManager.retry`, `doc: docs/runbooks/provider-errors.md`.
 **Tests:**
 - `test: tests/unit/test_llm_router.py::test_fallback_after_simulated_429`
 - `test: tests/unit/test_llm_router.py::test_all_models_failed`
@@ -186,7 +191,9 @@ fallback.
 **Owner:** maintainer
 **Mitigations:**
 - The [AI Act assessment](ai-act-assessment.md) records the date it was verified and its sources, and says what
-  would change the classification: `code: docs/governance/ai-act-assessment.md`.
+  would change the classification: `doc: docs/governance/ai-act-assessment.md`.
+- The transparency obligation in force (Article 50) is met in code, so a change to its scope starts from working
+  behaviour: every draft says a model wrote it and which models ran, `code: web/src/components/AiNote.tsx::AiNote`.
 **Residual:** the law is not re-checked automatically; the owner re-verifies before a release that changes who uses
 the tool, and when an amendment is published.
 
@@ -196,7 +203,7 @@ the tool, and when an amendment is published.
 **Owner:** deployer
 **Mitigations:**
 - The tool works on one profile, the candidate's own; it has no way to compare candidates or rank them:
-  `code: db/migrations/001_profile.sql`, `code: docs/adr/0017-candidate-only-scope.md`.
+  `code: db/migrations/001_profile.sql`, `doc: docs/adr/0017-candidate-only-scope.md`.
 **Residual:** a deployer could load someone else's CV as "the profile". That use is out of scope, would make the
 deployer a deployer of a high-risk system (Annex III point 4(a)) and is not supported.
 
@@ -205,11 +212,12 @@ deployer a deployer of a high-risk system (Annex III point 4(a)) and is not supp
 **Impact:** medium
 **Owner:** deployer
 **Mitigations:**
-- Keys are for one candidate's own devices and integrations; each call is audited with the key's principal:
-  `code: app/api/deps.py::guard`, `code: app/audit.py::record`.
+- Keys are for one candidate's own devices and integrations; every audited write (a decision, a tracker change, an
+  upload, a deletion) records the key's principal: `code: app/api/deps.py::guard`, `code: app/audit.py::record`.
 **Tests:**
 - `test: tests/integration/test_graphql.py::test_access_and_limits`
-**Residual:** no per-key scoping: do not hand a key to anyone who should not see everything.
+**Residual:** no per-key scoping: do not hand a key to anyone who should not see everything. Reads (runs,
+applications, the audit log, over REST or GraphQL) are not audited, so what a leaked key read leaves no trace.
 
 ### R14: `options.auto_approve` saves to the tracker without the human step
 **Likelihood:** low

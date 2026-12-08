@@ -107,14 +107,48 @@ async def test_delete_profile(
 ) -> None:
     await client.post("/profile/documents", files={"file": ("cv.md", CV)})
     await settled(client)
-    own_entities = await count(clean_db, "kg_entities")
-    assert own_entities > 0
+    async with clean_db.connection() as conn:  # the rules extractor finds no relations in a CV this small
+        cur = await conn.execute("SELECT id, evidence_chunk_ids FROM kg_entities ORDER BY name LIMIT 2")
+        a, b = await cur.fetchall()
+        await conn.execute(
+            "INSERT INTO kg_relations (id, src, dst, type, evidence_chunk_ids) VALUES (gen_random_uuid(), %s, %s, "
+            "'RELATED_TO', %s) ON CONFLICT DO NOTHING",
+            (a["id"], b["id"], a["evidence_chunk_ids"]),
+        )
+        await conn.execute(
+            "INSERT INTO kg_communities (id, summary, entity_ids, members_hash) VALUES (990, 'x', %s, 'h') "
+            "ON CONFLICT DO NOTHING",
+            ([a["id"], b["id"]],),
+        )
+        await conn.execute(
+            "INSERT INTO kg_resolution_cache (pair_key, same) VALUES ('a|b', true) ON CONFLICT DO NOTHING"
+        )
+    derived = ("kg_entities", "kg_relations", "kg_communities", "kg_resolution_cache")
+    own = {table: await count(clean_db, table) for table in derived}
+    assert all(own.values()), own
+    async with clean_db.connection() as conn:
+        cur = await conn.execute("SELECT array_agg(id) AS ids FROM chunks")
+        row = await cur.fetchone()
+    own_chunks = row["ids"] if row else None
+    assert own_chunks and await count(clean_db, "kg_extractions") > 0
 
     r = await client.delete("/profile")
     assert r.status_code == 202
     body = r.json()
     assert body["deleted"]["files"] == 1 and body["deleted"]["documents"] == 1
-    assert body["deleted"]["kg_entities"] == own_entities and "demo profile" in body["note"]
+    assert {
+        table: body["deleted"][table] for table in derived
+    } == own  # every row of the graph, in one transaction
+    assert "demo profile" in body["note"]
+    async with (
+        clean_db.connection() as conn
+    ):  # chunks and cached extractions go by cascade from the documents
+        for table, column in (("chunks", "id"), ("kg_extractions", "chunk_id")):
+            cur = await conn.execute(
+                f"SELECT count(*) AS n FROM {table} WHERE {column} = ANY(%s)", (own_chunks,)
+            )
+            left = await cur.fetchone()
+            assert left is not None and left["n"] == 0, table
     assert not [p for p in (tmp_path / "profile").rglob("*") if p.is_file()]
     audit = (await client.get("/audit", params={"entity": "profile", "limit": 1})).json()[0]
     assert audit["action"] == "profile.deleted" and audit["details"]["documents"] == 1

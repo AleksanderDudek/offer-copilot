@@ -35,7 +35,12 @@ WHEN: dict[str, tuple[str, str]] = {
     "matching": ("run", "each run"),
     "writing": ("run", "each full application"),
     "review": ("run", "each full application"),
-    "kg_extraction": ("indexing", "profile indexing with `--extractor llm` (the default is rules)"),
+    "kg_extraction": (
+        "indexing",
+        "profile indexing by `scripts/build_graph.py` and the compose bootstrap (default `auto`: the model when it is"
+        " reachable, else rules); a re-index through the API only when `PROFILE_REBUILD_EXTRACTOR` is auto or llm"
+        " (default rules)",
+    ),
     "entity_resolution": ("indexing", "profile indexing, for ambiguous entity names"),
     "community_summary": ("indexing", "profile indexing"),
     "judge": ("evals", "evaluations only"),
@@ -79,7 +84,9 @@ def table(models: ModelsConfig, pii: PiiConfig) -> str:
         f"{TRUSTED} A provider trusted with personal data (`pii.skip_providers`: {trusted}): local inference or "
         "the customer's own Azure tenant. Every other provider receives pseudonymised text"
         + ("" if pii.enabled else " — **pseudonymisation is turned off** (`pii.enabled: false`)")
-        + ". A model after → is a fallback, tried in order when the one before fails.",
+        + ". Trust follows the provider's name, not where it runs: an `ollama` model with a `-cloud` tag, or a"
+        " base URL that points off the machine, is still sent the profile as it is (risk R2)."
+        " A model after → is a fallback, tried in order when the one before fails.",
         "",
         f"Embeddings: `{models.embeddings.model}`.",
     ]

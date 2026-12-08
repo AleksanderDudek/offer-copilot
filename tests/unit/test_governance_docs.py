@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from app.config import ROOT
-from tests.unit.doc_refs import audit_writes, refs, tables, unresolved
+from tests.unit.doc_refs import audit_writes, malformed, refs, tables, unresolved
 
 OWASP = ROOT / "docs" / "security" / "owasp-llm.md"
 GOVERNANCE = ROOT / "docs" / "governance"
@@ -110,6 +110,8 @@ def test_every_reference_holds(path: Path) -> None:
     assert path.is_file(), f"{path.relative_to(ROOT)} is missing"
     text = read(path)
     assert refs(text), f"{path.name} cites nothing the test can check"
+    bad = malformed(text)
+    assert not bad, f"{path.name} has inline code that looks like a reference but is not one: {bad}"
     broken = unresolved(text)
     assert not broken, f"{path.name} has references that do not hold:\n" + "\n".join(broken)
 
@@ -188,15 +190,31 @@ def test_every_table_has_a_retention_row_and_no_row_names_a_missing_table() -> N
     )
 
 
+# "Kept for" is a setting, the code that fixes the period, or one of these forms
+KEPT_FORMS = (
+    "With its ",
+    "With their ",
+    "As ",
+    "Until ",
+    "For the life of the database",
+    "Decided outside the system",
+)
+FIXED_PERIOD = re.compile(r"\b(\d[\d ]*|an?|one)\s+(second|minute|hour|day|week|month|year)s?\b", re.I)
+
+
 def test_every_store_says_how_it_is_deleted_and_proves_it() -> None:
     known = set(register())
     for store, holds, kept, deleted, proof in stores():
         assert holds and kept and deleted, f"{store}: holds / kept for / deleted by"
         proved = [v for k, v in refs(proof) if k == "test"]
         no_path = re.fullmatch(r"no deletion path \((R\d+)\)", proof)
-        assert proved or proof.startswith("no personal data") or no_path, f"{store}: proof is {proof!r}"
+        assert proved or proof == "no personal data" or no_path, f"{store}: proof is {proof!r}"
         if no_path:
             assert no_path.group(1) in known
+        cited = [k for k, _ in refs(kept) if k in ("setting", "code")]
+        assert cited or kept.startswith(KEPT_FORMS), f"{store}: kept for {kept!r} is not a form the page uses"
+        if FIXED_PERIOD.search(kept):
+            assert cited, f"{store}: {kept!r} names a fixed period: cite the code or setting that sets it"
 
 
 def test_the_non_table_stores_and_the_defaults_are_listed() -> None:

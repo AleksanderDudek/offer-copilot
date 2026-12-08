@@ -87,8 +87,10 @@ force since 27 July 2026):
 - **Article 50(4), text published to inform the public:** a job application is not published and is not on a matter
   of public interest.
 - **What the system does anyway:** every draft carries a note that a model wrote it from the candidate's evidence,
-  which models the run used, and that the candidate is the author and must check every line
-  (`code: web/src/components/AiNote.tsx::AiNote`); the [model card](model-card.md) says which model does what.
+  which models the run used, and that the candidate is the author and must check every line, in the web UI
+  (`code: web/src/components/AiNote.tsx::AiNote`) and in the bundled UI served when it is not built
+  (`test: tests/unit/test_web_serving.py::test_the_bundled_ui_says_a_model_wrote_the_draft`); the
+  [model card](model-card.md) says which model does what.
 
 ## Other obligations
 - **Article 4 (AI literacy):** binds providers and deployers to take measures so that their staff using AI systems

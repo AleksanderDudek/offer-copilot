@@ -149,9 +149,10 @@ stored API key and the private eval folders. `## Settings` states the defaults (
 by (`code:`) | proof (`test:`), and `### Not audited` listing writes that leave no row, each with a risk id.
 
 ### AI note in the UI (AC6)
-`web/src/components/AiNote.tsx`: `<p role="note" aria-label="About this draft">` — "Drafted by a model ({models})
-from the evidence in your profile. You are the author: check every line before you send it." With no models known:
-"Drafted by a model from …". `web/src/lib/run.ts::draftModels(run)` returns the sorted keys of
+`web/src/components/AiNote.tsx`: `<div role="note" aria-label="About this draft">` — "Drafted by a model from the
+evidence in your profile. Models in this run: {models}. You are the author: check every line before you send it."
+With no models known the list is left out; while the draft streams the note says "A model is drafting this" and names
+no models, because the run has not called them all yet. The bundled UI (`app/api/static`) shows the same note. `web/src/lib/run.ts::draftModels(run)` returns the sorted keys of
 `run.usage.by_model` (empty for a run without usage). The ids are rendered as text nodes (React escapes them), never
 through `Markdown` or HTML. `DraftEditor` shows the note above the editor, and the live draft on the run page
 (`web/src/app/run/page.tsx`) above the streamed text.

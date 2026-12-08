@@ -5,10 +5,12 @@ in this system, the mechanisms that address it, the tests that prove them, and w
 the id of their entry in the [risk register](../governance/risk-register.md).
 
 References are written as `` `kind: value` `` and checked by `tests/unit/test_governance_docs.py` through
-`tests/unit/doc_refs.py`: a `code:` ref names a file and, optionally, a name defined in it (`Name` or `Class.method`);
-a `config:` ref a YAML key (`file#dotted.key`); a `test:` ref a test that runs in CI (`file::test_name`, or for the web
-UI `file::exact test title`). A renamed function or test fails that check, so this map cannot silently drift from the
-code.
+`tests/unit/doc_refs.py`. A *code* reference names a file and, optionally, a name defined in it (`Name` or
+`Class.method`); a *config* reference a YAML key (`file#dotted.key`); a *test* reference a test that runs in CI
+(`file::test_name`, or for the web UI `file::exact test title`); a *doc* reference another document. A renamed
+function or test fails that check, so this map cannot silently drift from the code. Inline code that starts like a
+reference but is not written in that form (a plural kind, a missing space) fails the check too, so a reference
+cannot be skipped by a typo.
 
 The system in one paragraph: a candidate gives the tool a job offer (URL, text or file). A LangGraph graph extracts
 the offer, matches it against the candidate's own profile (hybrid retrieval and a knowledge graph built from the
@@ -79,6 +81,11 @@ or the candidate's data. The legacy ATS adapter is a second indirect channel (SO
 - Heuristics miss paraphrased instructions and other languages: three cases of the evaluation set are known misses
   (stated in its baseline). What limits the damage: the matcher sees no raw offer, the writer writes from the
   candidate's evidence only, the reviewer checks grounding, and nothing is saved without the candidate (R4).
+- The offer still chooses what is matched: a requirement name is accepted when any spelling of it occurs in the
+  offer text (`code: app/graph/nodes/offer_analyst.py::appears_in`). Each name is a single line of at most 80
+  characters without angle brackets (`code: app/graph/nodes/offer_analyst.py::skill_name_ok`) and is escaped where
+  the matcher and the writer list it outside the `<untrusted_offer>` block, so it cannot forge prompt structure,
+  but its words still reach those prompts (R4).
 - The pipeline-mode injection evaluation (attack success, benign text altered) runs by hand, not on every PR.
 
 ## LLM02: Sensitive Information Disclosure
@@ -139,6 +146,9 @@ traces, logs and the audit log could each keep more than they should; API keys a
 
 ### Residual risk
 - Person names are pseudonymised only with the optional Presidio engine; the default regex engine leaves names (R2).
+- Trust is decided by the provider's name (`code: app/guardrails/config.py::PiiConfig.skip_providers`), not by where
+  its endpoint is: an `ollama` model with a `-cloud` tag, or an Ollama or vLLM base URL on another machine, gets
+  the profile as it is (R2).
 - Tool arguments (each cut to 120 characters) and an unexpected run error (cut to 1 000 characters) are stored in
   `run_events` and `runs`; they can hold a fragment of the offer or the profile (R7).
 - Every API key sees every run, application and audit row: keys are not scoped to an owner (R13).
@@ -193,7 +203,7 @@ legacy ATS.
 
 ### Mechanisms
 - Every entity and relation in the knowledge graph cites the chunks it came from; the database refuses one without:
-  `code: db/migrations/002_knowledge_graph.sql`, `code: docs/adr/0004-provenance-constraint.md`.
+  `code: db/migrations/002_knowledge_graph.sql`, `doc: docs/adr/0004-provenance-constraint.md`.
 - Uploads are checked by content, not by name (allowed extension per purpose, magic bytes, UTF-8 without NUL, size
   caps, a safe file name): `code: app/services/uploads.py::check_file`, `code: app/services/uploads.py::safe_filename`.
 - Parsers trust bytes over extensions and cap pages, uncompressed size (zip bombs) and input size; an encrypted PDF is
@@ -272,7 +282,7 @@ model choose tool calls. A wrong or manipulated decision must not change anythin
 ### Mechanisms
 - Nodes reach data and the network only through MCP servers and the gateway; no node imports a database or HTTP
   client: `code: agentkit/mcp/gateway.py::MCPToolGateway`, `code: app/mcp_client.py::SERVERS`,
-  `code: docs/adr/0001-mcp-only-data-access.md`.
+  `doc: docs/adr/0001-mcp-only-data-access.md`.
 - Each node calls fixed tools; the writer and the reviewer get read-only tools or none. Only the matcher's research
   step lets the model choose, from `search` and `explain_path` on the profile, at most
   `code: app/graph/state.py::GraphContext` `max_tool_steps` rounds of 3 calls, and a name it was not offered is
@@ -364,8 +374,9 @@ send the candidate after the wrong job or keep them from the right one.
   issues) and sends the draft back, at most twice: `code: app/graph/nodes/reviewer.py::deterministic_review`,
   `code: app/graph/nodes/reviewer.py::reviewer`.
 - The overall score is computed, not asked of a model: `code: app/models/schemas.py::compute_overall_score`.
-- The golden set measures grounding with a judge model (threshold 0.95) and gates every PR on a smoke subset:
-  `code: evals/common.py::judge_grounding`, `code: evals/baseline/golden-smoke.json`.
+- The golden set measures grounding with a judge model (threshold 0.95) and gates every PR on a smoke subset when
+  the CI has a model key (without one the gate checks the heuristics and retrieval only):
+  `code: evals/common.py::judge_grounding`, `code: evals/baseline/golden-smoke.json`, `code: .github/workflows/eval-gate.yml`.
 - The candidate approves or edits every draft, and the page says the draft is a model's:
   `code: web/src/components/AiNote.tsx::AiNote`.
 

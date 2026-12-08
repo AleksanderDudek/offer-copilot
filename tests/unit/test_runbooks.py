@@ -14,11 +14,12 @@ import yaml
 
 from agentkit.llm.config import TaskConfig
 from app.config import ROOT
-from tests.unit.doc_refs import resolve
+from tests.unit.doc_refs import malformed, resolve
 
 RUNBOOKS = ROOT / "docs" / "runbooks"
 PAGES = ["slow-run.md", "provider-errors.md", "mcp-errors.md", "run-backlog.md"]
-SIGNAL = re.compile(r"`(alert|metric|event|log|config|setting|field|task): ([^`]+)`")
+SIGNAL_KINDS = ("alert", "metric", "event", "log", "config", "setting", "field", "task")
+SIGNAL = re.compile(r"`(" + "|".join(SIGNAL_KINDS) + r"): ([^`]+)`")
 
 
 @cache
@@ -74,6 +75,12 @@ def test_each_runbook_goes_from_symptom_to_fix(page: str) -> None:
 def test_every_signal_a_runbook_names_exists(page: str) -> None:
     missing = [f"{kind}: {value}" for kind, value in signals(RUNBOOKS / page) if not exists(kind, value)]
     assert not missing, f"{page} names signals that do not exist: {missing}"
+
+
+@pytest.mark.parametrize("page", ["README.md", *PAGES])
+def test_no_signal_is_written_in_a_form_the_check_skips(page: str) -> None:
+    bad = malformed((RUNBOOKS / page).read_text(encoding="utf-8"), SIGNAL_KINDS)
+    assert not bad, f"{page} has inline code that looks like a signal but is not checked: {bad}"
 
 
 @pytest.mark.parametrize(

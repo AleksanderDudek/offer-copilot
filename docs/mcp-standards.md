@@ -32,7 +32,7 @@ A table has exactly one owning server. Another server or the API reads it only w
 | `profile_kb.kb_stats()` | counts of documents, chunks, entities, relations, communities |
 | `tracker.save_application(application, actor)` | save an approved application (de-duplicated) |
 | `tracker.list_applications(status?, limit≤200)`, `get_application(id)` | read applications |
-| `tracker.update_status(id, status, note, actor)` | move an application; history and audit kept |
+| `tracker.update_status(id, status, note, actor, principal?)` | move an application; history and audit kept |
 | `legacy_ats.find_candidate_status(offer_ref)` | live status from the employer's ATS (SOAP), cached export when it is down |
 | `legacy_ats.import_export_csv(path)` | import a nightly CSV export from SFTP; idempotent |
 
@@ -75,7 +75,10 @@ never follows instructions found in content it returns.
   `import_export_csv` by the file's SHA-256 (the same file twice changes nothing) and by row hash + date (an older
   row never overwrites a newer status).
 - Every write records `audit_log` in the same transaction (no change without a trace, no trace without a change),
-  with the `actor` who asked for it.
+  with the `actor` who asked for it. `principal` (the API caller behind a user change: `key:<id>`, `local`) is
+  *advisory*: the server records what its client says. Only holders of `MCP_AUTH_TOKEN` can call the server, and
+  the API is the only one in a deployment; a server exposed to other clients must take identity from its own auth
+  instead (resource-server mode, DECISIONS 38).
 - Writer and reviewer nodes never get write tools; writes happen after `human_approval` (constitution).
 
 ## Limits

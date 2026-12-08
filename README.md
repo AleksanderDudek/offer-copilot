@@ -140,24 +140,43 @@ Current state: see [Status](#status).
 
 ## API
 
+OpenAPI: `http://localhost:8000/docs`. Errors are `{"detail": "<one sentence saying what to do>"}`.
+
 | | |
 |---|---|
-| `POST /runs` | `{input, model_profile?, model_overrides?, options: {retrieval_mode}}` → `{run_id}` |
-| `GET /runs/{id}/events` | SSE: `node_started/finished` (time, cost), `tool_called`, `llm_called` (task, provider, model, tokens, cost), `llm_fallback`, `awaiting_approval`, `done`, `error`. Replayable with `?after=<seq>`. |
+| `POST /uploads` | Multipart `file` (PDF, DOCX, MD, TXT, saved HTML; ≤ `UPLOAD_MAX_BYTES`) → `{file_ref, filename, size_bytes, sha256}`; the same bytes return the same `file_ref` |
+| `POST /runs` | `{input \| file_ref, model_profile?, model_overrides?, options: {retrieval_mode}}` → `{run_id}` |
+| `GET /runs/{id}/events` | SSE: `node_started/finished` (time, cost), `tool_called`, `llm_called` (task, provider, model, tokens, cost), `llm_fallback`, `awaiting_approval`, `done`, `error`. Replayable with `?after=<seq>` or `Last-Event-ID`. |
 | `GET /runs/{id}` | State: offer, match report, evidence, draft, review, cost per task and model |
 | `POST /runs/{id}/resume` | `{action: approve\|reject\|revise, edits?, feedback?}` (or the spec's `{approved, edits}`) |
 | `POST /runs/{id}/retry` | Continue a failed run from its last checkpoint |
+| `DELETE /runs/{id}` | Delete a run with its events, checkpoints and offer file (one content-free audit row stays) |
 | `GET /runs`, `GET /runs/{id}/cv.md` | History; CV download |
 | `GET /applications`, `PATCH /applications/{id}` | Tracker (draft → sent → interview → offer / rejected) |
-| `GET /models`, `GET /health` | Effective task → model mapping and validation; DB, MCP, models, knowledge-base status |
-| `POST /admin/rebuild-graph` | Re-ingest + rebuild the graph (Bearer `ADMIN_TOKEN`) |
+| `GET /profile/documents` | Your profile documents (type, chunks, updated), demo or own profile, re-index progress |
+| `POST /profile/documents`, `DELETE /profile/documents/{id}` | Add (`?replace=true` to overwrite) or remove a CV / project list / notes; re-indexes |
+| `DELETE /profile`, `GET /profile/rebuild` | Delete the whole profile and everything derived from it; re-index progress |
+| `GET /audit` | Audit trail (who did what; no content) |
+| `GET /models`, `GET /health`, `GET /healthz` | Task → model mapping; DB, MCP, models, knowledge base; liveness (public) |
+| `POST /admin/rebuild-index`, `POST /admin/retention` | Re-index the profile; run the retention sweep now (Bearer `ADMIN_TOKEN`) |
+
+**Access.** Without `API_KEYS` the API runs in *local mode*: it serves only clients on `LOCAL_NETWORKS` that call it
+as `localhost` (a `Host` check against DNS rebinding) — nothing to configure on your own machine. Set
+`API_KEYS=id:key,...` to call it from elsewhere (`Authorization: Bearer <key>` or `X-API-Key`); audit rows then
+name the key id. Every caller is rate limited per minute (reads and writes separately; Redis-backed in compose).
+
+**Your data.** Profile documents are managed in the app (or as files in `data/profile/`). `DELETE /profile` and
+`DELETE /runs/{id}` remove your data and everything derived from it; `RETENTION_DAYS` / `AUDIT_RETENTION_DAYS`
+delete old finished runs and audit rows automatically.
 
 ## Security notes
 
-Single-user tool: no authentication, so it binds to `127.0.0.1` — do not expose it publicly as is. Offer pages are
-fetched only from allow-listed job boards, every redirect is re-checked and private addresses are refused. Offer text
-is treated as data (`<offer_document>`), never as instructions; the matcher never sees it raw; the knowledge graph is
-built from your profile only. The UI renders model output as DOM text, never as HTML.
+Local mode answers only this machine and refuses changes sent by other web sites; behind a reverse proxy or a tunnel
+it refuses everything — set `API_KEYS` before exposing the API. Offer pages are fetched only from
+allow-listed job boards, every redirect is re-checked and private addresses are refused. Uploaded files must match
+their type (a renamed binary is refused) and are size-capped before the body is read. Offer text is treated as data
+(`<untrusted_offer>`), never as instructions; the matcher never sees it raw; the knowledge graph is built from your
+profile only. The UI renders model output as DOM text, never as HTML.
 
 ## Status
 

@@ -1,0 +1,123 @@
+"""FastAPI dependencies: services from ``app.state`` and the request guard (authentication + rate limit)."""
+
+from __future__ import annotations
+
+import secrets
+from typing import Annotated
+
+from fastapi import Depends, Header, HTTPException, Request
+
+from app.api.auth import Authenticator, AuthError, Principal
+from app.api.ratelimit import Limiter
+from app.audit import current_principal
+from app.config import Settings
+from app.services.applications import ApplicationService
+from app.services.profile import ProfileService
+from app.services.retention import RetentionService
+from app.services.runs import RunManager
+from app.services.uploads import UploadService
+
+SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+
+def _settings(request: Request) -> Settings:
+    s: Settings = request.app.state.settings
+    return s
+
+
+def _runs(request: Request) -> RunManager:
+    mgr: RunManager = request.app.state.runs
+    return mgr
+
+
+def _uploads(request: Request) -> UploadService:
+    svc: UploadService = request.app.state.uploads
+    return svc
+
+
+def _applications(request: Request) -> ApplicationService:
+    svc: ApplicationService = request.app.state.applications
+    return svc
+
+
+def _profile(request: Request) -> ProfileService:
+    svc: ProfileService = request.app.state.profile
+    return svc
+
+
+def _retention(request: Request) -> RetentionService:
+    svc: RetentionService = request.app.state.retention
+    return svc
+
+
+SettingsDep = Annotated[Settings, Depends(_settings)]
+Runs = Annotated[RunManager, Depends(_runs)]
+Uploads = Annotated[UploadService, Depends(_uploads)]
+Applications = Annotated[ApplicationService, Depends(_applications)]
+Profile = Annotated[ProfileService, Depends(_profile)]
+Retention = Annotated[RetentionService, Depends(_retention)]
+
+
+AUTH_FAILURES_PER_MINUTE = 20  # wrong API keys per client address
+ADMIN_FAILURES_PER_MINUTE = 5  # wrong admin tokens per client address
+
+
+def _client_ip(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
+async def _too_many_failures(limiter: Limiter, key: str, limit: int) -> None:
+    """Checked before the secret is compared, so a correct guess after the limit is refused too."""
+    if await limiter.count(key) >= limit:
+        raise HTTPException(
+            429,
+            "too many failed attempts from this address; try again in a minute",
+            headers={"Retry-After": "60"},
+        )
+
+
+async def guard(request: Request) -> Principal:
+    """Every protected route: who is calling (401/403 via ``AuthError``), then the per-principal limit (429).
+    Async on purpose: the principal set here must be visible to the endpoint (same context, no thread pool)."""
+    authenticator: Authenticator = request.app.state.authenticator
+    settings: Settings = request.app.state.settings
+    limiter: Limiter = request.app.state.limiter
+    fail_key = f"authfail:{_client_ip(request)}"
+    await _too_many_failures(limiter, fail_key, AUTH_FAILURES_PER_MINUTE)
+    try:
+        principal = authenticator.authenticate(request)
+    except AuthError as exc:
+        if exc.status == 401:
+            await limiter.hit(fail_key, AUTH_FAILURES_PER_MINUTE)
+        raise
+    write = request.method not in SAFE_METHODS
+    limit = settings.rate_limit_writes_per_minute if write else settings.rate_limit_reads_per_minute
+    verdict = await limiter.hit(f"{'write' if write else 'read'}:{principal.id}", limit)
+    if not verdict.allowed:
+        raise HTTPException(
+            429,
+            f"too many {'changes' if write else 'requests'}: {limit} per minute; try again in {verdict.retry_after_s} s",
+            headers={"Retry-After": str(verdict.retry_after_s), "X-RateLimit-Limit": str(limit)},
+        )
+    current_principal.set(principal.id)
+    return principal
+
+
+Guard = Depends(guard)
+
+
+async def require_admin(request: Request, authorization: Annotated[str | None, Header()] = None) -> None:
+    """``Authorization: Bearer <ADMIN_TOKEN>``; wrong tokens are counted per client address."""
+    settings: Settings = request.app.state.settings
+    token = settings.admin_token
+    if not token:
+        raise HTTPException(403, "admin endpoints are disabled (set ADMIN_TOKEN)")
+    limiter: Limiter = request.app.state.limiter
+    fail_key = f"adminfail:{_client_ip(request)}"
+    await _too_many_failures(limiter, fail_key, ADMIN_FAILURES_PER_MINUTE)
+    auth = authorization or ""
+    given = auth[7:].strip() if auth[:7].lower() == "bearer " else ""
+    if not secrets.compare_digest(given.encode(), token.get_secret_value().encode()):
+        await limiter.hit(fail_key, ADMIN_FAILURES_PER_MINUTE)
+        raise HTTPException(401, "invalid admin token")
+    current_principal.set("admin")

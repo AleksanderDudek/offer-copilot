@@ -1,7 +1,9 @@
 """FastAPI application factory and lifespan.
 
 Startup: settings → JSON logging → tracing → migrations → DB pool → Postgres checkpointer → validate model
-config (invalid config stops the app before any run) → MCP sessions → graph → run manager.
+config (invalid config stops the app before any run) → MCP sessions → graph → services (uploads, runs,
+applications, profile, retention). The authenticator and the rate limiter are built with the app (no I/O), so a
+request is never served unauthenticated.
 """
 
 from __future__ import annotations
@@ -20,10 +22,14 @@ from opentelemetry.sdk.trace.export import SpanExporter
 
 from agentkit.llm.capabilities import assert_valid
 from agentkit.llm.config import get_models_config
+from agentkit.llm.embeddings import get_embedder
 from agentkit.llm.registry import resolve_profile
 from agentkit.tracing import TracingConfig, configure_tracing, safe_extra, setup_logging, shutdown_tracing
+from app.api.auth import authenticator_from_settings
+from app.api.bodylimit import BodyLimit
+from app.api.errors import install_error_handlers
+from app.api.ratelimit import Limiter, MemoryLimiter, RedisLimiter
 from app.api.routes import STATIC, router
-from app.api.runs import RunManager
 from app.config import Settings, get_settings
 from app.db import apply_migrations, create_pool
 from app.graph.builder import build_graph
@@ -31,6 +37,12 @@ from app.graph.checkpoint import make_serde
 from app.guardrails import get_guardrails_config
 from app.guardrails.pii import presidio_names
 from app.mcp_client import MCPToolGateway, ToolGateway, connections_from_settings
+from app.services.applications import ApplicationService
+from app.services.profile import ProfileService
+from app.services.retention import RetentionService
+from app.services.runs import RunManager
+from app.services.uploads import UploadService
+from retrieval.blobs import LocalBlobStore
 
 log = logging.getLogger(__name__)
 
@@ -43,6 +55,16 @@ class Overrides:
     mcp_env: dict[str, str] | None = None
     tracing: TracingConfig | None = None
     span_exporter: SpanExporter | None = None
+
+
+def _limiter(settings: Settings) -> tuple[Limiter, Any]:
+    """Redis when ``REDIS_URL`` is set (limits shared by every API replica), else per process."""
+    if not settings.redis_url:
+        return MemoryLimiter(), None
+    from redis.asyncio import from_url
+
+    client = from_url(settings.redis_url, socket_connect_timeout=1, socket_timeout=1)
+    return RedisLimiter(client), client
 
 
 def create_app(settings: Settings | None = None, overrides: Overrides | None = None) -> FastAPI:
@@ -70,12 +92,17 @@ def create_app(settings: Settings | None = None, overrides: Overrides | None = N
             gateway = MCPToolGateway(connections_from_settings(settings, overrides.mcp_env))
             await gateway.start()
         graph = build_graph(checkpointer)
-        runs = RunManager(pool, graph, gateway, settings)
+        uploads = UploadService(pool, LocalBlobStore(settings.uploads_dir), settings.upload_max_bytes)
+        runs = RunManager(pool, graph, gateway, settings, uploads=uploads)
         recovered = await runs.recover()
         if recovered:
             log.warning("marked interrupted runs as failed", extra={"runs": recovered})
-        app.state.settings, app.state.pool, app.state.tools = settings, pool, gateway
-        app.state.graph, app.state.runs, app.state.admin_job = graph, runs, {}
+        profile = ProfileService(pool, settings, lambda: get_embedder(settings.embeddings_model))
+        retention = RetentionService(pool, checkpointer, uploads, settings)
+        retention.start()
+        app.state.pool, app.state.tools, app.state.graph = pool, gateway, graph
+        app.state.runs, app.state.uploads, app.state.profile = runs, uploads, profile
+        app.state.applications, app.state.retention = ApplicationService(gateway), retention
         log.info(
             "offer copilot ready",
             extra={"mcp_transport": settings.mcp_transport, "tracing": tracing.exporter},
@@ -83,9 +110,13 @@ def create_app(settings: Settings | None = None, overrides: Overrides | None = N
         try:
             yield
         finally:
+            await retention.close()
+            await profile.close()
             await runs.shutdown()
             if own_gateway:
                 await gateway.close()
+            if redis_client is not None:
+                await redis_client.aclose()
             await pool.close()
             shutdown_tracing()
 
@@ -94,6 +125,13 @@ def create_app(settings: Settings | None = None, overrides: Overrides | None = N
         version="0.1.0",
         description="Multi-agent job-offer copilot: offer analysis, GraphRAG matching, tailored CV, human approval.",
         lifespan=lifespan,
+    )
+    limiter, redis_client = _limiter(settings)
+    app.state.settings, app.state.limiter = settings, limiter
+    app.state.authenticator = authenticator_from_settings(settings)
+    install_error_handlers(app)
+    app.add_middleware(
+        BodyLimit, upload_paths=("/uploads", "/profile/documents"), upload_max_bytes=settings.upload_max_bytes
     )
     app.include_router(router)
     app.mount("/static", StaticFiles(directory=STATIC), name="static")

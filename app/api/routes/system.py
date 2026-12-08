@@ -1,0 +1,120 @@
+"""System routes: the UI shell, liveness (public), health, model configuration, audit trail."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Query, Request
+from fastapi.responses import FileResponse
+
+from agentkit.llm.embeddings import get_embedder
+from app import audit
+from app.api.deps import Guard
+from app.api.models_view import models_view
+from app.config import ROOT
+from app.mcp_client import MCPToolGateway
+from retrieval.config import get_retrieval_config
+
+STATIC = ROOT / "app" / "api" / "static"
+
+public = APIRouter(tags=["system"])
+router = APIRouter(tags=["system"], dependencies=[Guard])
+
+
+@public.get("/", include_in_schema=False)
+async def index() -> FileResponse:
+    return FileResponse(STATIC / "index.html", media_type="text/html")
+
+
+@public.get("/healthz")
+async def healthz() -> dict[str, str]:
+    """Liveness for probes: the process answers. No data, no dependencies, no authentication."""
+    return {"status": "ok"}
+
+
+@router.get("/audit")
+async def list_audit(
+    request: Request,
+    entity: audit.Entity | None = None,
+    entity_id: str | None = None,
+    run_id: str | None = None,
+    limit: int = Query(50, ge=1, le=500),
+) -> list[dict[str, Any]]:
+    """Audit trail (newest first): tracker changes, human decisions, uploads, deletions, imports."""
+    return await audit.query(
+        request.app.state.pool, entity=entity, entity_id=entity_id, run_id=run_id, limit=limit
+    )
+
+
+@router.get("/models")
+async def get_models(profile: str | None = None) -> dict[str, Any]:
+    return models_view(profile)
+
+
+def knowledge_base_health(stats: dict[str, Any], embedding_model: str) -> dict[str, Any]:
+    """Index state vs configuration: a different embedding model or chunking strategy means re-index."""
+    strategy = get_retrieval_config().chunking.strategy
+    embeddings: dict[str, int] = stats.get("embeddings", {})
+    strategies: dict[str, int] = stats.get("chunk_strategies", {})
+    out: dict[str, Any] = {
+        "entities": stats.get("entities"),
+        "relations": stats.get("relations"),
+        "communities": stats.get("communities"),
+        "chunks": sum(embeddings.values()),
+        "embedding_model": embedding_model,
+        "chunk_strategy": strategy,
+        "reindex_needed": False,
+    }
+    warnings: list[str] = []
+    stale_emb = {m: n for m, n in embeddings.items() if m != embedding_model}
+    if stale_emb:
+        warnings.append(
+            f"{sum(stale_emb.values())} chunks were embedded with another model ({', '.join(sorted(stale_emb))})"
+        )
+    stale_chunks = {s: n for s, n in strategies.items() if s != strategy}
+    if stale_chunks:
+        warnings.append(
+            f"{sum(stale_chunks.values())} chunks were cut with another chunking strategy "
+            f"({', '.join(sorted(stale_chunks))}; configured: {strategy})"
+        )
+    if warnings:
+        out["reindex_needed"] = True
+        warnings.append("re-index: POST /admin/rebuild-index (or scripts/ingest.py + scripts/build_graph.py)")
+    if not out["chunks"]:
+        warnings.append("the profile is empty: add documents (CV, projects) and re-index")
+    elif not stats.get("entities"):
+        warnings.append("knowledge graph is empty: run scripts/build_graph.py (or POST /admin/rebuild-index)")
+    if warnings:
+        out["warning"] = "; ".join(warnings)
+    return out
+
+
+@router.get("/health")
+async def health(request: Request) -> dict[str, Any]:
+    out: dict[str, Any] = {"status": "ok"}
+    try:
+        async with request.app.state.pool.connection() as conn:
+            await conn.execute("SELECT 1")
+        out["database"] = {"ok": True}
+    except Exception as exc:
+        out["database"] = {"ok": False, "error": repr(exc)[:200]}
+    tools = request.app.state.tools
+    out["mcp"] = await tools.health() if isinstance(tools, MCPToolGateway) else {"ok": True}
+    view = models_view()
+    out["models"] = {
+        "profile": view["profile"],
+        "valid": view.get("valid", False),
+        "issues": view.get("issues", []),
+    }
+    try:
+        stats = await tools.call("profile_kb", "kb_stats")
+        out["knowledge_base"] = knowledge_base_health(stats, get_embedder().model_id)
+    except Exception as exc:
+        out["knowledge_base"] = {"ok": False, "error": repr(exc)[:200]}
+    healthy = (
+        out["database"]["ok"]
+        and all(v.get("ok", False) for v in out["mcp"].values() if isinstance(v, dict))
+        and out["models"]["valid"]
+    )
+    out["status"] = "ok" if healthy else "degraded"
+    return out

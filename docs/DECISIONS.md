@@ -105,3 +105,36 @@ Newest last. Each entry: what, why.
     deprecated alias until v4 (docs/mcp-standards.md, versioning).
 40. **The run graph does not call `legacy_ats`.** It is a tool server for agents (Claude Code, MCP clients); wiring
     employer statuses into the tracker is a later, opt-in feature.
+41. **Local mode instead of "no auth".** Without `API_KEYS` the API serves only clients on `LOCAL_NETWORKS` that call
+    it by a `LOCAL_HOSTS` name. The Host check stops DNS rebinding; changes (POST/PATCH/DELETE) are refused when
+    `Origin` is not local or `Sec-Fetch-Site` says another site sent them — a web page can post a "simple"
+    multipart form to 127.0.0.1 without any CORS preflight. Forwarded client addresses must be local and `Via`
+    ends local mode: behind a proxy every request looks local, so anything exposed needs API keys. Compose trusts
+    only the bridge gateway (fixed subnet), not the other containers.
+42. **Admin routes keep `ADMIN_TOKEN`, separate from API keys.** Re-indexing with the LLM extractor spends tokens and
+    retention deletes data; a leaked caller key must not do either. Both use the `Authorization` header, so admin
+    routes do not also pass through the API-key guard. The token needs 16+ characters; wrong admin tokens (5) and
+    wrong API keys (20) per client address and minute are counted *before* the comparison, so a correct guess
+    after the limit is refused too.
+43. **The profile folder stays the source of truth.** Uploading or deleting a profile document is a file operation
+    followed by an incremental re-index (single flight, one pending pass); nothing is indexed that is not on disk.
+    After `DELETE /profile` the demo profile is indexed again (an empty folder means "demo", since Docker creates an
+    empty bind-mount directory); the response says so.
+44. **Rate limits fail open.** A Redis outage lets requests through (logged once a minute): the limiter protects
+    against bursts, it must not take the API down. Fixed one-minute windows per caller, reads and writes counted
+    separately. Compose runs Valkey (BSD-licensed, Redis protocol) without persistence.
+45. **Body limits come before authentication.** FastAPI reads and parses a body before any dependency (the auth guard
+    included) runs, so an ASGI middleware refuses a declared `Content-Length` over the limit and counts the bytes
+    that actually arrive (chunked bodies, `Transfer-Encoding` winning over `Content-Length` in h11): 1 MB for JSON,
+    `UPLOAD_MAX_BYTES` for uploads, which must also declare their length (411 otherwise).
+46. **Deleting a run leaves one content-free `run.deleted` audit row** and deletes its offer upload only when no
+    other run uses it (uploads are de-duplicated by hash).
+47. **Re-index after a profile change uses the rules extractor and every pass has a cost ceiling.** A caller can add
+    documents, but only the admin decides to spend tokens on the LLM extractor (`/admin/rebuild-index?extractor=llm`,
+    for the next pass only); `MAX_COST_PER_REBUILD_USD` stops a pass that would cost more. Profile text documents
+    are capped at 1 MB.
+48. **Deleting a run is a conditional delete** (`status <> 'running'`, in SQL): another replica may be executing it.
+    Resume and retry claim a run with a conditional update of the status they read; the retention sweep re-checks
+    "finished and old" in the same statement that deletes.
+49. **Audit rows name profile documents by a hash** (`doc_<sha256[:16]>` of the path): file names often carry the
+    candidate's name, and audit rows outlive the documents and `DELETE /profile`.

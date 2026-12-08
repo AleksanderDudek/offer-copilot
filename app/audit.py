@@ -7,6 +7,7 @@ the run or profile it describes is deleted without retaining CV, message or offe
 from __future__ import annotations
 
 import json
+from contextvars import ContextVar
 from typing import Any, Literal
 
 from psycopg import AsyncConnection
@@ -18,6 +19,10 @@ from agentkit.tracing import current_trace_id
 
 Actor = Literal["user", "agent", "system"]
 Entity = Literal["application", "run", "profile", "upload", "legacy_import"]
+
+# Who called the API (``key:<id>`` or ``local``), set per request by the API guard. Background work started by
+# a request (a run) inherits it; MCP servers in other processes do not.
+current_principal: ContextVar[str | None] = ContextVar("audit_principal", default=None)
 
 MAX_DETAILS_BYTES = 2048
 MAX_STRING_CHARS = 200
@@ -49,7 +54,11 @@ class AuditEntry(BaseModel):
 
 
 async def record(conn: AsyncConnection[Any], entry: AuditEntry) -> int:
-    """Insert one row on ``conn`` (join the caller's transaction to make change + audit atomic)."""
+    """Insert one row on ``conn`` (join the caller's transaction to make change + audit atomic). The calling
+    principal, when known, is added as ``details.principal``."""
+    details = dict(entry.details)
+    if (principal := current_principal.get()) is not None:
+        details.setdefault("principal", principal)
     cur = await conn.execute(
         """INSERT INTO audit_log (actor, action, entity, entity_id, run_id, trace_id, details)
            VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id""",
@@ -60,7 +69,7 @@ async def record(conn: AsyncConnection[Any], entry: AuditEntry) -> int:
             entry.entity_id,
             entry.run_id,
             entry.trace_id or current_trace_id(),
-            Jsonb(entry.details),
+            Jsonb(details),
         ),
     )
     row = await cur.fetchone()

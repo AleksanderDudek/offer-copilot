@@ -116,7 +116,7 @@ class TrackerService:
         return Application.model_validate(row) if row else None
 
     async def update_status(
-        self, app_id: str, status: str, note: str = "", actor: Actor = "agent"
+        self, app_id: str, status: str, note: str = "", actor: Actor = "agent", principal: str | None = None
     ) -> Application | None:
         if status not in APPLICATION_STATUSES:
             raise ValueError(f"status must be one of {', '.join(APPLICATION_STATUSES)}")
@@ -145,7 +145,12 @@ class TrackerService:
                     entity="application",
                     entity_id=app_id,
                     run_id=row["run_id"],
-                    details={"from": before["status"], "to": status, "note_chars": len(note)},
+                    details={
+                        "from": before["status"],
+                        "to": status,
+                        "note_chars": len(note),
+                        **({"principal": principal[:80]} if principal else {}),
+                    },
                 ),
             )
         return Application.model_validate(row)

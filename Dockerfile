@@ -19,7 +19,7 @@ RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev --no-ins
 COPY . .
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev
 
-RUN useradd --create-home --uid 1000 app && mkdir -p /models /app/data/profile && chown -R app /models /app
+RUN useradd --create-home --uid 1000 app && mkdir -p /models /app/data/profile /app/data/uploads && chown -R app /models /app
 USER app
 
 EXPOSE 8000

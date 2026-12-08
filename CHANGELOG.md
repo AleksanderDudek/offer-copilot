@@ -318,3 +318,34 @@ Stages follow `docs/spec.md` §12. Decisions that go beyond the spec are in `doc
 - Verified against a real `atmoz/sftp` container (symlinks out of the export directory refused, login and host-key
   problems reported as configuration errors) and a real FastMCP server over HTTP (token, allowed and refused
   hosts).
+
+## v3 · stage 11, part 1 — API access, uploads, data lifecycle (`specs/007-api-access-uploads-and-data-lifecycle`)
+- `app/services/` (runs, uploads, applications, profile, retention) with domain errors turned into
+  `{"detail": ...}` responses in one place; REST routes split by area (`app/api/routes/`). GraphQL will call the
+  same services.
+- Access: API keys (`API_KEYS=id:key,...`, `Authorization: Bearer` or `X-API-Key`, constant-time compare) or, with
+  no keys, *local mode* — only `LOCAL_NETWORKS` clients that address the API as a `LOCAL_HOSTS` name (DNS-rebinding
+  protection). The caller (`key:<id>` / `local`) is recorded in audit rows (`details.principal`), tracker changes
+  included. `/healthz`, the UI shell and the OpenAPI docs stay public; `/admin/*` keeps `ADMIN_TOKEN`.
+- Rate limits per caller and minute, reads and writes separately (429 + `Retry-After`); Redis/Valkey when
+  `REDIS_URL` is set (fails open), memory otherwise.
+- `POST /uploads`: PDF, DOCX, MD, TXT, saved HTML; content must match the type; de-duplicated by SHA-256; size
+  checked from `Content-Length` before the body is read (413 / 411). `POST /runs {file_ref}` analyses the file
+  (through mcp-offers), the run list shows its name.
+- `DELETE /runs/{id}` (events, checkpoints, unused offer file; one `run.deleted` audit row), retention sweep
+  (`RETENTION_DAYS`, `AUDIT_RETENTION_DAYS`, every `RETENTION_SWEEP_HOURS`, or `POST /admin/retention`).
+- Profile in the app: `GET/POST /profile/documents`, `DELETE /profile/documents/{id}`, `DELETE /profile`
+  (files, chunks, embeddings, graph rows, extraction cache), re-index progress at `GET /profile/rebuild`
+  (single flight, one pending pass); `POST /admin/rebuild-index` (old `/admin/rebuild-graph` kept, deprecated).
+- Compose: `uploads` volume shared by the API and mcp-offers, profile folder writable by the API only, Valkey for
+  rate limits. `.env.example` documents the new settings. DECISIONS 41–46.
+- Security review fixes before commit: cross-site changes refused in local mode (`Origin` / `Sec-Fetch-Site`; a page
+  could post a multipart form to 127.0.0.1), local mode ends behind a proxy (`X-Forwarded-*`, `Forwarded`, `Via`),
+  body limits enforced before authentication for every request (counted bytes, not only `Content-Length`),
+  failed API-key and admin-token attempts limited per address, `ADMIN_TOKEN` ≥ 16 characters, profile re-index
+  uses the free rules extractor with a per-pass cost ceiling (`MAX_COST_PER_REBUILD_USD`), profile parsing off the
+  event loop, conditional run deletion and resume (multi-replica safe), profile file names hashed in audit rows,
+  Valkey on an internal network and only the compose gateway trusted. DECISIONS 41–49.
+- Compose network now has a fixed subnet: run `docker compose down` once before the next `up`.
+- Fixed: guardrail events were dropped when a run's checkpoint was read back (`GuardrailEvent` missing from the
+  serializer allow-list; a test now walks the state types). `POST /admin/rebuild-index` answers "running" at once.

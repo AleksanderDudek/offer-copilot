@@ -6,6 +6,7 @@ done → application in the tracker; plus resume conflict, CV download, health, 
 
 import asyncio
 import json
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -15,10 +16,11 @@ from psycopg_pool import AsyncConnectionPool
 
 from agentkit.llm.embeddings import HashEmbedder
 from agentkit.llm.fake import FakeChatModel
-from app.config import ROOT, Settings
-from app.main import Overrides, create_app
+from app.config import ROOT
+from app.main import Overrides
 from kg.build import build_graph
 from retrieval.ingest import ingest_profile
+from tests.api_harness import api_settings, parse_sse, serve
 from tests.graph_fakes import Script
 
 OFFER = (
@@ -27,19 +29,10 @@ OFFER = (
 ) * 6
 
 
-def parse_sse(text: str) -> list[tuple[str, dict[str, Any]]]:
-    out = []
-    for block in text.split("\n\n"):
-        etype = next((ln[7:] for ln in block.splitlines() if ln.startswith("event: ")), None)
-        data = next((ln[6:] for ln in block.splitlines() if ln.startswith("data: ")), None)
-        if etype and data:
-            out.append((etype, json.loads(data)))
-    return out
-
-
 @pytest.fixture
 async def client(
     request: pytest.FixtureRequest,
+    tmp_path: Path,
     clean_db: AsyncConnectionPool[Any],
     migrated_url: str,
     fakes: dict[str, FakeChatModel],
@@ -48,28 +41,8 @@ async def client(
     await ingest_profile(clean_db, ROOT / "data" / "profile.example", emb)
     await build_graph(clean_db, emb, ROOT / "data" / "taxonomy" / "skills.yaml", extractor="rules")
     fakes["primary"].responder = Script()
-    settings = Settings(
-        _env_file=None,
-        database_url=migrated_url,
-        apply_migrations=False,
-        log_json=False,
-        log_level="WARNING",
-        embeddings_model="hash:256",
-        admin_token="s3cret",
-    )
-    env = {
-        "DATABASE_URL": migrated_url,
-        "EMBEDDINGS_MODEL": "hash:256",
-        "APPLY_MIGRATIONS": "false",
-        "LOG_LEVEL": "WARNING",
-    }
     exporter = getattr(request, "param", None)  # an InMemorySpanExporter for the tracing test
-    app = create_app(settings, Overrides(mcp_env=env, span_exporter=exporter))
-    async with (
-        app.router.lifespan_context(app),
-        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test", timeout=60) as c,
-    ):
-        c.app = app  # type: ignore[attr-defined]
+    async with serve(api_settings(migrated_url, tmp_path), Overrides(span_exporter=exporter)) as c:
         yield c
 
 
@@ -136,9 +109,15 @@ async def test_full_flow_over_http(client: httpx.AsyncClient) -> None:
         "action": "approve",
         "edited_fields": ["recruiter_message"],
         "feedback_chars": 0,
+        "principal": "local",  # who decided (local mode: the single local user)
     }
     changed = trail[0]["details"]
-    assert changed == {"from": "draft", "to": "sent", "note_chars": len("sent via JJIT")}
+    assert changed == {
+        "from": "draft",
+        "to": "sent",
+        "note_chars": len("sent via JJIT"),
+        "principal": "local",
+    }
     assert "My own words" not in json.dumps(trail)
     only_app = (await client.get("/audit", params={"entity": "application", "limit": 1})).json()
     assert len(only_app) == 1 and only_app[0]["action"] == "application.status_changed"

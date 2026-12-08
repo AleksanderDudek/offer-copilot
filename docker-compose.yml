@@ -7,7 +7,9 @@ name: offer-copilot
 # MCP servers listen on 0.0.0.0 inside the network and refuse to start without MCP_AUTH_TOKEN in .env
 # (docs/mcp-standards.md).
 # Langfuse self-host: deploy/observability/langfuse.compose.yml (see docs/observability.md).
-# Your real profile: put *.md files in ./data/profile (mounted read-only); otherwise the demo profile is used.
+# Your real profile: upload documents in the app (or put MD/TXT/PDF/DOCX files in ./data/profile); until then the
+# demo profile is used. Only the API writes there; the other services mount it read-only.
+# The API answers only this machine (local mode) unless API_KEYS is set; rate limits are counted in Redis.
 
 x-app: &app
   image: offer-copilot:latest
@@ -25,6 +27,7 @@ x-app: &app
   volumes:
     - models:/models
     - ./data/profile:/app/data/profile:ro
+    - uploads:/app/data/uploads  # offer files: written by the API, read by mcp-offers
   restart: unless-stopped
 
 x-mcp-health: &mcp-health
@@ -91,12 +94,35 @@ services:
       MCP_OFFERS_URL: http://mcp-offers:8101/mcp
       MCP_PROFILE_KB_URL: http://mcp-profile-kb:8102/mcp
       MCP_TRACKER_URL: http://mcp-tracker:8103/mcp
+      REDIS_URL: redis://redis:6379/0
+      # Local mode (no API_KEYS): the browser on this machine reaches the API through Docker's port forwarding,
+      # so requests arrive from the bridge gateway — only that address is trusted, not the other containers.
+      # The port is published on 127.0.0.1 only.
+      LOCAL_NETWORKS: ${LOCAL_NETWORKS:-127.0.0.0/8,::1/128,${COMPOSE_GATEWAY:-172.31.240.1}/32}
+    volumes:
+      - models:/models
+      - ./data/profile:/app/data/profile  # read-write: profile documents are managed in the app
+      - uploads:/app/data/uploads
     ports:
       - "127.0.0.1:8000:8000"
+    networks: [default, cache]
     depends_on:
+      redis: { condition: service_healthy }
       mcp-offers: { condition: service_healthy }
       mcp-profile-kb: { condition: service_healthy }
       mcp-tracker: { condition: service_healthy }
+
+  redis:
+    # Redis-compatible, BSD-licensed. Shared rate-limit counters (and, later, caches); nothing durable is kept.
+    image: valkey/valkey:8-alpine
+    command: ["valkey-server", "--save", "", "--appendonly", "no", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
+    restart: unless-stopped
+    networks: [cache]  # reachable from the API only (no other container can reset the counters)
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
 
   # --- profile `legacy`: an employer's old ATS (docs/mcp-standards.md, specs/006) -------------------------------
   legacy-soap:
@@ -164,7 +190,17 @@ services:
     ports:
       - "127.0.0.1:11434:11434"
 
+networks:
+  default:
+    ipam:
+      config:  # fixed, so local mode can trust exactly the gateway (COMPOSE_SUBNET/GATEWAY if it collides)
+        - subnet: ${COMPOSE_SUBNET:-172.31.240.0/24}
+          gateway: ${COMPOSE_GATEWAY:-172.31.240.1}
+  cache:
+    internal: true
+
 volumes:
   pgdata:
   models:
   ollama:
+  uploads:

@@ -6,6 +6,7 @@ re-chunks every document; files that cannot be parsed are reported in ``errors``
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -51,7 +52,7 @@ async def ingest_profile(
 ) -> IngestReport:
     cfg = chunking or get_retrieval_config().chunking
     repo = ProfileRepository(pool)
-    scan = scan_profile(profile_dir)
+    scan = await asyncio.to_thread(scan_profile, profile_dir)  # parsing PDFs/DOCX is CPU work: off the loop
     report = IngestReport(
         profile_dir=str(profile_dir),
         embedding_model=embedder.model_id,

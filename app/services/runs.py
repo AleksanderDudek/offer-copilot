@@ -21,7 +21,7 @@ from typing import Any, Literal
 from langgraph.types import Command
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from agentkit.llm import BudgetExceededError, budget_scope, summarize_usage
 from agentkit.llm.capabilities import errors, has_credentials, validate_models_config
@@ -34,6 +34,9 @@ from app.audit import AuditEntry, record, record_on
 from app.config import Settings
 from app.graph.state import GraphContext
 from app.mcp_client import ToolGateway
+from app.retention import delete_run
+from app.services.errors import ConflictError, InvalidInputError, NotFoundError
+from app.services.uploads import UploadService
 
 log = logging.getLogger(__name__)
 
@@ -48,10 +51,21 @@ class RunOptions(BaseModel):
 
 
 class RunRequest(BaseModel):
-    input: str = Field(min_length=1, max_length=60_000, description="Offer URL or offer text.")
+    input: str | None = Field(
+        default=None, min_length=1, max_length=60_000, description="Offer URL or offer text."
+    )
+    file_ref: str | None = Field(
+        default=None, max_length=64, description="An uploaded offer file (POST /uploads)."
+    )
     model_profile: str | None = None
     model_overrides: dict[str, str] = Field(default_factory=dict)
     options: RunOptions = Field(default_factory=RunOptions)
+
+    @model_validator(mode="after")
+    def _one_input(self) -> RunRequest:
+        if (self.input is None) == (self.file_ref is None):
+            raise ValueError("send exactly one of input (URL or offer text) or file_ref (POST /uploads)")
+        return self
 
 
 class ResumeRequest(BaseModel):
@@ -73,12 +87,14 @@ class ResumeRequest(BaseModel):
         return {"action": action, "edits": self.edits, "feedback": self.feedback}
 
 
-class RunConflictError(RuntimeError):
+class RunConflictError(ConflictError):
     pass
 
 
-class RunNotFoundError(LookupError):
-    pass
+class RunNotFoundError(NotFoundError):
+    def __init__(self, run_id: str) -> None:
+        super().__init__("run not found")
+        self.run_id = run_id
 
 
 @dataclass
@@ -91,12 +107,18 @@ class _Live:
 
 class RunManager:
     def __init__(
-        self, pool: AsyncConnectionPool[Any], graph: Any, tools: ToolGateway, settings: Settings
+        self,
+        pool: AsyncConnectionPool[Any],
+        graph: Any,
+        tools: ToolGateway,
+        settings: Settings,
+        uploads: UploadService | None = None,
     ) -> None:
         self.pool = pool
         self.graph = graph
         self.tools = tools
         self.settings = settings
+        self.uploads = uploads
         self._live: dict[str, _Live] = {}
         self._writes: set[asyncio.Task[None]] = set()
         self._background: set[asyncio.Task[Any]] = set()  # best-effort side effects (Langfuse scores)
@@ -143,19 +165,37 @@ class RunManager:
                     "or pick a profile/override that uses a provider you have (e.g. model_profile 'local')."
                 )
 
+    async def _offer_upload(self, file_ref: str) -> str:
+        """The file name of an uploaded offer, or a 422 naming what to do."""
+        async with self.pool.connection() as conn:
+            cur = await conn.execute("SELECT filename, purpose FROM uploads WHERE id = %s", (file_ref,))
+            row = await cur.fetchone()
+        if row is None:
+            raise InvalidInputError(f"unknown file_ref {file_ref!r}: upload the offer first (POST /uploads)")
+        if row["purpose"] != "offer":
+            raise InvalidInputError(f"file_ref {file_ref!r} is a {row['purpose']} document, not an offer")
+        return str(row["filename"])
+
     async def create(self, req: RunRequest) -> str:
         self.validate_models(req.model_profile, req.model_overrides)
+        if req.file_ref is not None:
+            display, kind = await self._offer_upload(req.file_ref), "file"
+        else:
+            assert req.input is not None
+            display = req.input
+            kind = "url" if req.input.strip().startswith(("http://", "https://")) else "text"
         run_id = uuid.uuid4().hex[:16]
         async with self.pool.connection() as conn, conn.transaction():
             await conn.execute(
-                """INSERT INTO runs (id, input, status, model_profile, model_overrides, options)
-                   VALUES (%s, %s, 'running', %s, %s, %s)""",
+                """INSERT INTO runs (id, input, status, model_profile, model_overrides, options, file_ref)
+                   VALUES (%s, %s, 'running', %s, %s, %s, %s)""",
                 (
                     run_id,
-                    req.input,
+                    display,  # a file run shows its file name in lists
                     req.model_profile,
                     Jsonb(req.model_overrides),
                     Jsonb(req.options.model_dump()),
+                    req.file_ref,
                 ),
             )
             await record(
@@ -167,9 +207,7 @@ class RunManager:
                     entity_id=run_id,
                     run_id=run_id,
                     details={
-                        "input_kind": "url"
-                        if req.input.strip().startswith(("http://", "https://"))
-                        else "text",
+                        "input_kind": kind,
                         "model_profile": req.model_profile,
                         "overridden_tasks": sorted(req.model_overrides),
                     },
@@ -177,7 +215,8 @@ class RunManager:
             )
         state = {
             "run_id": run_id,
-            "input": req.input,
+            "input": req.input or "",
+            "file_ref": req.file_ref,
             "model_overrides": req.model_overrides,
             "model_profile": req.model_profile,
             "options": req.options.model_dump(exclude_none=True),
@@ -197,7 +236,16 @@ class RunManager:
                 raise RunConflictError("the run is still executing") from exc
 
     async def _restart(self, run_id: str, graph_input: Any, row: dict[str, Any]) -> None:
-        await self._set(run_id, status="running", error=None)
+        # Claim the run only if nobody changed it since it was read (another resume, a delete, another replica).
+        async with self.pool.connection() as conn:
+            cur = await conn.execute(
+                "UPDATE runs SET status = 'running', error = NULL, updated_at = now() WHERE id = %s AND status = %s",
+                (run_id, row["status"]),
+            )
+        if cur.rowcount != 1:
+            raise RunConflictError(
+                "the run changed meanwhile (resumed, retried or deleted elsewhere): reload it"
+            )
         try:
             self._start(run_id, graph_input, spent=float(row["cost_usd"]))
         except Exception:
@@ -206,7 +254,7 @@ class RunManager:
 
     async def resume(self, run_id: str, req: ResumeRequest) -> None:
         await self._await_idle(run_id)
-        row = await self._row(run_id)
+        row = await self.get_row(run_id)
         if row["status"] != "awaiting_approval":
             raise RunConflictError(f"run is {row['status']}, not awaiting approval")
         payload = req.payload()
@@ -227,6 +275,23 @@ class RunManager:
             ),
         )
         self._score_decision(run_id, row.get("trace_id"), payload["action"], bool(req.edits))
+
+    async def delete(self, run_id: str) -> None:
+        """Delete a run that is not executing: row, events, checkpoints, and its offer file unless another run
+        uses it. One content-free ``run.deleted`` audit row remains."""
+        executing = RunConflictError("the run is executing: wait until it pauses or ends, then delete it")
+        row = await self.get_row(run_id)
+        live = self._live.get(run_id)
+        if live and live.task and not live.task.done():
+            if row["status"] == "running":
+                raise executing
+            await self._await_idle(run_id)  # paused or ended, still flushing its last events
+        if not await delete_run(self.pool, self.graph.checkpointer, run_id):  # refuses a running run
+            await self.get_row(run_id)  # gone meanwhile: 404
+            raise executing
+        self._live.pop(run_id, None)
+        if row.get("file_ref") and self.uploads is not None:
+            await self.uploads.delete_if_unused(row["file_ref"], reason="request")
 
     def _score_decision(self, run_id: str, trace_id: str | None, action: str, edited: bool) -> None:
         """Human feedback as Langfuse scores on the trace that produced the draft (data for later tuning)."""
@@ -252,7 +317,7 @@ class RunManager:
     async def retry(self, run_id: str) -> None:
         """Continue a failed run from its last checkpoint (re-runs the step that failed)."""
         await self._await_idle(run_id)
-        row = await self._row(run_id)
+        row = await self.get_row(run_id)
         if row["status"] != "error":
             raise RunConflictError(f"run is {row['status']}; only failed runs can be retried")
         snapshot = await self.graph.aget_state(self._config(run_id))
@@ -298,7 +363,7 @@ class RunManager:
             if graph_input is not None
             else "run.retry"
         )
-        row = await self._row(run_id)
+        row = await self.get_row(run_id)
         profile = resolve_profile(row["model_profile"])
         with (
             bind_emitter(lambda t, d: self.emit(run_id, t, d), run_id),
@@ -424,7 +489,7 @@ class RunManager:
 
     async def events(self, run_id: str, after: int = 0) -> AsyncIterator[dict[str, Any]]:
         """Replay events after ``after``, then follow live ones until the run comes to rest."""
-        row = await self._row(run_id)
+        row = await self.get_row(run_id)
         live = self._live.setdefault(run_id, _Live())
         queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
         live.subscribers.add(queue)
@@ -470,7 +535,7 @@ class RunManager:
 
     # ---- queries -----------------------------------------------------------------------------
 
-    async def _row(self, run_id: str) -> dict[str, Any]:
+    async def get_row(self, run_id: str) -> dict[str, Any]:
         async with self.pool.connection() as conn:
             cur = await conn.execute("SELECT * FROM runs WHERE id = %s", (run_id,))
             row = await cur.fetchone()
@@ -493,7 +558,7 @@ class RunManager:
             )
 
     async def get(self, run_id: str) -> dict[str, Any]:
-        row = await self._row(run_id)
+        row = await self.get_row(run_id)
         snapshot = await self.graph.aget_state(self._config(run_id))
         v = snapshot.values or {}
 
@@ -507,6 +572,7 @@ class RunManager:
             "created_at": row["created_at"].isoformat(),
             "updated_at": row["updated_at"].isoformat(),
             "input": row["input"],
+            "file_ref": row.get("file_ref"),
             "model_profile": row["model_profile"],
             "model_overrides": row["model_overrides"],
             "options": row["options"],
@@ -532,7 +598,7 @@ class RunManager:
         async with self.pool.connection() as conn:
             cur = await conn.execute(
                 """SELECT id AS run_id, status, title, company, match_score, cost_usd, error, created_at,
-                          left(input, 140) AS input
+                          left(input, 140) AS input, file_ref
                    FROM runs ORDER BY created_at DESC LIMIT %s""",
                 (limit,),
             )

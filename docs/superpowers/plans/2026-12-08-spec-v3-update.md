@@ -126,9 +126,9 @@ Each phase: write `specs/NNN-*/` → tests first → implementation → gates �
 - [x] `mcp-legacy-ats`: SOAP mock (WSDL + two operations) and SFTP export (compose profile `legacy`), anti-corruption layer, idempotent CSV import, retry + circuit breaker; `docs/mcp-standards.md`.
 
 ### P8 — API + UX backend (v3 stage 11)
-- [ ] `app/services/` (runs, applications, profile, metrics); routes split by area.
-- [ ] Auth (`Authenticator`: API keys / local-only), rate limiting (Redis or memory), upload limits.
-- [ ] `/uploads`, `file_ref` runs, quick-check mode + `triage` node + `draft`/`stop` actions, `/runs/estimate`, `draft_delta` streaming (ephemeral events), `/profile/documents` CRUD + rebuild progress, `DELETE /profile`, `DELETE /runs/{id}`, retention sweep, `/metrics/summary` (+ SLO/alerts from `config/slo.yaml`, `config/alerts.yaml`).
+- [x] `app/services/` (runs, uploads, applications, profile, retention; metrics → spec 008); routes split by area. (spec 007)
+- [x] Auth (`Authenticator`: API keys / local-only), rate limiting (Redis or memory), upload limits. (spec 007)
+- [ ] `/uploads`, `file_ref` runs, `/profile/documents` CRUD + rebuild progress, `DELETE /profile`, `DELETE /runs/{id}`, retention sweep ✅ (spec 007); remaining (spec 008): quick-check mode + `triage` node + `draft`/`stop` actions, `/runs/estimate`, `draft_delta` streaming (ephemeral events), `/metrics/summary` (+ SLO/alerts from `config/slo.yaml`, `config/alerts.yaml`).
 - [ ] Redis cache in mcp-profile-kb and mcp-offers; parallel batched matching with per-provider concurrency.
 - [ ] GraphQL (Strawberry): queries, mutations, `runEvents` subscription, DataLoaders, depth limit; contract tests REST ≡ GraphQL.
 

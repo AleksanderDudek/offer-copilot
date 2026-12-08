@@ -1,0 +1,99 @@
+"""Runs: start (URL, text or uploaded file), list, read, stream events, decide, retry, delete, download the CV."""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import AsyncIterator
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Header, HTTPException, Query, Request, Response
+from fastapi.responses import PlainTextResponse, StreamingResponse
+
+from app.api.deps import Guard, Runs
+from app.services.runs import ResumeRequest, RunRequest
+
+router = APIRouter(tags=["runs"], dependencies=[Guard])
+
+
+@router.post("/runs", status_code=202)
+async def create_run(req: RunRequest, runs: Runs) -> dict[str, str]:
+    """Start a run from an offer URL, pasted offer text, or an uploaded file (`file_ref` from `POST /uploads`)."""
+    run_id = await runs.create(req)
+    return {"run_id": run_id, "events": f"/runs/{run_id}/events"}
+
+
+@router.get("/runs")
+async def list_runs(runs: Runs, limit: int = Query(default=30, ge=1, le=200)) -> list[dict[str, Any]]:
+    return await runs.list(limit)
+
+
+@router.get("/runs/{run_id}")
+async def get_run(run_id: str, runs: Runs) -> dict[str, Any]:
+    return await runs.get(run_id)
+
+
+@router.delete("/runs/{run_id}", status_code=204)
+async def delete_run(run_id: str, runs: Runs) -> Response:
+    """Delete a run with its events, checkpoints and uploaded offer file (one content-free audit row stays)."""
+    await runs.delete(run_id)
+    return Response(status_code=204)
+
+
+@router.get("/runs/{run_id}/events")
+async def run_events(
+    run_id: str,
+    request: Request,
+    runs: Runs,
+    after: int = Query(default=0, ge=0),
+    last_event_id: Annotated[str | None, Header()] = None,
+) -> StreamingResponse:
+    """Server-sent events. Replays events after ``after`` (or ``Last-Event-ID``), then follows the run until it
+    comes to rest (awaiting approval / done / error). Open a new stream after resuming."""
+    start = int(last_event_id) if last_event_id and last_event_id.isdigit() else after
+    await runs.get_row(run_id)  # 404 before the stream starts
+
+    async def stream() -> AsyncIterator[str]:
+        yield "retry: 3000\n\n"
+        async for event in runs.events(run_id, start):
+            if await request.is_disconnected():
+                return
+            if event["type"] == "ping":
+                yield ": ping\n\n"
+                continue
+            data = json.dumps(
+                {"seq": event["seq"], "ts": event["ts"], **event["data"]}, ensure_ascii=False, default=str
+            )
+            yield f"id: {event['seq']}\nevent: {event['type']}\ndata: {data}\n\n"
+
+    return StreamingResponse(
+        stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.post("/runs/{run_id}/resume", status_code=202)
+async def resume_run(run_id: str, req: ResumeRequest, runs: Runs) -> dict[str, str]:
+    await runs.resume(run_id, req)
+    return {"run_id": run_id, "events": f"/runs/{run_id}/events"}
+
+
+@router.post("/runs/{run_id}/retry", status_code=202)
+async def retry_run(run_id: str, runs: Runs) -> dict[str, str]:
+    await runs.retry(run_id)
+    return {"run_id": run_id, "events": f"/runs/{run_id}/events"}
+
+
+@router.get("/runs/{run_id}/cv.md")
+async def download_cv(run_id: str, runs: Runs) -> PlainTextResponse:
+    run = await runs.get(run_id)
+    if not run.get("draft"):
+        raise HTTPException(404, "this run has no draft yet")
+    title = (run.get("offer") or {}).get("title") or "offer"
+    slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:60] or "offer"
+    return PlainTextResponse(
+        run["draft"]["cv_markdown"],
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="cv-{slug}.md"'},
+    )

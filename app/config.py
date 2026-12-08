@@ -6,7 +6,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from agentkit.settings import AgentkitSettings, declare_tasks, set_settings_provider
@@ -26,6 +26,10 @@ APP_TASKS: tuple[str, ...] = (
     "guardrail_check",
     "judge",
 )
+
+
+# Profile document types ingest reads (retrieval.parsers.SUPPORTED_SUFFIXES; a test keeps them equal).
+PROFILE_EXTENSIONS = frozenset({".md", ".markdown", ".txt", ".pdf", ".docx"})
 
 
 class Settings(BaseSettings):
@@ -62,6 +66,25 @@ class Settings(BaseSettings):
     mcp_port: int = 8100
     # Shared bearer token for the MCP servers' HTTP transport (servers require it, the API sends it).
     mcp_auth_token: SecretStr | None = None
+
+    # --- API access (specs/007) ---
+    # "id:key,id2:key2" (a bare key gets the id "default"). Empty: local mode — only LOCAL_NETWORKS clients that
+    # address the API by a LOCAL_HOSTS name are served.
+    api_keys: SecretStr | None = None
+    local_networks: str = "127.0.0.0/8,::1/128"
+    local_hosts: str = "localhost,127.0.0.1,::1"
+    rate_limit_reads_per_minute: int = Field(default=600, ge=1)
+    rate_limit_writes_per_minute: int = Field(default=30, ge=1)
+    redis_url: str | None = None  # rate limits (and caches) shared across processes; memory when unset
+    upload_max_bytes: int = Field(default=10_000_000, ge=1)
+    # Retention (0 = keep forever): finished runs, audit rows; the sweep also drops unused offer uploads.
+    retention_days: int = Field(default=0, ge=0)
+    audit_retention_days: int = Field(default=0, ge=0)
+    retention_sweep_hours: float = Field(default=24.0, ge=0)
+    # Re-index after a profile change made through the API: the rules extractor costs nothing. "auto"/"llm" build a
+    # richer graph with the kg_extraction task (POST /admin/rebuild-index?extractor=llm does it on demand).
+    profile_rebuild_extractor: Literal["auto", "llm", "rules"] = "rules"
+    max_cost_per_rebuild_usd: float = Field(default=1.0, ge=0)  # per re-index pass; 0 = no LLM calls
     # Host headers the HTTP transport accepts besides loopback, comma-separated, "name:*" = any port
     # (DNS-rebinding protection). Empty: protection off for non-loopback binds; the bearer token still applies.
     mcp_allowed_hosts: str = ""
@@ -87,7 +110,8 @@ class Settings(BaseSettings):
     graph_recursion_limit: int = 40
     max_human_revisions: int = 3
 
-    admin_token: str | None = None
+    # Bearer token for /admin/* (re-index, retention). Empty = admin endpoints disabled; 16+ characters otherwise.
+    admin_token: SecretStr | None = None
     log_level: str = "INFO"
     log_json: bool = True
 
@@ -97,10 +121,25 @@ class Settings(BaseSettings):
 
     @property
     def effective_profile_dir(self) -> Path:
-        """Real profile if present, otherwise the committed example profile."""
-        if self.profile_dir.is_dir() and any(self.profile_dir.glob("*.md")):
+        """Real profile if it holds at least one document, otherwise the committed example profile."""
+        if self.profile_dir.is_dir() and any(
+            p.is_file() and p.suffix.lower() in PROFILE_EXTENSIONS and not p.name.startswith(".")
+            for p in self.profile_dir.rglob("*")
+        ):
             return self.profile_dir
         return self.profile_example_dir
+
+    @field_validator("admin_token", mode="before")
+    @classmethod
+    def _admin_token(cls, v: object) -> object:
+        raw = v.get_secret_value() if isinstance(v, SecretStr) else v
+        if raw is None or (isinstance(raw, str) and not raw.strip()):
+            return None  # ADMIN_TOKEN= in .env means "disabled"
+        if isinstance(raw, str) and len(raw.strip()) < 16:
+            raise ValueError(
+                "ADMIN_TOKEN must be at least 16 characters (python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+            )
+        return raw
 
 
 @lru_cache(maxsize=1)

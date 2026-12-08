@@ -31,10 +31,18 @@ async def delete_run(
     *,
     actor: Actor = "user",
     reason: Literal["request", "retention"] = "request",
+    older_than_days: int | None = None,
 ) -> bool:
-    """Remove the run row, its events (cascade) and its checkpoints. Returns False if it did not exist."""
+    """Remove the run row, its events (cascade) and its checkpoints. Returns False if there was nothing to delete:
+    no such run, a run that is executing (in any process: the status is the shared truth), or — for the
+    retention sweep — one that is not finished or was touched since it was selected."""
+    sql = "DELETE FROM runs WHERE id = %s AND status <> 'running'"
+    params: list[Any] = [run_id]
+    if older_than_days is not None:
+        sql += " AND status = ANY(%s) AND updated_at < now() - make_interval(days => %s)"
+        params += [list(FINISHED), older_than_days]
     async with pool.connection() as conn, conn.transaction():
-        cur = await conn.execute("DELETE FROM runs WHERE id = %s RETURNING status, created_at", (run_id,))
+        cur = await conn.execute(sql + " RETURNING status, created_at", params)
         row = await cur.fetchone()
         if row is None:
             return False
@@ -74,7 +82,11 @@ async def sweep_runs(
         )
         ids = [r["id"] for r in await cur.fetchall()]
     deleted = [
-        rid for rid in ids if await delete_run(pool, checkpointer, rid, actor="system", reason="retention")
+        rid
+        for rid in ids
+        if await delete_run(
+            pool, checkpointer, rid, actor="system", reason="retention", older_than_days=older_than_days
+        )
     ]
     if deleted:
         log.info("retention sweep", extra={"deleted_runs": len(deleted), "older_than_days": older_than_days})

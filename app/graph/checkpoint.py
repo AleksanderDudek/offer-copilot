@@ -18,6 +18,7 @@ STATE_CLASSES = (
     "Review",
     "ReviewIssue",
     "UsageRecord",
+    "GuardrailEvent",
 )
 
 

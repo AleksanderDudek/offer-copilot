@@ -68,10 +68,16 @@ async def get_application(application_id: str) -> Application:
 @mcp.tool()
 @logged("tracker")
 async def update_status(
-    application_id: str, status: ApplicationStatus, note: str = "", actor: Actor = "agent"
+    application_id: str,
+    status: ApplicationStatus,
+    note: str = "",
+    actor: Actor = "agent",
+    principal: str | None = None,
 ) -> Application:
-    """Move an application to draft / sent / interview / rejected / offer (history and audit log are kept)."""
-    app = await (await svc()).update_status(application_id, status, note, actor)
+    """Move an application to draft / sent / interview / rejected / offer (history and audit log are kept).
+
+    ``principal``: the API caller behind a user change (key id or ``local``), recorded in the audit log."""
+    app = await (await svc()).update_status(application_id, status, note, actor, principal)
     if app is None:
         raise ToolError(f"no application {application_id!r}")
     return app

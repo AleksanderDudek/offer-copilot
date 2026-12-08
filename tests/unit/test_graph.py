@@ -385,3 +385,35 @@ async def test_tracker_failure_on_approval_is_retryable_and_keeps_edits(script: 
     del tools.fail[("tracker", "save_application")]
     out = await graph.ainvoke(None, config, context=GraphContext(tools=tools))  # what POST /retry does
     assert out["approved"] is True and tools.saved[-1]["recruiter_message"] == "Mine."
+
+
+def _models_in(tp: Any, seen: set[type]) -> None:
+    from typing import get_args
+
+    from pydantic import BaseModel
+
+    if isinstance(tp, type) and issubclass(tp, BaseModel):
+        if tp in seen:
+            return
+        seen.add(tp)
+        for f in tp.model_fields.values():
+            _models_in(f.annotation, seen)
+        return
+    for arg in get_args(tp):
+        _models_in(arg, seen)
+
+
+def test_checkpoint_serde_allows_every_model_in_the_state() -> None:
+    """A state class missing from the allow-list is silently dropped when a checkpoint is read back."""
+    from typing import get_type_hints
+
+    from app.graph.checkpoint import allowed_classes
+    from app.graph.state import OfferState
+
+    seen: set[type] = set()
+    for tp in get_type_hints(OfferState, include_extras=True).values():
+        _models_in(tp, seen)
+    missing = sorted(
+        f"{c.__module__}.{c.__name__}" for c in seen if (c.__module__, c.__name__) not in allowed_classes()
+    )
+    assert not missing, f"add to app/graph/checkpoint.py STATE_CLASSES: {missing}"

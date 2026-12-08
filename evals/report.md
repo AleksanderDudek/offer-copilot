@@ -13,6 +13,7 @@ bound; the *difference* between GraphRAG and plain RAG is the informative part.
 
 | When (UTC) | Models (judge) | Retrieval | Cases | Extraction F1 | Status acc. | Transferable acc. | Grounding | Coverage | Cost/run | p95 latency |
 |---|---|---|---|---|---|---|---|---|---|---|
+| 20261208T153653Z | offer_extraction=qwen3.5:2b, matching=qwen3.5:2b, writing=qwen3.5:2b (judge task) | graph | 6 (0 failed) | 0.93 ✅ | 94% ✅ | 100% | 99% ✅ | 98% ✅ | $0.0000 | 313.36 s |
 | 20261201T152208Z | offer_extraction=qwen3.5:2b, matching=qwen3.5:2b, writing=qwen3.5:2b (judge task) | graph | 6 (0 failed) | 0.93 ✅ | 92% ✅ | 100% | 86% ⚠️ | 95% ✅ | $0.0000 | 498.22 s |
 
 ## RAG vs GraphRAG ablation (`rag_ablation.py`)

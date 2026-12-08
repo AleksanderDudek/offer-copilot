@@ -58,7 +58,8 @@ async def test_import_is_idempotent_and_audited(clean_db: AsyncConnectionPool[An
     assert again.rejected == 3 and again.file_sha256 == first.file_sha256
 
     entries = await query(clean_db, entity="legacy_import")
-    assert len(entries) == 1 and entries[0]["details"]["inserted"] == 4
+    assert len(entries) == 1 and entries[0]["action"] == "legacy_ats.imported"
+    assert entries[0]["details"]["inserted"] == 4
     assert "zespołem" not in str(entries[0]["details"])  # counts, never row content
 
 

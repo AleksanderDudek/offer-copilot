@@ -75,7 +75,7 @@ profiles:
     tasks:
       matching: { model: "anthropic:claude-opus-5-5", fallbacks: ["anthropic:claude-sonnet-5-5"] }
       writing:  { model: "anthropic:claude-opus-5-5", fallbacks: ["anthropic:claude-sonnet-5-5"] }
-      review:   { model: "anthropic:claude-sonnet-5-5" }
+      review:   { model: "anthropic:claude-sonnet-5-5", fallbacks: ["anthropic:claude-haiku-5-5"] }
   # Lowest latency (spec 10.1): Haiku for extraction and review too.
   fast:
     tasks:

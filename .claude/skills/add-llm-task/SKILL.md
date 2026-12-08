@@ -16,5 +16,10 @@ description: Add a new LLM call to Offer Copilot the right way - task in config/
 5. Call it only through `agentkit.llm`: `get_structured(task, Schema)`, `get_text(task)`,
    `get_tool_caller(task, tools)` or `get_pydantic_ai_model(task)`, passing `**llm_args(state)` in graph nodes.
    LLM-facing schemas avoid JSON-schema range keywords (clamp in validators instead).
+   Outside a graph node (indexing, evaluations, scripts) open `app.guardrails.pii.pii_scope()` around the call,
+   so personal data is pseudonymised for untrusted providers exactly as in a node (`traced` does it there).
 6. Tests with the fake provider (`fakes` fixture): happy path, invalid output → repair, fallback.
 7. Eval: add or extend a case in `evals/` and run the `run-evals` skill; record the result in the PR.
+8. Model card: say when the task runs in `WHEN` in `scripts/model_card.py`, then
+   `uv run python scripts/model_card.py --write` (`tests/unit/test_model_card.py` fails until the card shows the
+   task).

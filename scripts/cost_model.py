@@ -398,14 +398,22 @@ def render(report: Report) -> str:
     return "\n".join(lines) + "\n"
 
 
-def write_doc(markdown: str, path: Path = DOC) -> None:
+def replace_generated(text: str, markdown: str, begin: str = BEGIN, end: str = END) -> str:
+    """``text`` with the part between the ``begin`` and ``end`` markers replaced by ``markdown``."""
+    start, stop = text.find(begin), text.find(end)
+    if start < 0 or stop < start:
+        raise ValueError(f"no generated-part markers ({begin} … {end})")
+    return text[: start + len(begin)] + "\n" + markdown.strip() + "\n" + text[stop:]
+
+
+def write_doc(markdown: str, path: Path = DOC, begin: str = BEGIN, end: str = END) -> None:
+    """Rewrite only the generated part of ``path``; the hand-written text around the markers stays."""
     text = path.read_text(encoding="utf-8")
-    start, end = text.find(BEGIN), text.find(END)
-    if start < 0 or end < start:
-        raise ValueError(f"{path} has no generated-part markers ({BEGIN} … {END})")
-    path.write_text(
-        text[: start + len(BEGIN)] + "\n" + markdown.strip() + "\n" + text[end:], encoding="utf-8"
-    )
+    try:
+        new = replace_generated(text, markdown, begin, end)
+    except ValueError as exc:
+        raise ValueError(f"{path} has {exc}") from None
+    path.write_text(new, encoding="utf-8")
 
 
 def main(argv: list[str] | None = None) -> int:

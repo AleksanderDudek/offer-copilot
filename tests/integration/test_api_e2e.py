@@ -173,6 +173,35 @@ async def test_errors_and_health(client: httpx.AsyncClient, monkeypatch: pytest.
     assert (await client.get("/static/app.js")).status_code == 200
 
 
+async def test_a_failed_run_is_retried_from_its_checkpoint_and_audited(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unexpected failure keeps the checkpoint; POST /retry re-runs the step that failed and writes
+    ``run.retried`` to the audit log (specs/013 AC7)."""
+    import app.graph.nodes.writer as writer_node
+
+    real = writer_node.parse_draft
+    failures = iter([RuntimeError("the writer crashed")])
+
+    def flaky(text: str) -> tuple[str, str]:
+        if (exc := next(failures, None)) is not None:
+            raise exc
+        return real(text)
+
+    monkeypatch.setattr(writer_node, "parse_draft", flaky)
+    run_id = (await client.post("/runs", json={"input": OFFER})).json()["run_id"]
+    events = parse_sse((await client.get(f"/runs/{run_id}/events")).text)
+    assert events[-1][0] == "error"
+    assert (await client.get(f"/runs/{run_id}")).json()["status"] == "error"
+
+    assert (await client.post(f"/runs/{run_id}/retry")).status_code == 202
+    events = parse_sse((await client.get(f"/runs/{run_id}/events")).text)
+    assert events[-1][0] == "awaiting_approval"
+    trail = (await client.get("/audit", params={"run_id": run_id})).json()
+    assert [a["action"] for a in trail] == ["run.retried", "run.created"]
+    assert trail[0]["details"]["from_step"] == "writer" and trail[0]["actor"] == "user"
+
+
 class RecordingScores:
     def __init__(self) -> None:
         self.calls: list[dict[str, Any]] = []

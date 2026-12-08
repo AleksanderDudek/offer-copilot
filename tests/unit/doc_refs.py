@@ -45,6 +45,15 @@ TS_CALL = re.compile(
 TS_SELF_SKIP = re.compile(r"^(?:test|it)\.skip\(\s*(?:\)|true\b)")
 TS_SKIPPED = {"skip", "todo", "fixme"}
 SQL_COMMENT = re.compile(r"--[^\n]*")
+
+
+def ts_decl(name: str) -> re.Pattern[str]:
+    """A TypeScript declaration of ``name``: a function, class, interface, type, enum or variable."""
+    return re.compile(
+        rf"\b(?:function\*?|class|interface|type|enum|const|let|var)\s+{re.escape(name)}(?![\w$])"
+    )
+
+
 SQL_BLOCK_COMMENT = re.compile(r"/\*.*?\*/", re.S)
 _IDENT = r"(?:\w+\.)?[a-z_][a-z0-9_]*"
 DDL = re.compile(
@@ -60,7 +69,9 @@ UNSUPPORTED_DDL = re.compile(
 
 
 def _placeholder(value: str) -> bool:
-    return "<" in value and re.fullmatch(r"[\w./:#*-]*", PLACEHOLDER.sub("", value.strip())) is not None
+    """Only ``<names>`` and the punctuation between them (``<file>::<test>``): a real name with ``<x>`` appended is a
+    reference, checked like any other."""
+    return "<" in value and re.fullmatch(r"[./:#*\s-]*", PLACEHOLDER.sub("", value.strip())) is not None
 
 
 def refs(text: str) -> list[tuple[str, str]]:
@@ -344,12 +355,10 @@ def _code(value: str, root: Path) -> str | None:
     if not name:
         return None
     if full.suffix != ".py":
-        text = full.read_text(encoding="utf-8")
-        return (
-            None
-            if re.search(rf"(?<![\w$]){re.escape(name)}(?![\w$])", text)
-            else f"{path} never names {name}"
-        )
+        if full.suffix not in (".ts", ".tsx"):
+            return f"{path}: cite a name only in Python or TypeScript code; cite the file alone"
+        code = _ts_code(full.read_text(encoding="utf-8"))  # a name in a comment is not a definition
+        return None if ts_decl(name).search(code) else f"{path} never declares {name}"
     owner, dot, member = name.partition(".")
     top = _defined(_module(full).body)
     if owner not in top:

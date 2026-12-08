@@ -59,7 +59,7 @@ listed under [Not audited](#not-audited).
 | Embedding cache (process memory of the profile MCP server) | Embeddings of recent profile search queries, with the query text | Until newer queries push them out (`code: agentkit/llm/embeddings.py::CachedQueryEmbedder`) or the process restarts | Eviction; restart | `test: tests/unit/test_cache.py::test_query_embeddings_are_computed_once` |
 | Rate-limit counters (process memory or Redis) | Request counts per API key and, for failed sign-ins, per client address | The minute they count; in memory until the first request after it (`code: app/api/ratelimit.py::MemoryLimiter.hit`), in Redis `code: app/api/ratelimit.py::REDIS_GRACE_S` second more | Dropped when the next minute starts; Redis expiry | `test: tests/unit/test_api_auth.py::test_the_memory_limiter_forgets_finished_windows`, `test: tests/unit/test_api_auth.py::test_redis_limiter_counts_and_fails_open` |
 | Traces (OTLP, Langfuse) | Spans with ids, token counts, cost, prompt versions, guardrail events, an exception's type and its message cut to 300 characters without the stack (`code: agentkit/tracing/tracer.py::span`); human decisions as scores | Decided outside the system (the tracing backend's retention) | The tracing backend | no deletion path (R8) |
-| Logs (stderr, JSON) | Events of the API and the MCP servers: tool names and timings, run ids, warnings, an exception's stack with its message cut to 300 characters (`code: agentkit/tracing/logging.py::exception_text`); never prompts, completions or keys | Decided outside the system (whatever collects stdout) | The log collector | no deletion path (R8) |
+| Logs (stderr, JSON, uvicorn's own included) | Events of the API and the MCP servers: tool names, timings and the size of each argument (`code: agentkit/mcp/gateway.py::_shape`), run ids, warnings, an exception's stack with its message cut to 300 characters (`code: agentkit/tracing/logging.py::exception_text`), and the API's access log (client address, method, path with query, status); never prompts, completions or keys | Decided outside the system (whatever collects the containers' output) | The log collector | no deletion path (R8) |
 | Browser (the web UI's local storage) | The API key the candidate entered | Until the candidate clears it ("Remove stored key" in the key dialog, or the browser's site data) | The candidate | `test: web/src/lib/api.test.ts::keeps the key in this browser and forgets it on request` |
 | Container image | The code, configuration, prompts and the built web UI; never `.env`, the profile or upload folders, private evaluation cases or results (`.dockerignore`) | Until the registry deletes it | The registry's own retention | `test: tests/unit/test_ci_security.py::test_the_image_leaves_personal_data_out` |
 | Private evaluation folders (`evals/golden/private/`, `evals/results/private/`) | The candidate's real offers and the results of runs on them | Until deleted by hand | The candidate; git-ignored, never committed or uploaded by CI | `test: tests/unit/test_golden_set.py::test_private_results_are_saved_apart_and_kept_out_of_git` |
@@ -94,8 +94,10 @@ readable at `GET /audit` (newest first).
 Writes that leave no audit row, each recorded as a risk:
 - Run progress (status changes, events, checkpoints): recorded in `run_events` and traces instead; the decisions
   that matter are audited (R7).
-- A profile rebuild (`POST /admin/rebuild-index`): it replaces derived data only; the document changes that cause it
-  are audited (R8).
+- A profile re-index (`POST /admin/rebuild-index`, or the one the API starts after a document change): it brings
+  `documents` and `chunks` in line with the files in the profile folder and replaces the knowledge graph, without an
+  audit row of its own; the document changes made through the API are audited, a file put into the folder by hand
+  is not (R8).
 - Audit pruning itself: `prune_audit_log()` deletes rows without writing one (R7).
 - Legacy ATS status rows: the import that writes them is audited with counts (R8).
 - The command-line tools run by hand on the database: `scripts/ingest.py` replaces profile documents and chunks, and

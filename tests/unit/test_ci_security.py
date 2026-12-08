@@ -43,7 +43,7 @@ def live_steps(workflow: dict[str, Any]) -> list[tuple[str, str]]:
             if step.get("continue-on-error") or "if" in step or "run" not in step:
                 continue
             lines = [ln for ln in step["run"].splitlines() if not ln.lstrip().startswith("#")]
-            out.append((name, "\n".join(re.sub(r"\|\|\s*(true|:)\b.*", "", ln) for ln in lines)))
+            out.append((name, "\n".join(re.sub(r"\|\|\s*(?:true\b|:).*", "", ln) for ln in lines)))
     return out
 
 
@@ -63,11 +63,13 @@ def test_the_guard_sees_a_disarmed_step() -> None:
             "b": {"steps": [{"run": "# gitleaks git /repo"}]},
             "c": {"if": "false", "steps": [{"run": "syft dir:/src"}]},
             "d": {"steps": [{"run": "uvx pip-audit -r requirements.audit.txt || true"}]},
+            "e": {"steps": [{"run": "trivy image x --exit-code 1 || :"}]},
         }
     }
     runs = "\n".join(cmd for _, cmd in live_steps(disarmed))
     assert "bandit" not in runs and "gitleaks" not in runs and "syft" not in runs
     assert "pip-audit -r requirements.audit.txt" in runs and "|| true" not in runs
+    assert "trivy image x --exit-code 1" in runs and "|| :" not in runs
 
 
 @pytest.mark.parametrize("path", WORKFLOWS, ids=lambda p: p.name)

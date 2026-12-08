@@ -24,8 +24,9 @@ deployed; the AI Act entry (R11) also when the Official Journal publishes an ame
   `code: app/graph/nodes/reviewer.py::deterministic_review`, `code: app/graph/nodes/reviewer.py::reviewer`.
 - The candidate approves, edits or rejects every draft; the page says a model wrote it:
   `code: app/graph/nodes/approval.py::human_approval`, `code: web/src/components/AiNote.tsx::AiNote`.
-- The golden set measures grounding with a judge (threshold 0.95); every PR runs a smoke subset when the CI has a
-  model key (without one the gate checks the heuristics and retrieval only): `code: evals/common.py::THRESHOLDS`.
+- The golden set measures grounding with a judge (threshold 0.95); every PR that changes prompts, configuration, the graph, guardrails, retrieval or evaluations runs a smoke subset
+  when the CI has a model key (forks get none; without one the gate checks the heuristics and retrieval only):
+  `code: evals/common.py::THRESHOLDS`.
 **Tests:**
 - `test: tests/unit/test_graph.py::test_review_loop_is_capped_at_two_rounds`
 - `test: tests/unit/test_graph.py::test_happy_path_url_to_interrupt_then_approve_with_edits`
@@ -80,7 +81,7 @@ itself, with the recruiter's data, is stored in the run until it is deleted (see
   `config: config/guardrails.yaml#injection.action`.
 - The matcher never sees the raw offer; the writer writes from evidence; nothing is saved without the candidate:
   `code: app/graph/nodes/profile_matcher.py::_offer_header`.
-- The injection evaluation is gated on every PR: `code: evals/injection_eval.py::run_heuristics`.
+- The injection evaluation is gated on every PR that changes prompts, configuration, the graph, guardrails, retrieval or evaluations: `code: evals/injection_eval.py::run_heuristics`.
 **Tests:**
 - `test: tests/unit/test_guardrails.py::test_scan_flags_injections`
 - `test: tests/unit/test_guardrails.py::test_model_cannot_clear_hard_rules_or_high_scores`

@@ -530,3 +530,8 @@ Stages follow `docs/spec.md` §12. Decisions that go beyond the spec are in `doc
     addresses when the minute ends.
   - Checkouts keep no credentials; `.dockerignore` keeps out everything `.gitignore` keeps out as private data.
   - The API key test needs no provider key (the unit and integration suites run keyless).
+  - Second review: what a model wrote after reading the offer (the matcher's rationales, the reviewer's remarks, a
+    previous draft) reaches later prompts with its markup escaped; requirement names must be printable single-spaced
+    text. The process log gets tool arguments by size only; uvicorn's loggers go through the same JSON formatter; a
+    model fallback's error is cut to 300 characters; Redis rate-limit counters expire a second after their minute.
+    The reference check no longer lets a placeholder hide a reference or a comment stand for a TypeScript name.

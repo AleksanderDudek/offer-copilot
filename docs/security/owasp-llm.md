@@ -49,16 +49,21 @@ or the candidate's data. The legacy ATS adapter is a second indirect channel (SO
 - The matcher never receives the raw offer, only the title, company, seniority, work mode, language and the
   requirement names: `code: app/graph/nodes/profile_matcher.py::_offer_header`,
   `code: app/graph/nodes/profile_matcher.py::_requirements_block`.
+- What a model wrote after reading the offer (the matcher's summary and rationales, the reviewer's remarks, a
+  previous draft) reaches the writer's and the reviewer's prompts with its markup escaped, so it cannot close its
+  block or open `<human_feedback>`: `code: agentkit/context/isolation.py::escape_tags`,
+  `code: app/graph/nodes/writer.py::match_block`, `code: app/graph/nodes/writer.py::review_issues_block`.
 - Every guardrail that fires becomes a `GuardrailEvent` in the run, a `guardrail_triggered` event on the stream and a
   span event in the trace: `code: app/guardrails/__init__.py::record_events`.
 - SOAP fault text from the legacy ATS never reaches a message: `code: mcp_servers/legacy_ats/soap.py`.
-- An injection evaluation (35 cases: 22 attacks, 13 benign) runs on every PR in heuristics mode and is gated against
+- An injection evaluation (35 cases: 22 attacks, 13 benign) runs on every PR that changes prompts, configuration, the graph, guardrails, retrieval or evaluations in heuristics mode and is gated against
   a baseline (recall, false positives, canary survival): `code: evals/injection_eval.py::run_heuristics`,
   `code: evals/baseline/injection.json`, `code: .github/workflows/eval-gate.yml`.
 
 ### Tests
 - `test: tests/unit/test_prompts.py::test_untrusted_block_cannot_be_closed_from_inside`
 - `test: tests/unit/test_graph.py::test_offer_is_data_not_instructions`
+- `test: tests/unit/test_graph.py::test_model_written_text_cannot_forge_prompt_structure`
 - `test: tests/unit/test_guardrails.py::test_hidden_tag_text_is_decoded_and_removed`
 - `test: tests/unit/test_guardrails.py::test_sanitize_folds_invisible_and_lookalike_characters`
 - `test: tests/unit/test_guardrails.py::test_scan_flags_injections`
@@ -374,8 +379,9 @@ send the candidate after the wrong job or keep them from the right one.
   issues) and sends the draft back, at most twice: `code: app/graph/nodes/reviewer.py::deterministic_review`,
   `code: app/graph/nodes/reviewer.py::reviewer`.
 - The overall score is computed, not asked of a model: `code: app/models/schemas.py::compute_overall_score`.
-- The golden set measures grounding with a judge model (threshold 0.95) and gates every PR on a smoke subset when
-  the CI has a model key (without one the gate checks the heuristics and retrieval only):
+- The golden set measures grounding with a judge model (threshold 0.95) and gates every PR that changes prompts, configuration, the graph, guardrails, retrieval or evaluations on a
+  smoke subset when the CI has a model key (pull requests from forks get none; without one the gate checks the
+  heuristics and retrieval only):
   `code: evals/common.py::judge_grounding`, `code: evals/baseline/golden-smoke.json`, `code: .github/workflows/eval-gate.yml`.
 - The candidate approves or edits every draft, and the page says the draft is a model's:
   `code: web/src/components/AiNote.tsx::AiNote`.

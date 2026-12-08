@@ -37,9 +37,9 @@ WHEN: dict[str, tuple[str, str]] = {
     "review": ("run", "each full application"),
     "kg_extraction": (
         "indexing",
-        "profile indexing by `scripts/build_graph.py` and the compose bootstrap (default `auto`: the model when it is"
-        " reachable, else rules); a re-index through the API only when `PROFILE_REBUILD_EXTRACTOR` is auto or llm"
-        " (default rules)",
+        "profile indexing by `scripts/build_graph.py`, the compose bootstrap and `POST /admin/rebuild-index` (default"
+        " `auto`: the model when it is reachable, else rules); the re-index after a document change only when"
+        " `PROFILE_REBUILD_EXTRACTOR` is auto or llm (default rules)",
     ),
     "entity_resolution": ("indexing", "profile indexing, for ambiguous entity names"),
     "community_summary": ("indexing", "profile indexing"),

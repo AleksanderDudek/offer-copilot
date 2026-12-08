@@ -60,7 +60,13 @@ def test_a_good_reference_holds(kind: str, value: str) -> None:
         ("code", "app/graph/nodes/common.py::Pseudonymizer", "only imported"),  # imported, defined elsewhere
         ("code", "app/services/runs.py::RunManager.no_such_method", "has no RunManager.no_such_method"),
         ("code", "app/services/runs.py::no_such_function", "does not define"),
-        ("code", "web/src/components/Markdown.tsx::NoSuchComponent", "never names"),
+        ("code", "web/src/components/Markdown.tsx::NoSuchComponent", "never declares"),
+        (
+            "code",
+            "web/src/components/Markdown.tsx::safeHref",
+            "never declares",
+        ),  # imported, used, not declared
+        ("code", "config/models.yaml::tasks", "cite the file alone"),
         ("code", "../outside.py", "not a path inside the repository"),
         ("code", "/etc/hosts", "not a path inside the repository"),
         ("code", "docs/spec.md", "is a document, not code"),
@@ -89,6 +95,10 @@ def test_placeholders_are_not_references_and_failures_are_listed() -> None:
     # a title that contains markup is a reference to check, not a placeholder
     assert refs("`test: web/src/a.test.tsx::renders <b> as text`") == [
         ("test", "web/src/a.test.tsx::renders <b> as text")
+    ]
+    # a real reference with a placeholder appended is still a reference, and still checked
+    assert refs("`test: tests/unit/test_gone.py::test_a<x>`") == [
+        ("test", "tests/unit/test_gone.py::test_a<x>")
     ]
     assert unresolved(text) == [
         "table: gone — no migration, app/db.py or the checkpointer creates table gone",
@@ -184,6 +194,19 @@ def test_markers_and_nesting_in_python_tests(tmp_path: Path) -> None:
     assert "skipped unconditionally" in (why("tests/unit/test_x.py::test_skips_itself") or "")
     assert why("tests/unit/test_x.py::test_skips_later") is None
     assert why("tests/unit/./test_x.py::test_outer") is None
+
+
+def test_a_typescript_name_must_be_declared_outside_a_comment(tmp_path: Path) -> None:
+    write(
+        tmp_path,
+        "web/src/a.tsx",
+        "// AiNote was removed\n/* export function Old() {} */\nexport const safe = 1;\n"
+        "export function Shown() { return safe; }\nexport type Props = {};\ninterface Inner {}\n",
+    )
+    for name in ("safe", "Shown", "Props", "Inner"):
+        assert resolve("code", f"web/src/a.tsx::{name}", root=tmp_path) is None, name
+    for name in ("AiNote", "Old"):
+        assert "never declares" in (resolve("code", f"web/src/a.tsx::{name}", root=tmp_path) or ""), name
 
 
 def test_skipped_typescript_tests(tmp_path: Path) -> None:

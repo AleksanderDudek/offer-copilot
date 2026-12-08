@@ -1,7 +1,7 @@
 """FastAPI application factory and lifespan.
 
-Startup: settings → JSON logging → migrations → DB pool → Postgres checkpointer → validate model config
-(invalid config stops the app before any run) → MCP sessions → graph → run manager.
+Startup: settings → JSON logging → tracing → migrations → DB pool → Postgres checkpointer → validate model
+config (invalid config stops the app before any run) → MCP sessions → graph → run manager.
 """
 
 from __future__ import annotations
@@ -15,11 +15,12 @@ from typing import Any
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+from opentelemetry.sdk.trace.export import SpanExporter
 
 from agentkit.llm.capabilities import assert_valid
 from agentkit.llm.config import get_models_config
 from agentkit.llm.registry import resolve_profile
-from agentkit.tracing import safe_extra, setup_logging
+from agentkit.tracing import TracingConfig, configure_tracing, safe_extra, setup_logging, shutdown_tracing
 from app.api.routes import STATIC, router
 from app.api.runs import RunManager
 from app.config import Settings, get_settings
@@ -33,10 +34,12 @@ log = logging.getLogger(__name__)
 
 @dataclass
 class Overrides:
-    """Test hooks: replace the tool gateway (e.g. a fake) or the MCP subprocess environment."""
+    """Test hooks: replace the tool gateway (e.g. a fake), the MCP subprocess environment or the span exporter."""
 
     tools: ToolGateway | None = None
     mcp_env: dict[str, str] | None = None
+    tracing: TracingConfig | None = None
+    span_exporter: SpanExporter | None = None
 
 
 def create_app(settings: Settings | None = None, overrides: Overrides | None = None) -> FastAPI:
@@ -46,6 +49,7 @@ def create_app(settings: Settings | None = None, overrides: Overrides | None = N
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         setup_logging(settings.log_level, settings.log_json)
+        tracing = configure_tracing(overrides.tracing, exporter=overrides.span_exporter)
         warnings = assert_valid(get_models_config(), profile=resolve_profile(None))
         for w in warnings:
             log.warning("model config", extra=safe_extra(w.as_dict()))
@@ -66,7 +70,10 @@ def create_app(settings: Settings | None = None, overrides: Overrides | None = N
             log.warning("marked interrupted runs as failed", extra={"runs": recovered})
         app.state.settings, app.state.pool, app.state.tools = settings, pool, gateway
         app.state.graph, app.state.runs, app.state.admin_job = graph, runs, {}
-        log.info("offer copilot ready", extra={"mcp_transport": settings.mcp_transport})
+        log.info(
+            "offer copilot ready",
+            extra={"mcp_transport": settings.mcp_transport, "tracing": tracing.exporter},
+        )
         try:
             yield
         finally:
@@ -74,6 +81,7 @@ def create_app(settings: Settings | None = None, overrides: Overrides | None = N
             if own_gateway:
                 await gateway.close()
             await pool.close()
+            shutdown_tracing()
 
     app = FastAPI(
         title="Offer Copilot",

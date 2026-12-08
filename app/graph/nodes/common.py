@@ -10,7 +10,7 @@ from typing import Any, Protocol
 
 from langgraph.runtime import Runtime
 
-from agentkit.tracing import emit, node_scope
+from agentkit.tracing import emit, node_scope, span
 from app.graph.state import GraphContext, OfferState
 
 log = logging.getLogger(__name__)
@@ -31,7 +31,7 @@ def traced(name: str) -> Callable[[Node], Node]:
     def deco(fn: Node) -> Node:
         @functools.wraps(fn)
         async def wrapper(state: OfferState, runtime: Runtime[GraphContext]) -> dict[str, Any]:
-            with node_scope(name):
+            with node_scope(name), span(f"node:{name}", kind="agent", attributes={"node": name}) as sp:
                 emit("node_started", {"node": name})
                 started = time.monotonic()
                 try:
@@ -42,6 +42,10 @@ def traced(name: str) -> Callable[[Node], Node]:
                     log.warning("node stopped the run", extra={"error": str(exc)})
                     update = {"error": str(exc)}
                 cost = sum(u.cost_usd for u in update.get("usage", []))
+                sp.set_attribute("cost_usd", round(cost, 6))
+                if update.get("error"):
+                    sp.set_attribute("langfuse.observation.level", "WARNING")
+                    sp.set_attribute("langfuse.observation.status_message", str(update["error"])[:300])
                 emit(
                     "node_finished",
                     {

@@ -223,3 +223,16 @@ Stages follow `docs/spec.md` §12. Decisions that go beyond the spec are in `doc
 - Runs: `run.created`, `run.decision` (action, edited fields, feedback length), `run.retried`; `GET /audit`.
 - `app/retention.py`: `delete_run` (row + events + LangGraph checkpoints, leaves a `run.deleted` row) and
   `sweep_runs(days)` (finished runs only); the endpoints come with the API stage.
+
+## v3 · stage 4 — tracing (`specs/002-tracing`, ADR 0008)
+- `agentkit/tracing/tracer.py`: OpenTelemetry spans run → node → tool / LLM generation with Langfuse and GenAI
+  attributes (model, usage incl. cache tokens, cost, prompt name/version, session, tags). Exporters selected by
+  env: `langfuse` (OTLP to `/api/public/otel`), `otlp` (any backend), `console`, `none`.
+- One trace per drive of a run (start / resume / retry), grouped by `session.id = run_id`; `runs.trace_id`,
+  `trace_id` + `trace_url` in `GET /runs/{id}` and `llm_called`; logs carry the active `trace_id`.
+- W3C trace context travels to MCP servers in the request `_meta`; server spans join the caller's trace.
+- Human decisions become Langfuse scores (`human_decision`, `approved`) on the trace that produced the draft.
+- `deploy/observability/langfuse.compose.yml` (self-hosted Langfuse with headless init) and a Jaeger service in
+  the `observability` compose profile; checked by hand: a full API run lands in Langfuse 4.94 as one trace
+  with 26 observations including MCP-server spans, and in Jaeger over OTLP.
+- New dependencies: `opentelemetry-sdk`, `opentelemetry-exporter-otlp-proto-http` (no Langfuse SDK).

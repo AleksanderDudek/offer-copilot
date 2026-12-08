@@ -25,7 +25,7 @@ from langchain_mcp_adapters.tools import load_mcp_tools
 from mcp import ClientSession
 from mcp.shared.exceptions import McpError
 
-from agentkit.tracing import emit, safe_extra
+from agentkit.tracing import emit, inject_context, safe_extra, span
 
 log = logging.getLogger(__name__)
 
@@ -146,6 +146,10 @@ class MCPToolGateway:
 
     async def call(self, server: str, tool: str, args: dict[str, Any] | None = None) -> Any:
         args = args or {}
+        with span(f"tool:{server}.{tool}", kind="tool", attributes={"mcp.server": server, "mcp.tool": tool}):
+            return await self._call_traced(server, tool, args)
+
+    async def _call_traced(self, server: str, tool: str, args: dict[str, Any]) -> Any:
         started = time.monotonic()
         try:
             result = await self._call_once(server, tool, args)
@@ -175,7 +179,8 @@ class MCPToolGateway:
         session = slot.session or await self._reconnect(server, slot.generation)
         generation = slot.generation
         try:
-            result = await session.call_tool(tool, args)
+            # W3C trace context travels in the request's _meta: the server continues the same trace.
+            result = await session.call_tool(tool, args, meta=inject_context() or None)
         except McpError as exc:  # the server answered with a protocol error: the connection is fine
             raise ToolCallError(server, tool, str(exc)) from exc
         except Exception as exc:

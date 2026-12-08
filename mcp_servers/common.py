@@ -11,9 +11,18 @@ from collections.abc import Callable
 from typing import Any, ParamSpec, TypeVar
 
 from mcp.server.fastmcp import FastMCP
+from mcp.server.lowlevel.server import request_ctx
 from mcp.server.transport_security import TransportSecuritySettings
 
-from agentkit.tracing import safe_extra, setup_logging
+from agentkit.tracing import (
+    TracingConfig,
+    configure_tracing,
+    extracted_context,
+    safe_extra,
+    setup_logging,
+    shutdown_tracing,
+    span,
+)
 from app.config import get_settings
 
 P = ParamSpec("P")
@@ -22,35 +31,49 @@ R = TypeVar("R")
 log = logging.getLogger("mcp_servers")
 
 
+def request_meta() -> dict[str, Any]:
+    """``_meta`` of the MCP request being handled (W3C ``traceparent`` lives there), or {} outside one."""
+    try:
+        meta = request_ctx.get().meta
+    except LookupError:
+        return {}
+    return dict(meta.model_extra or {}) if meta is not None else {}
+
+
 def logged(server: str) -> Callable[[Callable[P, R]], Callable[P, R]]:
-    """Log every tool call (name, duration, ok/error) as one JSON line. Works for sync and async tools."""
+    """Log every tool call (name, duration, ok/error) as one JSON line and trace it as a child of the caller's
+    span (trace context from the request ``_meta``). Works for sync and async tools."""
 
     def deco(fn: Callable[P, R]) -> Callable[P, R]:
+        name = f"mcp:{server}.{fn.__name__}"
+        attrs = {"mcp.server": server, "mcp.tool": fn.__name__}
         if inspect.iscoroutinefunction(fn):
 
             @functools.wraps(fn)
             async def awrapper(*args: P.args, **kwargs: P.kwargs) -> Any:
                 started = time.monotonic()
-                try:
-                    result = await fn(*args, **kwargs)
-                except Exception as exc:
-                    _log(server, fn.__name__, started, exc)
-                    raise
-                _log(server, fn.__name__, started, None)
-                return result
+                with extracted_context(request_meta()), span(name, kind="tool", attributes=attrs):
+                    try:
+                        result = await fn(*args, **kwargs)
+                    except Exception as exc:
+                        _log(server, fn.__name__, started, exc)
+                        raise
+                    _log(server, fn.__name__, started, None)
+                    return result
 
             return awrapper  # type: ignore[return-value]
 
         @functools.wraps(fn)
         def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
             started = time.monotonic()
-            try:
-                result = fn(*args, **kwargs)
-            except Exception as exc:
-                _log(server, fn.__name__, started, exc)
-                raise
-            _log(server, fn.__name__, started, None)
-            return result
+            with extracted_context(request_meta()), span(name, kind="tool", attributes=attrs):
+                try:
+                    result = fn(*args, **kwargs)
+                except Exception as exc:
+                    _log(server, fn.__name__, started, exc)
+                    raise
+                _log(server, fn.__name__, started, None)
+                return result
 
         return wrapper
 
@@ -90,4 +113,8 @@ def run(server: FastMCP[Any], default_port: int) -> None:
         # guards browsers on localhost; here the port is never published outside the internal network.
         server.settings.transport_security = TransportSecuritySettings(enable_dns_rebinding_protection=False)
     setup_logging(settings.log_level, settings.log_json)
-    server.run(transport="stdio" if args.transport == "stdio" else "streamable-http")
+    configure_tracing(TracingConfig.from_env(service_name=f"mcp-{server.name}"))
+    try:
+        server.run(transport="stdio" if args.transport == "stdio" else "streamable-http")
+    finally:
+        shutdown_tracing()

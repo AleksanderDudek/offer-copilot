@@ -28,7 +28,8 @@ from agentkit.llm.capabilities import errors, has_credentials, validate_models_c
 from agentkit.llm.config import ConfigError, get_models_config, split_model_id
 from agentkit.llm.registry import resolve_profile
 from agentkit.llm.usage import RunBudget
-from agentkit.tracing import bind_emitter
+from agentkit.tracing import bind_emitter, current_otel_ids, trace_scope, trace_url
+from agentkit.tracing.langfuse import LangfuseScores
 from app.audit import AuditEntry, record, record_on
 from app.config import Settings
 from app.graph.state import GraphContext
@@ -98,6 +99,8 @@ class RunManager:
         self.settings = settings
         self._live: dict[str, _Live] = {}
         self._writes: set[asyncio.Task[None]] = set()
+        self._background: set[asyncio.Task[Any]] = set()  # best-effort side effects (Langfuse scores)
+        self.scores = LangfuseScores.from_config()
 
     # ---- lifecycle ---------------------------------------------------------------------------
 
@@ -115,7 +118,7 @@ class RunManager:
         tasks = [lv.task for lv in self._live.values() if lv.task and not lv.task.done()]
         for t in tasks:
             t.cancel()
-        await asyncio.gather(*tasks, *self._writes, return_exceptions=True)
+        await asyncio.gather(*tasks, *self._writes, *self._background, return_exceptions=True)
 
     # ---- commands ----------------------------------------------------------------------------
 
@@ -223,6 +226,28 @@ class RunManager:
                 },
             ),
         )
+        self._score_decision(run_id, row.get("trace_id"), payload["action"], bool(req.edits))
+
+    def _score_decision(self, run_id: str, trace_id: str | None, action: str, edited: bool) -> None:
+        """Human feedback as Langfuse scores on the trace that produced the draft (data for later tuning)."""
+        if self.scores is None or trace_id is None:
+            return
+        scores = self.scores
+
+        async def send() -> None:
+            await scores.score("human_decision", action, data_type="CATEGORICAL", trace_id=trace_id)
+            if action in ("approve", "reject"):
+                await scores.score(
+                    "approved",
+                    1 if action == "approve" else 0,
+                    data_type="BOOLEAN",
+                    trace_id=trace_id,
+                    comment="approved with edits" if edited else None,
+                )
+
+        task = asyncio.create_task(send(), name=f"score-{run_id}")
+        self._background.add(task)
+        task.add_done_callback(self._background.discard)
 
     async def retry(self, run_id: str) -> None:
         """Continue a failed run from its last checkpoint (re-runs the step that failed)."""
@@ -266,7 +291,26 @@ class RunManager:
         error: str | None = None
         terminal: tuple[str, dict[str, Any]] | None = None
         budget: RunBudget | None = None
-        with bind_emitter(lambda t, d: self.emit(run_id, t, d), run_id):
+        kind = (
+            "run"
+            if isinstance(graph_input, dict)
+            else "run.resume"
+            if graph_input is not None
+            else "run.retry"
+        )
+        row = await self._row(run_id)
+        profile = resolve_profile(row["model_profile"])
+        with (
+            bind_emitter(lambda t, d: self.emit(run_id, t, d), run_id),
+            trace_scope(
+                kind,
+                session_id=run_id,  # every resume/retry is its own trace; the session groups them
+                tags=[kind, f"profile:{profile}", f"mode:{row.get('mode') or 'full'}"],
+                metadata={"run_id": run_id, "model_profile": profile},
+            ) as root,
+        ):
+            if ids := current_otel_ids():
+                await self._set(run_id, trace_id=ids[0])
             await self._sync_seq(run_id)
             try:
                 with budget_scope(self.settings.max_cost_per_run_usd, spent) as budget:
@@ -303,6 +347,7 @@ class RunManager:
                 error = f"{type(exc).__name__}: {exc}"[:1000]
                 terminal = ("error", {"message": error, "recoverable": True})
             finally:
+                root.set_attribute("run.status", status)
                 # Persist the outcome before announcing it: a client reacting to the event reads fresh state.
                 # Spend comes from the budget, not from state: a node that failed paid but returned no usage.
                 await self._finish(run_id, status, error, spent_usd=budget.spent_usd if budget else spent)
@@ -433,7 +478,9 @@ class RunManager:
             raise RunNotFoundError(run_id)
         return dict(row)
 
-    _COLUMNS = frozenset({"status", "error", "title", "company", "match_score", "cost_usd", "mode"})
+    _COLUMNS = frozenset(
+        {"status", "error", "title", "company", "match_score", "cost_usd", "mode", "trace_id"}
+    )
 
     async def _set(self, run_id: str, **fields: Any) -> None:
         unknown = set(fields) - self._COLUMNS
@@ -463,6 +510,8 @@ class RunManager:
             "model_profile": row["model_profile"],
             "model_overrides": row["model_overrides"],
             "options": row["options"],
+            "trace_id": row.get("trace_id"),
+            "trace_url": trace_url(row.get("trace_id")),
             "next": list(snapshot.next),
             "awaiting": snapshot.interrupts[0].value if snapshot.interrupts else None,
             "offer": dump(v.get("offer")),

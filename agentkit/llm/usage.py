@@ -17,7 +17,7 @@ from langchain_core.messages import BaseMessage
 
 from agentkit.llm.config import ModelSpec, split_model_id
 from agentkit.llm.records import UsageRecord
-from agentkit.tracing import current_trace_id, emit
+from agentkit.tracing import current_trace_id, emit, record_generation, trace_url
 
 log = logging.getLogger(__name__)
 
@@ -131,7 +131,22 @@ def record_usage(
     budget = _budget.get()
     if budget is not None:
         budget.charge(record)
-    emit("llm_called", record.model_dump(mode="json"))
+    record_generation(
+        task=task,
+        provider=provider,
+        model=model,
+        input_tokens=tin,
+        output_tokens=tout,
+        cache_read_tokens=cread,
+        cache_write_tokens=cwrite,
+        cost_usd=record.cost_usd,
+        latency_ms=latency_ms,
+        prompts=record.prompts,
+        fallback_index=fallback_index,
+        errors=record.errors,
+        ok=ok,
+    )
+    emit("llm_called", {**record.model_dump(mode="json"), "trace_url": trace_url(record.trace_id)})
     log.info(
         "llm call",
         extra={

@@ -2,6 +2,8 @@ name: offer-copilot
 
 # `docker compose up` → postgres, bootstrap (migrations + profile ingest + knowledge graph), 3 MCP servers, API.
 # `docker compose --profile local up` additionally starts Ollama for MODEL_PROFILE=local.
+# `docker compose --profile observability up` adds Jaeger (OTLP in, UI on :16686); set TRACING_EXPORTER=otlp.
+# Langfuse self-host: deploy/observability/langfuse.compose.yml (see docs/observability.md).
 # Your real profile: put *.md files in ./data/profile (mounted read-only); otherwise the demo profile is used.
 
 x-app: &app
@@ -90,6 +92,14 @@ services:
       mcp-offers: { condition: service_healthy }
       mcp-profile-kb: { condition: service_healthy }
       mcp-tracker: { condition: service_healthy }
+
+  jaeger:
+    # OTLP receiver + trace UI in one container; traces stay in memory (restart = empty).
+    image: jaegertracing/jaeger:2.11.0
+    profiles: ["observability"]
+    ports:
+      - "127.0.0.1:16686:16686"  # UI
+      - "127.0.0.1:4318:4318"    # OTLP/HTTP (host processes: OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318)
 
   ollama:
     image: ollama/ollama:latest

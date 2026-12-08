@@ -109,7 +109,7 @@ Each phase: write `specs/NNN-*/` → tests first → implementation → gates �
 - [x] Migration `004`: `audit_log`, `uploads`, `chunks.chunk_strategy`, `runs.mode`, retention helpers. Tracker writes audit rows; API records human decisions.
 
 ### P4 — tracing (v3 stage 4)
-- [ ] `Tracer` interface; spans for run → node → tool / LLM generation (tokens, cost, prompt versions, tags); Langfuse + OTLP exporters selected by env; `trace_url` in `llm_called` and `GET /runs/{id}`; W3C context into MCP calls; compose profile `observability` (Langfuse self-host). Tests with in-memory exporter.
+- [x] `Tracer` interface; spans for run → node → tool / LLM generation (tokens, cost, prompt versions, tags); Langfuse + OTLP exporters selected by env; `trace_url` in `llm_called` and `GET /runs/{id}`; W3C context into MCP calls; compose profile `observability` (Langfuse self-host). Tests with in-memory exporter.
 
 ### P5 — documents + chunking + retrievers (v3 stage 5)
 - [ ] `DocumentParser` (markdown, text, pdf, docx; docling/azure optional), `BlobStore` (local; azure optional), `Retriever` (pg; azure optional), chunking strategies `markdown_headers` | `fixed` | `semantic` from `config/retrieval.yaml`, strategy recorded per chunk, `/health` reindex warning; optional cross-encoder rerank; `evals/chunking_experiment.py`.

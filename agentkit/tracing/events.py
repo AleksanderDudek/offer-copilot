@@ -12,6 +12,8 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any
 
+from opentelemetry import trace
+
 Emitter = Callable[[str, dict[str, Any]], None]
 
 _emitter: ContextVar[Emitter | None] = ContextVar("emitter", default=None)
@@ -62,7 +64,7 @@ _trace_id: ContextVar[str | None] = ContextVar("trace_id", default=None)
 
 @contextmanager
 def trace_id_scope(trace_id: str | None) -> Iterator[None]:
-    """Label logs with the active trace id (set by a :class:`agentkit.tracing.Tracer` run span)."""
+    """Label logs with a trace id when no OpenTelemetry span is active (e.g. ids received from elsewhere)."""
     token = _trace_id.set(trace_id)
     try:
         yield
@@ -71,4 +73,8 @@ def trace_id_scope(trace_id: str | None) -> Iterator[None]:
 
 
 def current_trace_id() -> str | None:
+    """The active OpenTelemetry trace (``agentkit.tracing.tracer``), else the one set by ``trace_id_scope``."""
+    ctx = trace.get_current_span().get_span_context()
+    if ctx.is_valid:
+        return trace.format_trace_id(ctx.trace_id)
     return _trace_id.get()

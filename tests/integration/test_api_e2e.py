@@ -4,11 +4,13 @@ start run → SSE events (nodes, tools, LLM calls with cost) → awaiting approv
 done → application in the tracker; plus resume conflict, CV download, health, config errors, retry.
 """
 
+import asyncio
 import json
 from typing import Any
 
 import httpx
 import pytest
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from psycopg_pool import AsyncConnectionPool
 
 from agentkit.llm.embeddings import HashEmbedder
@@ -37,7 +39,10 @@ def parse_sse(text: str) -> list[tuple[str, dict[str, Any]]]:
 
 @pytest.fixture
 async def client(
-    clean_db: AsyncConnectionPool[Any], migrated_url: str, fakes: dict[str, FakeChatModel]
+    request: pytest.FixtureRequest,
+    clean_db: AsyncConnectionPool[Any],
+    migrated_url: str,
+    fakes: dict[str, FakeChatModel],
 ) -> Any:
     emb = HashEmbedder(256)
     await ingest_profile(clean_db, ROOT / "data" / "profile.example", emb)
@@ -58,11 +63,13 @@ async def client(
         "APPLY_MIGRATIONS": "false",
         "LOG_LEVEL": "WARNING",
     }
-    app = create_app(settings, Overrides(mcp_env=env))
+    exporter = getattr(request, "param", None)  # an InMemorySpanExporter for the tracing test
+    app = create_app(settings, Overrides(mcp_env=env, span_exporter=exporter))
     async with (
         app.router.lifespan_context(app),
         httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test", timeout=60) as c,
     ):
+        c.app = app  # type: ignore[attr-defined]
         yield c
 
 
@@ -185,3 +192,61 @@ async def test_errors_and_health(client: httpx.AsyncClient, monkeypatch: pytest.
     page = await client.get("/")
     assert page.status_code == 200 and "Offer Copilot" in page.text
     assert (await client.get("/static/app.js")).status_code == 200
+
+
+class RecordingScores:
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+
+    async def score(self, name: str, value: Any, **kw: Any) -> str:
+        self.calls.append({"name": name, "value": value, **kw})
+        return "s"
+
+
+SPANS = InMemorySpanExporter()
+
+
+@pytest.mark.parametrize("client", [SPANS], indirect=True)
+async def test_run_is_one_trace_per_drive(client: httpx.AsyncClient) -> None:
+    exporter = SPANS
+    scores = RecordingScores()
+    client.app.state.runs.scores = scores  # type: ignore[attr-defined]
+    run_id = (await client.post("/runs", json={"input": OFFER})).json()["run_id"]
+    first = parse_sse((await client.get(f"/runs/{run_id}/events")).text)
+    run = (await client.get(f"/runs/{run_id}")).json()
+    trace_id = run["trace_id"]
+    assert trace_id and run["trace_url"] is None  # no Langfuse project / URL template configured
+
+    spans = [s for s in exporter.get_finished_spans() if format(s.context.trace_id, "032x") == trace_id]
+    names = [s.name for s in spans]
+    root = next(s for s in spans if s.parent is None)
+    assert root.name == "run" and (root.attributes or {})["langfuse.session.id"] == run_id
+    assert {
+        "node:supervisor",
+        "node:offer_analyst",
+        "node:profile_matcher",
+        "node:writer",
+        "node:reviewer",
+    } <= set(names)
+    assert any(n.startswith("tool:profile_kb.") for n in names)
+    gens = [s for s in spans if (s.attributes or {}).get("langfuse.observation.type") == "generation"]
+    assert {(g.attributes or {})["langfuse.observation.metadata.task"] for g in gens} == {
+        "offer_extraction",
+        "matching",
+        "writing",
+        "review",
+    }
+    assert all(d["trace_id"] == trace_id for t, d in first if t == "llm_called")
+
+    await client.post(f"/runs/{run_id}/resume", json={"action": "approve"})
+    parse_sse((await client.get(f"/runs/{run_id}/events", params={"after": first[-1][1]["seq"]})).text)
+    resumed = (await client.get(f"/runs/{run_id}")).json()["trace_id"]
+    assert resumed != trace_id  # the resume is its own trace in the same session
+    roots = [s for s in exporter.get_finished_spans() if s.parent is None and s.name.startswith("run")]
+    assert {(s.attributes or {})["langfuse.session.id"] for s in roots} == {run_id}
+    await asyncio.sleep(0)  # let the background score task run
+    await asyncio.gather(*client.app.state.runs._background)  # type: ignore[attr-defined]
+    assert [(c["name"], c["value"], c["trace_id"]) for c in scores.calls] == [
+        ("human_decision", "approve", trace_id),
+        ("approved", 1, trace_id),
+    ]

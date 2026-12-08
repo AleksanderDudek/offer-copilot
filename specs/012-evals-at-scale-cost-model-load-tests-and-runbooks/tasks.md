@@ -14,7 +14,7 @@ One task at a time: test first, then code, then tick the box and commit.
   AC4 · test: `tests/unit/test_cost_model.py` (exact sums, profiles, `judge` left out, a non-`local` result
   preferred, cache share, DB cache tokens as measured, GPU count, break-even only for paid profiles and "never",
   priors fallback named, `--write` keeps the hand-written part)
-- [ ] **T3** — fake provider `latency_s` (async-safe) and `max_calls` · AC5 · test: `tests/unit/test_fake_latency.py`
+- [x] **T3** — fake provider `latency_s` (async-safe) and `max_calls` · AC5 · test: `tests/unit/test_fake_latency.py`
   (64 concurrent calls at 0.2 s under 1 s for plain, streamed, structured and Pydantic AI; the call log bounded)
 - [ ] **T4** — `e2e_server.py --load`, `loadtest/` k6 scenarios and `run.sh`; run them, write
   `docs/reports/load-test.md`, fix the first bottleneck (timebox: a day; bigger → a finding with a proposed fix) ·

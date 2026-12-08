@@ -3,7 +3,10 @@
 A ``FakeChatModel`` answers through a *responder*: a callable ``(messages, schema, tools) -> reply``
 or a list of replies consumed in order. A reply may be an ``AIMessage``, a Pydantic model, a ``dict``
 (serialised to JSON) or a string. ``fail_with`` raises the listed exceptions on the first calls, which is
-how router fallback is tested without a network.
+how router fallback is tested without a network. ``latency_s`` makes every call wait that long before it answers
+(``asyncio.sleep`` on the async paths, so concurrent calls overlap: load tests, specs/012; the responder itself
+still runs in a worker thread, as LangChain's default async path did); ``max_calls`` keeps
+only the newest entries of the call log (a long-running server).
 
 :func:`function_model` exposes the same fake to Pydantic AI as a ``FunctionModel``: the agent's messages are
 converted to LangChain messages, so one responder scripts both stacks.
@@ -11,12 +14,14 @@ converted to LangChain messages, so one responder scripts both stacks.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
-from collections.abc import Callable, Iterator, Sequence
+import time
+from collections.abc import AsyncIterator, Callable, Iterator, Sequence
 from typing import TYPE_CHECKING, Any
 
-from langchain_core.callbacks import CallbackManagerForLLMRun
+from langchain_core.callbacks import AsyncCallbackManagerForLLMRun, CallbackManagerForLLMRun
 from langchain_core.language_models import BaseChatModel, LanguageModelInput
 from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage, HumanMessage, SystemMessage
 from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
@@ -42,6 +47,8 @@ class FakeChatModel(BaseChatModel):
     fail_mid_stream: list[BaseException] = Field(
         default_factory=list
     )  # raised after the first streamed chunk
+    latency_s: float = Field(default=0.0, ge=0)  # wait before every answer (the first chunk of a stream)
+    max_calls: int | None = Field(default=None, ge=1)  # keep only the newest calls in ``calls``
 
     @property
     def _llm_type(self) -> str:
@@ -51,6 +58,8 @@ class FakeChatModel(BaseChatModel):
 
     def respond(self, messages: list[BaseMessage], schema: type[BaseModel] | None = None) -> AIMessage:
         self.calls.append({"messages": messages, "schema": schema, "tools": self.bound_tools})
+        if self.max_calls is not None and len(self.calls) > self.max_calls:
+            del self.calls[: len(self.calls) - self.max_calls]  # in place: bound copies share the list
         if self.fail_with:
             raise self.fail_with.pop(0)
         if callable(self.responder):
@@ -83,7 +92,21 @@ class FakeChatModel(BaseChatModel):
         run_manager: CallbackManagerForLLMRun | None = None,
         **kwargs: Any,
     ) -> ChatResult:
+        self._wait()
         return ChatResult(generations=[ChatGeneration(message=self.respond(messages))])
+
+    async def _agenerate(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: AsyncCallbackManagerForLLMRun | None = None,
+        **kwargs: Any,
+    ) -> ChatResult:
+        await self._await()
+        message = await asyncio.to_thread(
+            self.respond, messages
+        )  # a responder may block, as LangChain allows
+        return ChatResult(generations=[ChatGeneration(message=message)])
 
     def _stream(
         self,
@@ -92,8 +115,22 @@ class FakeChatModel(BaseChatModel):
         run_manager: CallbackManagerForLLMRun | None = None,
         **kwargs: Any,
     ) -> Iterator[ChatGenerationChunk]:
+        self._wait()
+        yield from self._chunks(self.respond(messages))
+
+    async def _astream(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: AsyncCallbackManagerForLLMRun | None = None,
+        **kwargs: Any,
+    ) -> AsyncIterator[ChatGenerationChunk]:
+        await self._await()
+        for chunk in self._chunks(await asyncio.to_thread(self.respond, messages)):
+            yield chunk
+
+    def _chunks(self, msg: AIMessage) -> Iterator[ChatGenerationChunk]:
         """The scripted answer word by word (whitespace kept); usage rides on the last chunk, as providers do."""
-        msg = self.respond(messages)
         pieces = re.findall(r"\S+\s*|\s+", msg.text) or [""]
         for i, piece in enumerate(pieces):
             if i == 1 and self.fail_mid_stream:
@@ -101,6 +138,14 @@ class FakeChatModel(BaseChatModel):
             last = i == len(pieces) - 1
             usage: Any = msg.usage_metadata if last and self.stream_usage else None
             yield ChatGenerationChunk(message=AIMessageChunk(content=piece, usage_metadata=usage))
+
+    def _wait(self) -> None:
+        if self.latency_s:
+            time.sleep(self.latency_s)
+
+    async def _await(self) -> None:
+        if self.latency_s:
+            await asyncio.sleep(self.latency_s)
 
     # -- tool / structured output support ------------------------------------------------------
 
@@ -111,7 +156,7 @@ class FakeChatModel(BaseChatModel):
     def with_structured_output(
         self, schema: Any, *, include_raw: bool = False, **kwargs: Any
     ) -> Runnable[LanguageModelInput, Any]:
-        def run(value: LanguageModelInput) -> Any:
+        def answer(value: LanguageModelInput) -> Any:
             messages = self._convert_input(value).to_messages()
             raw = self.respond(messages, schema)
             parsed: Any = None
@@ -126,7 +171,15 @@ class FakeChatModel(BaseChatModel):
                 raise error
             return parsed
 
-        return RunnableLambda(run)
+        def run(value: LanguageModelInput) -> Any:
+            self._wait()
+            return answer(value)
+
+        async def arun(value: LanguageModelInput) -> Any:
+            await self._await()
+            return await asyncio.to_thread(answer, value)
+
+        return RunnableLambda(run, afunc=arun)
 
 
 _FAKES: dict[str, FakeChatModel] = {}
@@ -188,8 +241,9 @@ def function_model(
     from pydantic_ai.models.function import AgentInfo, FunctionModel
     from pydantic_ai.usage import RequestUsage
 
-    def call(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
-        reply = fake.respond(_to_langchain(messages, info.instructions), schema)
+    async def call(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        await fake._await()  # async, so the wait is not a thread: Pydantic AI runs a plain function in a pool
+        reply = await asyncio.to_thread(fake.respond, _to_langchain(messages, info.instructions), schema)
         meta: Any = reply.usage_metadata or {}
         usage = RequestUsage(
             input_tokens=int(meta.get("input_tokens") or 0), output_tokens=int(meta.get("output_tokens") or 0)

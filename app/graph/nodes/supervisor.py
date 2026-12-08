@@ -47,6 +47,8 @@ def classify_input(text: str) -> tuple[str, str | None]:
 
 @traced("supervisor")
 async def supervisor(state: OfferState, runtime: Runtime[GraphContext]) -> dict[str, Any]:
+    if state.get("file_ref"):
+        return {"input_kind": "file", "messages": [AIMessage("supervisor: uploaded offer file → analyse")]}
     kind, url = classify_input(state.get("input", ""))
     if kind == "url":
         return {

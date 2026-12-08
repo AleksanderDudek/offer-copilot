@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Contract of the simulated legacy ATS ("System Rekrutacyjny 2.3", SOAP 1.1, document/literal).
+     Served by mcp_servers/legacy_ats/mock_soap.py at /ats?wsdl; consumed by mcp_servers/legacy_ats/soap.py. -->
+<definitions xmlns="http://schemas.xmlsoap.org/wsdl/"
+             xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"
+             xmlns:xs="http://www.w3.org/2001/XMLSchema"
+             xmlns:ats="urn:legacy-ats:rekrutacja:v1"
+             targetNamespace="urn:legacy-ats:rekrutacja:v1"
+             name="SystemRekrutacyjny">
+  <types>
+    <xs:schema targetNamespace="urn:legacy-ats:rekrutacja:v1" elementFormDefault="qualified">
+      <xs:complexType name="StatusAplikacji">
+        <xs:sequence>
+          <xs:element name="NR_OFERTY" type="xs:string"/>
+          <xs:element name="STANOWISKO" type="xs:string" minOccurs="0"/>
+          <xs:element name="KOD_STATUSU" type="xs:string"/>
+          <xs:element name="DATA_ZMIANY" type="xs:string" minOccurs="0"/>
+          <xs:element name="UWAGI" type="xs:string" minOccurs="0"/>
+        </xs:sequence>
+      </xs:complexType>
+      <xs:element name="PobierzStatusAplikacji">
+        <xs:complexType><xs:sequence><xs:element name="NR_OFERTY" type="xs:string"/></xs:sequence></xs:complexType>
+      </xs:element>
+      <xs:element name="PobierzStatusAplikacjiResponse">
+        <xs:complexType><xs:sequence>
+          <xs:element name="StatusAplikacji" type="ats:StatusAplikacji"/>
+        </xs:sequence></xs:complexType>
+      </xs:element>
+      <xs:element name="ListaAplikacji">
+        <xs:complexType><xs:sequence><xs:element name="DATA_OD" type="xs:string" minOccurs="0"/></xs:sequence></xs:complexType>
+      </xs:element>
+      <xs:element name="ListaAplikacjiResponse">
+        <xs:complexType><xs:sequence>
+          <xs:element name="StatusAplikacji" type="ats:StatusAplikacji" minOccurs="0" maxOccurs="unbounded"/>
+        </xs:sequence></xs:complexType>
+      </xs:element>
+      <xs:element name="KOD" type="xs:string"/>
+    </xs:schema>
+  </types>
+
+  <message name="PobierzStatusAplikacjiIn"><part name="parameters" element="ats:PobierzStatusAplikacji"/></message>
+  <message name="PobierzStatusAplikacjiOut"><part name="parameters" element="ats:PobierzStatusAplikacjiResponse"/></message>
+  <message name="ListaAplikacjiIn"><part name="parameters" element="ats:ListaAplikacji"/></message>
+  <message name="ListaAplikacjiOut"><part name="parameters" element="ats:ListaAplikacjiResponse"/></message>
+
+  <portType name="RekrutacjaPort">
+    <operation name="PobierzStatusAplikacji">
+      <input message="ats:PobierzStatusAplikacjiIn"/><output message="ats:PobierzStatusAplikacjiOut"/>
+    </operation>
+    <operation name="ListaAplikacji">
+      <input message="ats:ListaAplikacjiIn"/><output message="ats:ListaAplikacjiOut"/>
+    </operation>
+  </portType>
+
+  <binding name="RekrutacjaBinding" type="ats:RekrutacjaPort">
+    <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+    <operation name="PobierzStatusAplikacji">
+      <soap:operation soapAction="urn:legacy-ats:rekrutacja:v1#PobierzStatusAplikacji"/>
+      <input><soap:body use="literal"/></input><output><soap:body use="literal"/></output>
+    </operation>
+    <operation name="ListaAplikacji">
+      <soap:operation soapAction="urn:legacy-ats:rekrutacja:v1#ListaAplikacji"/>
+      <input><soap:body use="literal"/></input><output><soap:body use="literal"/></output>
+    </operation>
+  </binding>
+
+  <service name="SystemRekrutacyjny">
+    <port name="RekrutacjaPort" binding="ats:RekrutacjaBinding">
+      <soap:address location="http://legacy-soap:8180/ats"/>
+    </port>
+  </service>
+</definitions>

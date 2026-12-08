@@ -22,6 +22,9 @@ from pydantic import BaseModel
 from selectolax.lexbor import LexborHTMLParser as HTMLParser
 from selectolax.lexbor import LexborNode as Node
 
+from retrieval.parsers import ParseError, build_parsers
+from retrieval.parsers import parse_document as parse_file_bytes
+
 ALLOWED_CONTENT_TYPES = (
     "text/html",
     "application/xhtml+xml",
@@ -50,7 +53,9 @@ class FetchedOffer(BaseModel):
 
 class ParsedOffer(BaseModel):
     url: str | None = None
-    source: Literal["json-ld", "html"]
+    source: Literal["json-ld", "html", "document"]
+    format: str = "html"  # html | pdf | docx | markdown | text
+    filename: str | None = None
     title: str | None = None
     company: str | None = None
     location: str | None = None
@@ -335,3 +340,34 @@ def parse_offer(html: str, url: str | None = None) -> ParsedOffer:
     )
     text, truncated = _truncate(html_to_text(html))
     return ParsedOffer(url=url, source="html", title=title, text=text, truncated=truncated)
+
+
+# Atomic group: a comment, once matched, is never re-split. Without it ``.*?`` can stretch across ``-->`` and
+# leading comments backtrack exponentially (an upload is untrusted: hundreds of ``<!---->`` would hang a worker).
+_HTML_START = re.compile(
+    rb"^\s*(?:(?><!--.*?-->)\s*)*<(?:!doctype\s+html|html|head|body)\b", re.IGNORECASE | re.DOTALL
+)
+
+
+def looks_like_html(data: bytes, filename: str) -> bool:
+    return filename.lower().endswith((".html", ".htm")) or bool(_HTML_START.match(data[:2048]))
+
+
+def parse_upload(data: bytes, filename: str, prefer: tuple[str, ...] = ("builtin",)) -> ParsedOffer:
+    """An uploaded offer file: saved web pages go through :func:`parse_offer` (JSON-LD first), PDF / DOCX /
+    Markdown / text through the document parsers. Raises :class:`retrieval.parsers.ParseError`."""
+    if looks_like_html(data, filename):
+        offer = parse_offer(data.decode("utf-8", errors="replace"))
+        return offer.model_copy(update={"filename": filename})
+    doc = parse_file_bytes(data, filename, build_parsers(prefer))
+    text, truncated = _truncate(_clean_text(doc.text))
+    if not text.strip():
+        raise ParseError(f"{filename}: no text found (a scanned PDF needs OCR)")
+    return ParsedOffer(
+        source="document",
+        format=str(doc.metadata.get("format", "text")),
+        filename=filename,
+        title=doc.title,
+        text=text,
+        truncated=truncated,
+    )

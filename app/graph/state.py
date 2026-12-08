@@ -15,11 +15,12 @@ from app.models.schemas import Draft, Evidence, GuardrailEvent, MatchReport, Off
 class OfferState(TypedDict, total=False):
     run_id: str
     input: str  # URL or raw offer text
+    file_ref: str | None  # an uploaded offer file (POST /uploads); read by mcp-offers, never by the graph
     model_overrides: dict[str, str]  # task -> "provider:model" for this run
     model_profile: str | None
     options: dict[str, Any]  # retrieval_mode: graph|hybrid, auto_approve: bool|None, research: bool
 
-    input_kind: Literal["url", "text"]
+    input_kind: Literal["url", "text", "file"]
     offer_url: str | None
     offer_text: str | None
     offer: OfferSpec | None

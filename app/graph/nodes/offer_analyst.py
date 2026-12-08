@@ -1,4 +1,5 @@
-"""Offer analyst: fetch/parse the offer through mcp-offers, extract an OfferSpec, canonicalise skills.
+"""Offer analyst: fetch/parse the offer (URL, uploaded file or pasted text) through mcp-offers, extract an
+OfferSpec, canonicalise skills.
 
 Extraction is a Pydantic AI agent (ADR 0011) run on the ``offer_extraction`` models through
 ``agentkit.llm.agents.TaskAgent``: same router, fallbacks and cost accounting as the LangGraph nodes. Its output
@@ -96,15 +97,20 @@ async def offer_analyst(state: OfferState, runtime: Runtime[GraphContext]) -> di
     tools = runtime.context.tools
     url = state.get("offer_url")
     hints = ""
-    if state.get("input_kind") == "url" and url:
+    kind = state.get("input_kind")
+    if kind in ("url", "file"):
         try:
-            fetched = await tools.call("offers", "fetch_offer", {"url": url})
-            parsed = await tools.call(
-                "offers", "parse_offer", {"html": fetched["html"], "url": fetched["final_url"]}
-            )
+            if kind == "file":
+                parsed = await tools.call("offers", "parse_document", {"file_ref": state.get("file_ref")})
+            else:
+                fetched = await tools.call("offers", "fetch_offer", {"url": url})
+                parsed = await tools.call(
+                    "offers", "parse_document", {"html": fetched["html"], "url": fetched["final_url"]}
+                )
         except ToolCallError as exc:
+            what = "the uploaded file" if kind == "file" else "the offer page"
             raise UserFacingError(
-                f"Could not read the offer page: {exc.message}. Paste the offer text instead."
+                f"Could not read {what}: {exc.message}. Paste the offer text instead."
             ) from exc
         text = parsed["text"]
         if parsed.get("skills"):  # page JSON-LD: as untrusted as the rest, so screened together with it below
@@ -112,7 +118,8 @@ async def offer_analyst(state: OfferState, runtime: Runtime[GraphContext]) -> di
     else:
         text = state.get("input", "")
     if len(text.strip()) < 40:
-        raise UserFacingError("Could not read any offer text from that page. Paste the offer text instead.")
+        where = "that file" if kind == "file" else "that page"
+        raise UserFacingError(f"Could not read any offer text from {where}. Paste the offer text instead.")
     text += hints
 
     # Guardrails (spec §12): size limit, invisible characters, prompt-injection screening.

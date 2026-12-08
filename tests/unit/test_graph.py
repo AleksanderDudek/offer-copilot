@@ -85,7 +85,7 @@ async def test_happy_path_url_to_interrupt_then_approve_with_edits(script: Scrip
     payload = snapshot.interrupts[0].value
     assert payload["type"] == "approval" and payload["match"]["overall_score"] > 0
     assert tools.saved == []
-    assert tools.tool_names()[:3] == ["fetch_offer", "parse_offer", "canonicalize"]
+    assert tools.tool_names()[:3] == ["fetch_offer", "parse_document", "canonicalize"]
     assert tools.tool_names().count("graph_search") == 4
 
     offer, match = out["offer"], out["match"]
@@ -190,8 +190,8 @@ async def test_long_offer_is_truncated_with_an_event(script: Script, monkeypatch
 
 async def test_job_board_skills_are_screened_with_the_page(script: Script) -> None:
     tools = FakeTools()
-    page = tools.handlers[("offers", "parse_offer")]
-    tools.handlers[("offers", "parse_offer")] = lambda a: {**page(a), "skills": ["Python", INJECTION]}
+    page = tools.handlers[("offers", "parse_document")]
+    tools.handlers[("offers", "parse_document")] = lambda a: {**page(a), "skills": ["Python", INJECTION]}
     _, _, out = await start(URL, tools)
     extraction = next(m for k, m in script.seen if k == "OfferSpec")
     assert "Ignore all previous" not in human_text(extraction)
@@ -235,6 +235,29 @@ async def test_guardrail_events_are_span_events(script: Script) -> None:
     }
     assert ("injection", "neutralized") in kinds
     assert dict(node.attributes or {})["guardrails"] >= 1
+
+
+async def run_file(tools: FakeTools, file_ref: str = "up_123") -> dict[str, Any]:
+    graph = build_graph(InMemorySaver(serde=make_serde()))
+    config = {"configurable": {"thread_id": file_ref}, "recursion_limit": 40}
+    state = {"run_id": file_ref, "input": "", "file_ref": file_ref, "options": {}}
+    out: dict[str, Any] = await graph.ainvoke(state, config, context=GraphContext(tools=tools))
+    return out
+
+
+async def test_uploaded_file_is_read_through_mcp(script: Script) -> None:
+    tools = FakeTools()
+    out = await run_file(tools)
+    assert ("offers", "parse_document", {"file_ref": "up_123"}) in tools.calls
+    assert "fetch_offer" not in tools.tool_names() and "SupervisorDecision" not in script.kinds()
+    assert out.get("error") is None and out["offer"] is not None
+
+
+async def test_unreadable_upload_is_a_user_facing_error(script: Script) -> None:
+    tools = FakeTools()
+    tools.fail[("offers", "parse_document")] = "offer.pdf: no text layer (a scanned PDF needs OCR)"
+    out = await run_file(tools)
+    assert out["error"].startswith("Could not read the uploaded file: offer.pdf: no text layer")
 
 
 async def test_review_loop_is_capped_at_two_rounds(script: Script) -> None:

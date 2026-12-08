@@ -536,7 +536,7 @@ Każdy etap: `specs/NNN-*` → implementacja → testy → (od etapu 10) eval-ga
 | 5 | Parsery dokumentów + chunking + hybrydowy retrieval + `mcp-profile-kb.search` | test recall na przykładowym profilu | ✅ v3 (PDF/DOCX, 3 strategie chunkingu, reranker opcjonalny; `max_chars` 800 z eksperymentu — `docs/reports/chunking.md`, `specs/003`) |
 | 6 | GraphRAG: budowa grafu | encje scalone wg taksonomii; każda krawędź ma `evidence_chunk_ids` | ✅ |
 | 7 | GraphRAG: `graph_search`, `explain_path`, `global_search` | „LangGraph” przy profilu z LangChain → `transferable` ze ścieżką | ✅ |
-| 8 | `mcp-offers`, `mcp-tracker`, `mcp-legacy-ats` (+ mock SOAP/SFTP), `docs/mcp-standards.md` | testy kontraktowe narzędzi; import CSV idempotentny | offers + tracker ✅ |
+| 8 | `mcp-offers`, `mcp-tracker`, `mcp-legacy-ats` (+ mock SOAP/SFTP), `docs/mcp-standards.md` | testy kontraktowe narzędzi; import CSV idempotentny | ✅ (`specs/006`) |
 | 9 | Graf LangGraph na fake LLM + `agentkit/context` + offer_analyst w Pydantic AI | testy routingu, budżetu kontekstu, interoperacyjności | ✅ v3 (`agentkit/context` budżet + selekcja, `TaskAgent` Pydantic AI w offer_analyst; `specs/004`) |
 | 10 | Prawdziwe modele, prompt library, guardrails, eval-gate w CI | przebieg kończy się `awaiting_approval`; eval-gate działa na PR | ✅ v3 (`app/guardrails/`: injection + PII + kontakty w wyjściu; `injection_eval.py`; `evals/gate.py` + `eval-gate.yml`; `specs/005`) |
 | 11 | FastAPI (auth, rate limit, SSE, uploads, resume, metrics, tryb szybkiej oceny, profil) + GraphQL + Redis + równoległe dopasowanie | e2e po REST i GraphQL; testy kontraktowe zgodności | REST + SSE + resume ✅ |

@@ -3,6 +3,9 @@ name: offer-copilot
 # `docker compose up` → postgres, bootstrap (migrations + profile ingest + knowledge graph), 3 MCP servers, API.
 # `docker compose --profile local up` additionally starts Ollama for MODEL_PROFILE=local.
 # `docker compose --profile observability up` adds Jaeger (OTLP in, UI on :16686); set TRACING_EXPORTER=otlp.
+# `docker compose --profile legacy up` adds the simulated legacy ATS (SOAP mock + SFTP export) and mcp-legacy-ats.
+# MCP servers listen on 0.0.0.0 inside the network and refuse to start without MCP_AUTH_TOKEN in .env
+# (docs/mcp-standards.md).
 # Langfuse self-host: deploy/observability/langfuse.compose.yml (see docs/observability.md).
 # Your real profile: put *.md files in ./data/profile (mounted read-only); otherwise the demo profile is used.
 
@@ -17,6 +20,8 @@ x-app: &app
     APPLY_MIGRATIONS: "true"
     LOG_JSON: "true"
     OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
+    # MCP servers accept these Host headers (DNS-rebinding protection); loopback is always allowed
+    MCP_ALLOWED_HOSTS: mcp-offers:*,mcp-profile-kb:*,mcp-tracker:*,mcp-legacy-ats:*
   volumes:
     - models:/models
     - ./data/profile:/app/data/profile:ro
@@ -92,6 +97,56 @@ services:
       mcp-offers: { condition: service_healthy }
       mcp-profile-kb: { condition: service_healthy }
       mcp-tracker: { condition: service_healthy }
+
+  # --- profile `legacy`: an employer's old ATS (docs/mcp-standards.md, specs/006) -------------------------------
+  legacy-soap:
+    # the simulated employer system: the app image, but none of the app's configuration (.env stays out)
+    image: offer-copilot:latest
+    pull_policy: never
+    restart: unless-stopped
+    profiles: ["legacy"]
+    command: ["uvicorn", "mcp_servers.legacy_ats.mock_soap:app", "--host", "0.0.0.0", "--port", "8180"]
+    environment:
+      LEGACY_MOCK_EXPORT_DIR: /app/deploy/legacy/export
+      LEGACY_MOCK_FAIL_EVERY: ${LEGACY_MOCK_FAIL_EVERY:-0}  # n > 0: every n-th call answers 503
+    volumes:
+      - ./deploy/legacy/export:/app/deploy/legacy/export:ro
+    ports:
+      - "127.0.0.1:8180:8180"  # WSDL: http://localhost:8180/ats?wsdl
+    healthcheck:
+      <<: *mcp-health
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8180), 2)"]
+
+  legacy-sftp:
+    # The nightly CSV export. Local mock: fixed password, a new host key on every recreate (hence known_hosts none).
+    image: atmoz/sftp:alpine
+    platform: linux/amd64  # the image is amd64-only; emulated on arm64 hosts
+    profiles: ["legacy"]
+    command: ["ats:${LEGACY_ATS_SFTP_PASSWORD:-legacy-local}:1001"]
+    volumes:
+      - ./deploy/legacy/export:/home/ats/export:ro
+    ports:
+      - "127.0.0.1:2222:22"
+
+  mcp-legacy-ats:
+    <<: *app
+    profiles: ["legacy"]
+    command: ["python", "-m", "mcp_servers.legacy_ats.server", "--transport", "http", "--host", "0.0.0.0", "--port", "8104"]
+    environment:
+      <<: *app-env
+      LEGACY_ATS_SOAP_URL: http://legacy-soap:8180/ats
+      LEGACY_ATS_EXPORT_URL: sftp://ats@legacy-sftp:22/export
+      LEGACY_ATS_SFTP_PASSWORD: ${LEGACY_ATS_SFTP_PASSWORD:-legacy-local}
+      LEGACY_ATS_SFTP_KNOWN_HOSTS: none
+    ports:
+      - "127.0.0.1:8104:8104"  # for MCP clients on the host (Claude Code, MCP Inspector)
+    depends_on:
+      bootstrap: { condition: service_completed_successfully }
+      legacy-soap: { condition: service_healthy }
+      legacy-sftp: { condition: service_started }
+    healthcheck:
+      <<: *mcp-health
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8104), 2)"]
 
   jaeger:
     # OTLP receiver + trace UI in one container; traces stay in memory (restart = empty).

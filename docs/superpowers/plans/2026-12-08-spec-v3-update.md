@@ -122,8 +122,8 @@ Each phase: write `specs/NNN-*/` → tests first → implementation → gates �
 - [x] Eval-gate: `evals/gate.py` (results vs `evals/baseline/*.json`), `.github/workflows/eval-gate.yml`.
 
 ### P7 — MCP (v3 stage 8)
-- [ ] `parse_document` (html | file_ref; `parse_offer` alias), uploads readable by mcp-offers through the blob store.
-- [ ] `mcp-legacy-ats`: SOAP mock (WSDL + two operations) and SFTP export (compose profile `legacy`), anti-corruption layer, idempotent CSV import, retry + circuit breaker; `docs/mcp-standards.md`.
+- [x] `parse_document` (html | file_ref; `parse_offer` alias), uploads readable by mcp-offers through the blob store.
+- [x] `mcp-legacy-ats`: SOAP mock (WSDL + two operations) and SFTP export (compose profile `legacy`), anti-corruption layer, idempotent CSV import, retry + circuit breaker; `docs/mcp-standards.md`.
 
 ### P8 — API + UX backend (v3 stage 11)
 - [ ] `app/services/` (runs, applications, profile, metrics); routes split by area.

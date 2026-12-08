@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import argparse
 import functools
+import hmac
 import inspect
 import logging
 import time
 from collections.abc import Callable
 from typing import Any, ParamSpec, TypeVar
 
+import uvicorn
 from mcp.server.fastmcp import FastMCP
 from mcp.server.lowlevel.server import request_ctx
 from mcp.server.transport_security import TransportSecuritySettings
@@ -98,6 +100,75 @@ def make_server(name: str, instructions: str, lifespan: Any = None) -> FastMCP[A
     return FastMCP(name, instructions=instructions, lifespan=lifespan)
 
 
+class BearerAuth:
+    """ASGI middleware for the streamable HTTP transport: every HTTP request needs ``Authorization: Bearer
+    <MCP_AUTH_TOKEN>`` (compared in constant time). Service-to-service inside compose / Kubernetes, where an
+    OAuth authorization server would be overkill; see docs/mcp-standards.md."""
+
+    def __init__(self, app: Any, token: str) -> None:
+        if not token:
+            raise ValueError("empty MCP auth token")
+        self.app = app
+        self.expected = f"Bearer {token}".encode()
+
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if scope["type"] == "lifespan":
+            await self.app(scope, receive, send)
+            return
+        if (
+            scope["type"] != "http"
+        ):  # websockets are not part of the MCP transport: refuse, never pass through
+            if scope["type"] == "websocket":
+                await receive()  # websocket.connect
+                await send({"type": "websocket.close", "code": 1008})
+            return
+        given = [v for k, v in scope.get("headers") or [] if k == b"authorization"]
+        # exactly one header: with two, which one a proxy or framework reads is ambiguous
+        if len(given) == 1 and hmac.compare_digest(given[0], self.expected):
+            await self.app(scope, receive, send)
+            return
+        body = b'{"error":"unauthorized","detail":"missing or wrong bearer token"}'
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 401,
+                "headers": [
+                    (b"content-type", b"application/json"),
+                    (b"www-authenticate", b'Bearer realm="mcp"'),
+                    (b"content-length", str(len(body)).encode()),
+                ],
+            }
+        )
+        await send({"type": "http.response.body", "body": body})
+
+
+LOOPBACK = ("127.0.0.1", "localhost", "::1")
+
+
+def transport_security(allowed_hosts: str) -> TransportSecuritySettings:
+    """Host-header check (DNS-rebinding protection) for a server bound beyond loopback. Clients inside the compose
+    network or the cluster call it by service name (``mcp-offers:8101``), so those names must be listed in
+    ``MCP_ALLOWED_HOSTS``; loopback is always accepted (published ports, port-forwards). Without the list the check
+    is off and only the bearer token guards the server."""
+    extra = [h.strip() for h in allowed_hosts.split(",") if h.strip()]
+    if not extra:
+        return TransportSecuritySettings(enable_dns_rebinding_protection=False)
+    return TransportSecuritySettings(
+        enable_dns_rebinding_protection=True,
+        allowed_hosts=["127.0.0.1:*", "localhost:*", "[::1]:*", *extra],
+        allowed_origins=[
+            "http://127.0.0.1:*",
+            "http://localhost:*",
+            "http://[::1]:*",
+        ],  # the SDK's loopback set
+    )
+
+
+def http_app(server: FastMCP[Any], token: str | None) -> Any:
+    app = server.streamable_http_app()
+    return BearerAuth(app, token) if token else app
+
+
 def run(server: FastMCP[Any], default_port: int) -> None:
     """``python -m mcp_servers.<name>.server [--transport stdio|http] [--host H] [--port N]``."""
     settings = get_settings()
@@ -108,13 +179,21 @@ def run(server: FastMCP[Any], default_port: int) -> None:
     args = parser.parse_args()
     server.settings.host = args.host
     server.settings.port = args.port
-    if args.host not in ("127.0.0.1", "localhost", "::1"):
-        # Inside the compose network clients reach us as e.g. "mcp-offers:8101". DNS-rebinding protection
-        # guards browsers on localhost; here the port is never published outside the internal network.
-        server.settings.transport_security = TransportSecuritySettings(enable_dns_rebinding_protection=False)
+    if args.host not in LOOPBACK:
+        server.settings.transport_security = transport_security(settings.mcp_allowed_hosts)
     setup_logging(settings.log_level, settings.log_json)
     configure_tracing(TracingConfig.from_env(service_name=f"mcp-{server.name}"))
     try:
-        server.run(transport="stdio" if args.transport == "stdio" else "streamable-http")
+        if args.transport == "stdio":
+            server.run(transport="stdio")
+            return
+        token = settings.mcp_auth_token.get_secret_value() if settings.mcp_auth_token else None
+        if token is None and args.host not in LOOPBACK:
+            # fail closed: without a token any client that reaches the port could call tools (tracker writes)
+            raise SystemExit(
+                f"refusing to serve MCP over HTTP on {args.host} without MCP_AUTH_TOKEN; set it in .env, e.g. "
+                '`python -c "import secrets; print(secrets.token_urlsafe(32))"` (docs/mcp-standards.md)'
+            )
+        uvicorn.run(http_app(server, token), host=args.host, port=args.port, log_level="warning")
     finally:
         shutdown_tracing()

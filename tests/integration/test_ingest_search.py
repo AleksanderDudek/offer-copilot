@@ -98,7 +98,11 @@ async def test_strategy_change_rechunks_and_mixed_formats(
 class ReverseReranker:
     name = "reverse"
 
+    def __init__(self) -> None:
+        self.seen: list[str] = []
+
     async def scores(self, query: str, texts: Any) -> list[float]:
+        self.seen = list(texts)
         return [float(i) for i in range(len(texts))]  # last candidate first
 
 
@@ -114,9 +118,13 @@ async def test_rerank_reorders_and_degrades(clean_db: AsyncConnectionPool[Any]) 
 
     emb = HashEmbedder(256)
     await ingest_profile(clean_db, EXAMPLE, emb)
-    plain = await PgHybridRetriever(clean_db, emb).search("MCP server", k=20)
-    reranked = await PgHybridRetriever(clean_db, emb, reranker=ReverseReranker()).search("MCP server", k=3)
-    assert [h.chunk_id for h in reranked] == [h.chunk_id for h in reversed(plain)][:3]
+    # Compare with what the reranker itself received, not with a second search: SQL leaves the order of equal
+    # ranks undefined, so two searches need not agree (this flaked once in a full run).
+    reverse = ReverseReranker()
+    reranked = await PgHybridRetriever(clean_db, emb, reranker=reverse).search("MCP server", k=3)
+    assert len(reverse.seen) > 3
+    assert [f"{h.heading}\n{h.text}" for h in reranked] == list(reversed(reverse.seen))[:3]
     assert [h.ranks["rerank"] for h in reranked] == [1, 2, 3]
     fallback = await PgHybridRetriever(clean_db, emb, reranker=BrokenReranker()).search("MCP server", k=3)
-    assert [h.chunk_id for h in fallback] == [h.chunk_id for h in plain[:3]]
+    assert len(fallback) == 3 and all("rerank" not in h.ranks for h in fallback)
+    assert [h.score for h in fallback] == sorted((h.score for h in fallback), reverse=True)  # fused order

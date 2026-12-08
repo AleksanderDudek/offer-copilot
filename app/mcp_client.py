@@ -28,7 +28,15 @@ def connections_from_settings(settings: Settings, env: dict[str, str] | None = N
             "profile_kb": settings.mcp_profile_kb_url,
             "tracker": settings.mcp_tracker_url,
         }
-        return {name: {"transport": "streamable_http", "url": url} for name, url in urls.items()}
+        headers = (
+            {"Authorization": f"Bearer {settings.mcp_auth_token.get_secret_value()}"}
+            if settings.mcp_auth_token
+            else None
+        )
+        return {
+            name: {"transport": "streamable_http", "url": url, **({"headers": headers} if headers else {})}
+            for name, url in urls.items()
+        }
     child_env = {**os.environ, **(env or {})}
     return {
         name: {"transport": "stdio", "command": sys.executable, "args": ["-m", module], "env": child_env}

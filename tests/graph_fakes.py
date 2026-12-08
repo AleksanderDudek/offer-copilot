@@ -65,7 +65,7 @@ class FakeTools:
                 "final_url": a["url"],
                 "status": 200,
             },
-            ("offers", "parse_offer"): lambda a: {
+            ("offers", "parse_document"): lambda a: {
                 "text": "Senior AI Engineer. Requirements: Python, LangGraph, Rust. Nice to have: PostgreSQL. "
                 * 5,
                 "skills": ["Python"],

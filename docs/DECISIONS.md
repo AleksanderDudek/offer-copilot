@@ -97,3 +97,11 @@ Newest last. Each entry: what, why.
     trigger one reconnect, and MCP protocol errors never trigger a reconnect at all.
 37. **Fetch checks the connected peer address**, closing the DNS-rebinding gap between the resolver check and httpx's
     own resolution; the whole fetch (redirects included) has one deadline.
+38. **MCP over HTTP uses one shared bearer token, not OAuth.** The servers are called service-to-service by one
+    client inside one deployment; `MCP_AUTH_TOKEN` (constant-time compare) plus a Host allow-list
+    (`MCP_ALLOWED_HOSTS`) is enough there. The SDK's resource-server mode (`AuthSettings` + `TokenVerifier`) is the
+    path once a server is exposed to third-party clients.
+39. **`parse_offer` became `parse_document`** (HTML or an uploaded file by `file_ref`); the old name stays as a
+    deprecated alias until v4 (docs/mcp-standards.md, versioning).
+40. **The run graph does not call `legacy_ats`.** It is a tool server for agents (Claude Code, MCP clients); wiring
+    employer statuses into the tracker is a later, opt-in feature.

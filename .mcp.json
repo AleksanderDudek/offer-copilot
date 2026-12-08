@@ -2,12 +2,35 @@
   "mcpServers": {
     "offer-profile-kb": {
       "command": "uv",
-      "args": ["run", "--quiet", "python", "-m", "mcp_servers.profile_kb.server"],
+      "args": [
+        "run",
+        "--quiet",
+        "python",
+        "-m",
+        "mcp_servers.profile_kb.server"
+      ],
       "env": {}
     },
     "offer-tracker": {
       "command": "uv",
-      "args": ["run", "--quiet", "python", "-m", "mcp_servers.tracker.server"],
+      "args": [
+        "run",
+        "--quiet",
+        "python",
+        "-m",
+        "mcp_servers.tracker.server"
+      ],
+      "env": {}
+    },
+    "offer-legacy-ats": {
+      "command": "uv",
+      "args": [
+        "run",
+        "--quiet",
+        "python",
+        "-m",
+        "mcp_servers.legacy_ats.server"
+      ],
       "env": {}
     }
   }

@@ -1,10 +1,21 @@
 import json
+import time
 
 import httpx
 import pytest
 import respx
 
-from mcp_servers.offers.service import FetchPolicy, OfferFetchError, domain_allowed, fetch_offer, parse_offer
+from mcp_servers.offers.service import (
+    FetchPolicy,
+    OfferFetchError,
+    domain_allowed,
+    fetch_offer,
+    looks_like_html,
+    parse_offer,
+    parse_upload,
+)
+from retrieval.parsers import ParseError
+from tests.doc_fixtures import make_pdf
 
 
 async def public_resolver(host: str) -> list[str]:
@@ -163,11 +174,45 @@ async def test_mcp_tools_registered_with_schemas() -> None:
     from mcp_servers.offers import server
 
     tools = {t.name: t for t in await server.mcp.list_tools()}
-    assert set(tools) == {"fetch_offer", "parse_offer"}
+    assert set(tools) == {"fetch_offer", "parse_document", "parse_offer"}
     assert tools["fetch_offer"].inputSchema["required"] == ["url"]
-    result = await server.mcp.call_tool("parse_offer", {"html": JSONLD_PAGE})
-    structured = result[1] if isinstance(result, tuple) else result
-    assert json.dumps(structured).find("Acme AI") != -1
+    assert "required" not in tools["parse_document"].inputSchema  # html | file_ref, checked in the tool
+    assert "Deprecated" in (tools["parse_offer"].description or "")
+    for tool, args in (("parse_offer", {"html": JSONLD_PAGE}), ("parse_document", {"html": JSONLD_PAGE})):
+        result = await server.mcp.call_tool(tool, args)
+        structured = result[1] if isinstance(result, tuple) else result
+        assert json.dumps(structured).find("Acme AI") != -1
+
+
+@pytest.mark.parametrize("args", [{}, {"html": "<p>x</p>", "file_ref": "up_1"}])
+async def test_parse_document_needs_exactly_one_input(args: dict[str, str]) -> None:
+    from mcp.server.fastmcp.exceptions import ToolError
+
+    from mcp_servers.offers import server
+
+    with pytest.raises(ToolError, match="exactly one"):
+        await server.parse_document(**args)
+
+
+def test_parse_upload_formats() -> None:
+    pdf = parse_upload(make_pdf([["Senior Data Engineer", "Spark, Airflow, dbt. Remote."]]), "offer.pdf")
+    assert (pdf.source, pdf.format, pdf.filename) == ("document", "pdf", "offer.pdf")
+    assert "Spark, Airflow" in pdf.text
+    saved = parse_upload(JSONLD_PAGE.encode(), "saved-page.html")
+    assert saved.source == "json-ld" and saved.company == "Acme AI" and saved.filename == "saved-page.html"
+    sniffed = parse_upload(b"<!DOCTYPE html><html><body><main><h1>Dev</h1></main></body></html>", "offer.txt")
+    assert sniffed.source == "html" and sniffed.title == "Dev"
+    md = parse_upload(b"# Backend Engineer\n\nGo, gRPC, Kubernetes.", "offer.md")
+    assert md.format == "markdown" and "gRPC" in md.text
+    with pytest.raises(ParseError, match="no text layer"):
+        parse_upload(make_pdf([[]]), "scan.pdf")
+
+
+def test_html_sniffing_is_linear_on_hostile_comments() -> None:
+    assert looks_like_html(b"<!-- c --><!-- d -->\n<!DOCTYPE html><html></html>", "offer.txt")
+    started = time.monotonic()
+    assert not looks_like_html(b"<!---->" * 290 + b"x", "offer.md")  # exponential before the atomic group
+    assert time.monotonic() - started < 0.5
 
 
 class _Stream:

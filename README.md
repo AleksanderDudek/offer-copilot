@@ -60,6 +60,7 @@ specification (Polish) is in [`docs/spec.md`](docs/spec.md).
 
 ```bash
 cp .env.example .env          # add ANTHROPIC_API_KEY (or set MODEL_PROFILE=local, see below)
+echo "MCP_AUTH_TOKEN=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')" >> .env
 docker compose up -d          # postgres → bootstrap (ingest + knowledge graph) → 3 MCP servers → API
 open http://127.0.0.1:8000
 ```

@@ -5,6 +5,8 @@ description = "Multi-agent job-offer copilot: Claude + LangGraph + MCP + hybrid 
 requires-python = ">=3.12,<3.13"
 # Versions are pinned to compatible-release ranges here; exact versions live in uv.lock.
 dependencies = [
+    "asyncssh~=2.24.2",
+    "defusedxml~=0.7.1",
     "fastapi~=0.165.0",
     "fastembed~=0.9.1",
     "httpx~=0.29.0",
@@ -40,6 +42,7 @@ dev = [
     "pytest-asyncio~=1.5.0",
     "respx~=0.23.1",
     "ruff~=0.17.6",
+    "types-defusedxml~=0.7.0",
     "types-pyyaml>=6.0.12.20261122",
 ]
 

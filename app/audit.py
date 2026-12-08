@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field, field_validator
 from agentkit.tracing import current_trace_id
 
 Actor = Literal["user", "agent", "system"]
-Entity = Literal["application", "run", "profile", "upload"]
+Entity = Literal["application", "run", "profile", "upload", "legacy_import"]
 
 MAX_DETAILS_BYTES = 2048
 MAX_STRING_CHARS = 200

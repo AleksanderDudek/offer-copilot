@@ -15,6 +15,7 @@ htmlcov/
 
 # Real candidate data stays local (the committed demo profile lives in data/profile.example/)
 data/profile/
+data/uploads/
 
 # Model caches
 .cache/

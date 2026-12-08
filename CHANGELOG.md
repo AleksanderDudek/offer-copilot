@@ -294,3 +294,27 @@ Stages follow `docs/spec.md` §12. Decisions that go beyond the spec are in `doc
 - Found by the pre-commit review and fixed before this commit: neutralising left the sentence after the trigger,
   job-board skills skipped screening, recruiter contacts were restored into drafts outside `<untrusted_offer>`,
   replayed tool calls carried raw PII, soft hyphens / bidi isolates / full-width letters dodged the rules.
+
+## v3 · stage 8 — offer documents over MCP, legacy ATS adapter, MCP standards (`specs/006-mcp-documents-and-legacy-ats`, ADR 0016)
+- `offers.parse_document(html | file_ref)`: uploaded offer files (PDF, DOCX, MD, TXT, saved HTML) are resolved
+  through the `uploads` table and the blob store and parsed by the document parsers; `parse_offer` stays as a
+  deprecated alias until v4. The graph accepts `file_ref` (`input_kind: file`; the API exposes it in stage 11);
+  the analyst reads files only through MCP.
+- New server `mcp-legacy-ats`: `find_candidate_status(offer_ref)` (SOAP, retry with backoff + circuit breaker,
+  falls back to the last export with `live=false`, `as_of` and a warning) and `import_export_csv(path)`
+  (idempotent by file hash and row hash, older rows never win, rejected rows reported with line and reason,
+  audited). Anti-corruption layer for legacy codes, Polish dates, cp1250; `defusedxml`; export paths confined;
+  local or SFTP export source (asyncssh). Migration `005_legacy_ats.sql`.
+- Compose profile `legacy`: SOAP mock (WSDL + 2 operations, `LEGACY_MOCK_FAIL_EVERY` for outages), `atmoz/sftp` with
+  the sample export, `mcp-legacy-ats` on `127.0.0.1:8104`; `.mcp.json` registers it for Claude Code.
+- MCP over HTTP: shared bearer token (`MCP_AUTH_TOKEN`, sent by the API, 401 otherwise) and a Host allow-list
+  (`MCP_ALLOWED_HOSTS`, 421 otherwise) that keeps DNS-rebinding protection on in compose; servers run under uvicorn.
+- `docs/mcp-standards.md`: tool catalogue, naming, schemas, errors, untrusted content, idempotency, limits,
+  resilience, transports and auth, versioning, tests. DECISIONS 38–40.
+- Hardening after review: linear HTML sniffing of uploads (the old regex backtracked exponentially on leading
+  comments), undated export rows never overwrite dated statuses, concurrent imports of one file report instead of
+  failing, SFTP paths confined after the server resolves symlinks, SOAP fault text and long CSV values kept out of
+  agent-facing messages, HTTP MCP servers refuse to start without `MCP_AUTH_TOKEN` beyond loopback.
+- Verified against a real `atmoz/sftp` container (symlinks out of the export directory refused, login and host-key
+  problems reported as configuration errors) and a real FastMCP server over HTTP (token, allowed and refused
+  hosts).

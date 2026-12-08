@@ -60,7 +60,7 @@ async def pool(migrated_url: str) -> AsyncIterator[AsyncConnectionPool[Any]]:
 
 TABLES = (
     "audit_log, uploads, run_events, runs, applications, kg_resolution_cache, kg_communities, kg_relations, kg_entities, "
-    "kg_extractions, skill_taxonomy, chunks, documents"
+    "kg_extractions, skill_taxonomy, chunks, documents, legacy_ats_statuses, legacy_ats_imports"
 )
 
 

@@ -20,3 +20,4 @@ or the `write-adr` skill. Smaller decisions are logged in [`../DECISIONS.md`](..
 | [0013](0013-parallel-matching-batches.md) | Matching assessment in parallel batches inside the node | accepted |
 | [0014](0014-cache-in-mcp-servers.md) | Server-side caching in MCP servers, keys include the index version | accepted |
 | [0015](0015-synthetic-golden-set.md) | Golden set: synthetic offers in the style of real ones | accepted |
+| [0016](0016-legacy-ats-adapter.md) | Legacy ATS behind an MCP adapter: anti-corruption layer, retry + breaker, export fallback | accepted |

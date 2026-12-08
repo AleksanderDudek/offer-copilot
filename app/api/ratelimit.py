@@ -39,15 +39,19 @@ def _window(now: float, window_s: int) -> tuple[int, int]:
 
 
 class MemoryLimiter:
-    def __init__(self, clock: Callable[[], float] = time.time, max_keys: int = 10_000) -> None:
+    """Counts in this process. A key names a principal or a client address, so a finished window is forgotten at
+    the first hit of the next one: nothing is kept longer than the window it counts plus the wait for that hit."""
+
+    def __init__(self, clock: Callable[[], float] = time.time) -> None:
         self.clock = clock
-        self.max_keys = max_keys
         self._counts: dict[str, tuple[int, int]] = {}  # key -> (window, count)
+        self._window = -1
 
     async def hit(self, key: str, limit: int, window_s: int = 60) -> Verdict:
         window, left = _window(self.clock(), window_s)
-        if len(self._counts) > self.max_keys:  # drop finished windows
+        if window != self._window:  # a new window: drop the finished ones
             self._counts = {k: v for k, v in self._counts.items() if v[0] == window}
+            self._window = window
         w, count = self._counts.get(key, (window, 0))
         count = count + 1 if w == window else 1
         self._counts[key] = (window, count)
@@ -57,6 +61,10 @@ class MemoryLimiter:
         window, _ = _window(self.clock(), window_s)
         w, c = self._counts.get(key, (window, 0))
         return c if w == window else 0
+
+
+# a Redis counter outlives its window by this many seconds, then Redis deletes it
+REDIS_GRACE_S = 1
 
 
 class RedisLimiter:
@@ -70,7 +78,7 @@ class RedisLimiter:
         rkey = f"rl:{key}:{window}"
         try:
             async with self.client.pipeline(transaction=True) as pipe:
-                count, _ = await pipe.incr(rkey).expire(rkey, window_s + 1).execute()
+                count, _ = await pipe.incr(rkey).expire(rkey, window_s + REDIS_GRACE_S).execute()
         except Exception as exc:  # fail open: rate limiting is protection, not availability
             if self.clock() - self._warned_at > 60:
                 self._warned_at = self.clock()

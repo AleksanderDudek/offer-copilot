@@ -128,9 +128,20 @@ async def test_memory_limiter_windows() -> None:
     assert (await lim.hit("write:local", 2)).allowed
 
 
+async def test_the_memory_limiter_forgets_finished_windows() -> None:
+    clock = Clock()
+    lim = MemoryLimiter(clock)
+    await lim.hit("auth-fail:203.0.113.7", 5)
+    await lim.hit("read:local", 5)
+    clock.now += 60
+    await lim.hit("read:local", 5)
+    assert list(lim._counts) == ["read:local"]  # the address from the last minute is gone
+
+
 class FakePipe:
     def __init__(self, store: dict[str, int], fail: bool) -> None:
         self.store, self.fail, self.ops = store, fail, []
+        self.expiries: list[int] = []
 
     async def __aenter__(self) -> FakePipe:
         return self
@@ -143,6 +154,7 @@ class FakePipe:
         return self
 
     def expire(self, key: str, seconds: int) -> FakePipe:
+        self.expiries.append(seconds)
         return self
 
     async def execute(self) -> list[Any]:
@@ -159,12 +171,15 @@ class FakeRedis:
         self.fail = fail
 
     def pipeline(self, transaction: bool = True) -> FakePipe:
-        return FakePipe(self.store, self.fail)
+        self.last = FakePipe(self.store, self.fail)
+        return self.last
 
 
 async def test_redis_limiter_counts_and_fails_open() -> None:
-    lim = RedisLimiter(FakeRedis(), Clock())
+    redis = FakeRedis()
+    lim = RedisLimiter(redis, Clock())
     assert [(await lim.hit("read:local", 1)).allowed for _ in range(2)] == [True, False]
+    assert redis.last.expiries == [61]  # Redis deletes the counter a second after its minute
     down = RedisLimiter(FakeRedis(fail=True), Clock())
     assert all([(await down.hit("read:local", 1)).allowed for _ in range(3)])
 

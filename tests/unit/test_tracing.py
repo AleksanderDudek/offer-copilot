@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import sys
 from collections.abc import Iterator
 from typing import Any
 
@@ -156,6 +157,18 @@ def test_failed_generation_and_exception_are_marked(spans: InMemorySpanExporter)
     assert not node.status.is_ok and node.events[0].name == "exception"
 
 
+def test_an_exception_reaches_the_trace_cut_and_without_its_stack(spans: InMemorySpanExporter) -> None:
+    offer = "Senior engineer at ACME, Warsaw. " * 40
+    with pytest.raises(ValueError), span("node:offer_analyst"):
+        raise ValueError(f"could not parse: {offer}")
+    (event,) = by_name(spans)["node:offer_analyst"].events
+    attrs = dict(event.attributes or {})
+    assert set(attrs) == {"exception.type", "exception.message"}  # no exception.stacktrace
+    assert attrs["exception.type"] == "ValueError"
+    assert len(str(attrs["exception.message"])) == 300
+    assert by_name(spans)["node:offer_analyst"].status.description == attrs["exception.message"]
+
+
 def test_new_trace_scope_detaches_from_the_caller(spans: InMemorySpanExporter) -> None:
     with span("http request"), trace_scope("run", session_id="r"):
         pass
@@ -185,6 +198,25 @@ def test_logs_carry_the_active_trace_id(spans: InMemorySpanExporter) -> None:
         ids = current_otel_ids()
         line = json.loads(JsonFormatter().format(record))
     assert ids and line["trace_id"] == ids[0]
+
+
+def test_a_logged_exception_keeps_its_stack_but_not_a_long_message() -> None:
+    offer = "Senior engineer at ACME, Warsaw. " * 40
+
+    def parse() -> None:
+        try:
+            raise KeyError("x")
+        except KeyError as inner:
+            raise ValueError(f"could not parse: {offer}") from inner
+
+    try:
+        parse()
+    except ValueError:
+        record = logging.LogRecord("x", logging.ERROR, "f", 1, "run failed", None, sys.exc_info())
+    exc = json.loads(JsonFormatter().format(record))["exc"]
+    assert "in parse" in exc and "KeyError: 'x'" in exc  # the stack and the cause are kept
+    assert offer not in exc and offer[:200] in exc
+    assert max(len(line) for line in exc.splitlines()) <= 300
 
 
 async def test_mcp_tool_continues_the_callers_trace(spans: InMemorySpanExporter) -> None:

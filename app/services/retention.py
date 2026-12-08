@@ -18,6 +18,8 @@ from app.retention import ThreadDeleter, sweep_runs
 from app.services.uploads import UploadService
 
 log = logging.getLogger(__name__)
+# an upload no run uses is deleted once it is this old, whatever the day settings say
+ORPHAN_UPLOAD_HOURS = 24
 
 
 class RetentionService:
@@ -41,7 +43,7 @@ class RetentionService:
             out["runs"] = len(await sweep_runs(self.pool, self.checkpointer, s.retention_days))
         if s.audit_retention_days > 0:
             out["audit_rows"] = await audit.prune(self.pool, s.audit_retention_days)
-        out["uploads"] = await self.uploads.sweep_orphans(older_than_hours=24)
+        out["uploads"] = await self.uploads.sweep_orphans(older_than_hours=ORPHAN_UPLOAD_HOURS)
         if any(out.values()):
             log.info("retention sweep", extra=out)
         return out

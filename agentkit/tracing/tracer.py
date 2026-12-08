@@ -46,6 +46,8 @@ from opentelemetry.sdk.trace.export import (
 from opentelemetry.trace import Span, Status, StatusCode, format_span_id, format_trace_id
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 
+from agentkit.tracing.logging import exception_summary
+
 ExporterName = Literal["none", "console", "otlp", "langfuse"]
 # Langfuse observation types (rendered differently in its UI); plain OTLP backends just see an attribute.
 ObservationType = Literal["span", "agent", "tool", "generation", "retriever", "guardrail", "event"]
@@ -207,9 +209,19 @@ def current_otel_ids() -> tuple[str, str] | None:
 def span(
     name: str, *, kind: ObservationType = "span", attributes: Mapping[str, AttrValue | None] | None = None
 ) -> Iterator[Span]:
-    """A child span of whatever is active (exceptions are recorded and re-raised)."""
-    with _tracer().start_as_current_span(name, attributes=_merged(kind, attributes)) as s:
-        yield s
+    """A child span of whatever is active. An exception is recorded and re-raised, but only its type and the first
+    ``EXCEPTION_CHARS`` characters of its message: the SDK's own recording keeps the whole message and stack
+    trace, and a validation error's message can quote an offer or a model's answer."""
+    with _tracer().start_as_current_span(
+        name, attributes=_merged(kind, attributes), record_exception=False, set_status_on_exception=False
+    ) as s:
+        try:
+            yield s
+        except BaseException as exc:
+            message = exception_summary(exc)
+            s.add_event("exception", {"exception.type": type(exc).__name__, "exception.message": message})
+            s.set_status(Status(StatusCode.ERROR, message))
+            raise
 
 
 @contextmanager

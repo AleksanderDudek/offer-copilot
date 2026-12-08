@@ -168,3 +168,17 @@ Newest last. Each entry: what, why.
     only when no other exists, with a note (a 2B model's token counts are not a cloud model's). Cache writes are left
     out of the caching scenario (one write per cache lifetime), and break-even counts a GPU as a fixed monthly cost:
     one GPU pays off from 730 × price / API cost per run, or never if a fully used GPU is still dearer per run.
+57. **Load tests use k6 from its Docker image against the real API on fake models** (`loadtest/`,
+    `scripts/e2e_server.py --load`). k6 gives ramping, per-request thresholds and summaries without a Python
+    dependency tree (Locust needs gevent) and nothing is installed on the host. The fake models wait a fixed latency
+    with `asyncio.sleep` and the fake provider gets the cloud providers' `max_concurrency` (8), so the test measures
+    the API, database and MCP servers plus the same model-slot queueing production has; the rate limiter is raised
+    out of the way and the key travels only through the environment (`docker run -e LOAD_API_KEY`).
+58. **MCP tool results are validated with a validator compiled once per output schema** (`agentkit/mcp/validation.py`).
+    The load test found the API process CPU-bound at ~11 runs/s once the model-slot cap was lifted, and a profile put
+    most of a run's CPU into mcp 1.30's per-call `jsonschema.validate`: it checks the tool's output schema against
+    the metaschema and compiles a new validator on every call (1-4 ms each, ~8 calls a run). mcp 2.x caches the
+    compiled validator itself; moving to mcp 2 renames result fields and needs a new `langchain-mcp-adapters`, more
+    than the load test's one-day budget, so the gateway installs a backport on each session instead: same checks and
+    messages (a parity test runs both against every outcome), and a test that fails when the SDK hook changes, so
+    the backport is removed with the upgrade. Results are still validated: skipping validation was not an option.

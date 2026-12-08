@@ -71,12 +71,13 @@ the full log). One latency applies to every call: the load report states it and 
 `latency_p95_ms` of real runs in `GET /metrics/summary` (the slowest task's p95, so the simulation errs slow).
 
 ### Load server and scenarios (AC6, AC7)
-`scripts/e2e_server.py --load [--latency 2.0] [--api-key-env LOAD_API_KEY] [--host 0.0.0.0]`: no web build needed,
+`scripts/e2e_server.py --load [--latency 2.0] [--api-key-env LOAD_API_KEY] [--host 0.0.0.0] [--max-concurrency 8]`:
+no web build needed,
 `API_KEYS` set from the environment (a key is needed anyway: k6 runs in a container, which is not a local caller),
 `rate_limit_reads_per_minute` and `rate_limit_writes_per_minute` raised to 1 000 000, fake model latency set on both
 fakes, `max_calls` bounded, and the fake provider given `max_concurrency: 8` like the cloud providers in
-`config/models.yaml`, so the API queues model calls the way it would in production. Same throw-away database guard
-and environment cleaning as for e2e.
+`config/models.yaml`, so the API queues model calls the way it would in production (`--max-concurrency` lifts the
+cap to find the API's own limit). Same throw-away database guard and environment cleaning as for e2e.
 
 `loadtest/` (k6, run with the `grafana/k6` image, so nothing is installed on the host):
 - `runs.js` — `POST /runs` → `GET /runs/{id}/events` (the SSE response ends when the run rests; k6 records the

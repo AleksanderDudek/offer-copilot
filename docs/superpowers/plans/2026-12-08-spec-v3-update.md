@@ -144,6 +144,7 @@ Each phase: write `specs/NNN-*/` → tests first → implementation → gates �
 - [ ] `docs/security/owasp-llm.md` (risk → mechanism → test), `docs/governance/{model-card,risk-register,ai-act-assessment,data-retention}.md` (AI Act status verified on the web).
 
 ### P12 — Kubernetes + Terraform (v3 stage 15)
+- Note from the load test (`docs/reports/load-test.md`, finding F1): the API runs one replica per database (no HPA on it) until live events fan out across replicas and runs have an owner with a heartbeat.
 - [ ] Helm chart (api, mcp-*, redis optional, ConfigMaps, Secret refs, HPA, PDB, probes, NetworkPolicy, Jobs/CronJobs), kind config + `Makefile` (`k8s-up`), Terraform GCP module (GKE Autopilot, Cloud SQL + pgvector, Secret Manager, Artifact Registry); CI: helm lint, terraform validate, tflint/checkov, image push + staging deploy (guarded by secrets).
 
 ### P13 — Azure adapters (v3 stage 16)

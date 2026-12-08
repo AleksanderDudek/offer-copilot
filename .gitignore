@@ -30,3 +30,6 @@ models_cache/
 # real offers for evals and their results (specs/012, ADR 0015)
 evals/golden/private/
 evals/results/private/
+
+# k6 summaries (specs/012)
+loadtest/results/

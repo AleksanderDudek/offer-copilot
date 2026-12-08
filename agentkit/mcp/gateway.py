@@ -25,6 +25,7 @@ from langchain_mcp_adapters.tools import load_mcp_tools
 from mcp import ClientSession
 from mcp.shared.exceptions import McpError
 
+from agentkit.mcp.validation import cache_output_validators
 from agentkit.tracing import emit, inject_context, safe_extra, span
 
 log = logging.getLogger(__name__)
@@ -87,6 +88,7 @@ class MCPToolGateway:
             slot.wake.clear()
             try:
                 async with self.client.session(name) as session:
+                    cache_output_validators(session)  # before any call, the LangChain tools' included
                     slot.tools = await load_mcp_tools(session, server_name=name)
                     slot.session, slot.error = session, None
                     slot.generation += 1

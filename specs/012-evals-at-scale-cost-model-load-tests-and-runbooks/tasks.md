@@ -16,11 +16,12 @@ One task at a time: test first, then code, then tick the box and commit.
   priors fallback named, `--write` keeps the hand-written part)
 - [x] **T3** — fake provider `latency_s` (async-safe) and `max_calls` · AC5 · test: `tests/unit/test_fake_latency.py`
   (64 concurrent calls at 0.2 s under 1 s for plain, streamed, structured and Pydantic AI; the call log bounded)
-- [ ] **T4** — `e2e_server.py --load`, `loadtest/` k6 scenarios and `run.sh`; run them, write
+- [x] **T4** — `e2e_server.py --load`, `loadtest/` k6 scenarios and `run.sh`; run them, write
   `docs/reports/load-test.md`, fix the first bottleneck (timebox: a day; bigger → a finding with a proposed fix) ·
   AC6, AC7 · test: `tests/integration/test_load_server.py` (key required, limits raised, provider cap 8, call log
   bounded, no web build needed), `tests/unit/test_loadtest_scripts.py` (every scenario declares the AC7
-  thresholds; `run.sh` passes the key by environment only)
+  thresholds; `run.sh` passes the key by environment only); the fix (MCP result validators compiled once per schema):
+  `tests/unit/test_mcp_validation.py` (same outcome and message as the SDK in every case, one compile per schema)
 - [ ] **T5** — runbooks + drift test · AC8 · test: `tests/unit/test_runbooks.py`
 - [ ] **T6** — nightly workflow + test; re-run the keyless evals and the golden set (local profile, twice) and
   refresh `evals/report.md` · AC9 · test: `tests/unit/test_workflows.py` (schedule, keyed-step guard, spend cap

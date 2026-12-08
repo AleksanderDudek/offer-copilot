@@ -1,0 +1,35 @@
+{
+  "kind": "chunking",
+  "description": "Retrieval quality per chunking strategy with deterministic hash embeddings (what CI can run without a model). A lost query costs 0.0625 hit@k.",
+  "where": {
+    "meta.embeddings": "hash:256",
+    "meta.max_chars": 800
+  },
+  "tolerance": 0.03,
+  "checks": [
+    {
+      "metric": "rows[strategy=markdown_headers].hit@3",
+      "min": 0.845
+    },
+    {
+      "metric": "rows[strategy=markdown_headers].mrr@5",
+      "min": 0.7981
+    },
+    {
+      "metric": "rows[strategy=fixed].hit@3",
+      "min": 0.845
+    },
+    {
+      "metric": "rows[strategy=fixed].mrr@5",
+      "min": 0.8158
+    },
+    {
+      "metric": "rows[strategy=semantic].hit@3",
+      "min": 0.845
+    },
+    {
+      "metric": "rows[strategy=semantic].mrr@5",
+      "min": 0.7325
+    }
+  ]
+}

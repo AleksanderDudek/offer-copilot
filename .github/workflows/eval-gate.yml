@@ -1,0 +1,92 @@
+name: Eval gate
+
+# Re-runs the evaluations a change can move and fails the PR when a metric falls below evals/baseline/*.json.
+# Free on every PR: prompt-injection heuristics and the chunking/retrieval experiment (hash embeddings, no model).
+# With the ANTHROPIC_API_KEY secret it also runs the golden set on the default profile (capped spend).
+# Bounds move only through a reviewed change to evals/baseline/ (`uv run python evals/gate.py --update`).
+on:
+  pull_request:
+    paths:
+      - "prompts/**"
+      - "config/**"
+      - "app/graph/**"
+      - "app/guardrails/**"
+      - "agentkit/**"
+      - "retrieval/**"
+      - "kg/**"
+      - "evals/**"
+      - ".github/workflows/eval-gate.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: eval-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: copilot
+          POSTGRES_PASSWORD: copilot
+          POSTGRES_DB: copilot
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U copilot -d copilot"
+          --health-interval 3s --health-timeout 3s --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgresql://copilot:copilot@localhost:5432/postgres
+      DATABASE_URL: postgresql://copilot:copilot@localhost:5432/copilot
+      LOG_LEVEL: WARNING
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - id: start
+        run: |
+          echo "stamp=$(date -u +%Y%m%dT%H%M%SZ)" >> "$GITHUB_OUTPUT"
+          # fresh directory: the gate sees only what this job produced, never result files committed in the PR
+          echo "EVAL_RESULTS_DIR=$RUNNER_TEMP/eval-results" >> "$GITHUB_ENV"
+      - id: key
+        env:
+          KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: echo "present=$([ -n "$KEY" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Prompt-injection heuristics
+        run: uv run python evals/injection_eval.py
+      - name: Chunking and retrieval (hash embeddings)
+        run: uv run python evals/chunking_experiment.py --embeddings hash:256
+
+      - name: Golden set (real models)
+        if: steps.key.outputs.present == 'true'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          uv run python scripts/migrate.py
+          uv run python scripts/ingest.py
+          uv run python scripts/build_graph.py --extractor llm
+          uv run python evals/run_evals.py --max-cost 2
+      - if: steps.key.outputs.present != 'true'
+        run: echo "::notice::ANTHROPIC_API_KEY is not set - golden set skipped, gate checks heuristics and retrieval only"
+
+      - name: Compare with baselines
+        env:
+          SINCE: ${{ steps.start.outputs.stamp }}
+          HAS_KEY: ${{ steps.key.outputs.present }}
+        run: |
+          required="injection,chunking"
+          if [ "$HAS_KEY" = "true" ]; then required="$required,golden"; fi
+          uv run python evals/gate.py --since "$SINCE" --require "$required"
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: eval-gate-results
+          path: ${{ runner.temp }}/eval-results/

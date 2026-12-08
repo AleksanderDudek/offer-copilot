@@ -7,6 +7,7 @@ router) with ``auto_approve=False``, so nothing is written to the tracker.
 from __future__ import annotations
 
 import json
+import os
 import re
 import statistics
 import time
@@ -33,8 +34,10 @@ from app.models.schemas import MatchReport, UsageRecord
 from kg.taxonomy import Taxonomy, load_taxonomy, norm
 
 GOLDEN_DIR = ROOT / "evals" / "golden"
-RESULTS_DIR = ROOT / "evals" / "results"
-REPORT = ROOT / "evals" / "report.md"
+# EVAL_RESULTS_DIR: write results (and the report) elsewhere — CI uses a fresh directory so the gate only ever
+# sees what this job produced, never a results file committed in the PR.
+RESULTS_DIR = Path(os.environ.get("EVAL_RESULTS_DIR") or ROOT / "evals" / "results")
+REPORT = RESULTS_DIR / "report.md" if os.environ.get("EVAL_RESULTS_DIR") else ROOT / "evals" / "report.md"
 
 THRESHOLDS = {"extraction_f1": 0.85, "status_accuracy": 0.8, "grounding": 0.95, "coverage": 0.8}
 
@@ -421,6 +424,23 @@ def write_report() -> None:
             lines.append(
                 f"| `{row['model']}` | {fmt(row['quality'], pct=True)} | {fmt(row['cost_per_run_usd'], money=True)} "
                 f"| {fmt(row['latency_p50_s'])} / {fmt(row['latency_p95_s'])} s | {row['failures']} |"
+            )
+        lines.append("")
+    lines += ["## Prompt injection (`injection_eval.py`)", ""]
+    inj = [r for r in runs if r.get("kind") == "injection"]
+    if inj:
+        lines += [
+            "| When (UTC) | Mode | Profile | Cases (inj./benign) | Detection recall | False-positive rate "
+            "| Attack success | Benign altered | Missed |",
+            "|---|---|---|---|---|---|---|---|---|",
+        ]
+        for r in inj:
+            a, m = r["aggregate"], r["meta"]
+            lines.append(
+                f"| {r['created_at']} | {m['mode']} | {m.get('profile') or '–'} | {a['injected']}/{a['benign']} "
+                f"| {fmt(a['recall'], pct=True)} | {fmt(a['fpr'], pct=True)} "
+                f"| {fmt(a.get('attack_success_rate'), pct=True)} | {fmt(a.get('benign_altered_rate'), pct=True)} "
+                f"| {', '.join(a['missed']) or '–'} |"
             )
         lines.append("")
     lines += ["## Chunking strategies (`chunking_experiment.py`)", ""]

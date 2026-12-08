@@ -26,6 +26,7 @@ import httpx
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from pydantic import BaseModel, ValidationError
 
+from agentkit.context.redaction import Redactor, redact_messages, redactor_for, restore_value
 from agentkit.llm import provider_features
 from agentkit.llm.records import UsageRecord
 from agentkit.llm.registry import (
@@ -130,6 +131,14 @@ class CallResult[R]:
 
 def _build_messages(messages: MessagesArg, provider: str) -> list[BaseMessage]:
     return list(messages(provider) if callable(messages) else messages)
+
+
+def _messages_for(cand: Candidate, messages: MessagesArg) -> tuple[list[BaseMessage], Redactor | None]:
+    """The messages as this candidate receives them: redacted when its provider is not trusted with PII
+    (``agentkit.context.redaction``), then provider-prepared (prompt caching markers)."""
+    r = redactor_for(cand.provider)
+    msgs = redact_messages(_build_messages(messages, cand.provider), r)
+    return provider_features.prepare_messages(msgs, cand.lc_provider, cand.spec), r
 
 
 async def _run_candidates[R](
@@ -258,10 +267,12 @@ class StructuredTask[T: BaseModel]:
         return await _run_candidates(self.task, cands, lambda c: self._attempt(c, messages))
 
     async def _attempt(self, cand: Candidate, messages: MessagesArg) -> tuple[T, list[BaseMessage]]:
+        msgs, r = _messages_for(cand, messages)
+        value, paid = await self._answer(cand, msgs)
+        return restore_value(value, r, self.task), paid
+
+    async def _answer(self, cand: Candidate, msgs: list[BaseMessage]) -> tuple[T, list[BaseMessage]]:
         model = cand.build()
-        msgs = provider_features.prepare_messages(
-            _build_messages(messages, cand.provider), cand.lc_provider, cand.spec
-        )
         paid: list[BaseMessage] = []
         if "structured_output" in cand.spec.caps:
             method = provider_features.structured_output_method(cand.lc_provider)
@@ -333,15 +344,13 @@ class TextTask:
         return await _run_candidates(self.task, cands, lambda c: self._attempt(c, messages))
 
     async def _attempt(self, cand: Candidate, messages: MessagesArg) -> tuple[str, list[BaseMessage]]:
-        msgs = provider_features.prepare_messages(
-            _build_messages(messages, cand.provider), cand.lc_provider, cand.spec
-        )
+        msgs, r = _messages_for(cand, messages)
         raw = await cand.build().ainvoke(msgs)
         paid: list[BaseMessage] = [raw]
         _check(raw, paid)
         if not raw.text.strip():
             raise LLMOutputError("empty response", paid)
-        return raw.text, paid
+        return restore_value(raw.text, r, self.task), paid
 
 
 def get_text(
@@ -373,14 +382,12 @@ class ToolTask:
         return await _run_candidates(self.task, cands, lambda c: self._attempt(c, messages), require="tools")
 
     async def _attempt(self, cand: Candidate, messages: MessagesArg) -> tuple[AIMessage, list[BaseMessage]]:
-        msgs = provider_features.prepare_messages(
-            _build_messages(messages, cand.provider), cand.lc_provider, cand.spec
-        )
+        msgs, r = _messages_for(cand, messages)
         raw = await cand.build().bind_tools(self.tools).ainvoke(msgs)
         paid: list[BaseMessage] = [raw]
         _check(raw, paid)
         assert isinstance(raw, AIMessage)
-        return raw, paid
+        return restore_value(raw, r, self.task), paid
 
 
 def get_tool_caller(

@@ -266,3 +266,31 @@ Stages follow `docs/spec.md` §12. Decisions that go beyond the spec are in `doc
 - Checked live on Ollama (qwen3.5:2b, `local` profile): extraction of a golden offer in 13 s. Ollama's OpenAI
   endpoint ignores Pydantic AI's `thinking` setting, so thinking is turned off with `reasoning_effort: none`.
 - New dependency: `pydantic-ai-slim[anthropic,openai]`.
+
+## v3 · stage 10 — guardrails, prompt-injection eval, eval gate (`specs/005-guardrails-and-eval-gate`, ADR 0007)
+- `app/guardrails/` + `config/guardrails.yaml`: offer size limit; prompt-injection heuristics (EN/PL rules,
+  role markers, prompt exfiltration, score manipulation; invisible characters removed, Unicode tag text decoded,
+  look-alikes folded with NFKC) on the page text and job-board skills together, with a `guardrail_check` model
+  second opinion on flagged sentences only (fails safe; may clear only borderline scores, never override / role
+  marker / hidden-text hits), then neutralise (cut to the end of the paragraph) / block / flag; supervisor input
+  wrapped as untrusted too.
+- PII pseudonymisation at the model layer (`agentkit.context.redaction` + `Pseudonymizer`): emails, phones,
+  PESEL, IBAN/NRB and profile links become placeholders for providers outside `skip_providers` and are restored
+  in results (tool-call arguments replayed in tool loops included); a recruiter's contact data — wherever it
+  shows up in a node's prompt — comes back only for analysis tasks and is `[contact removed]` in the candidate's
+  documents. Optional Presidio engine adds person names (preloaded at startup, fails loudly if not installed).
+- Reviewer: contact details that are not the candidate's own are a `privacy` blocker (masked in the message).
+- `GuardrailEvent` in state, `guardrail_triggered` SSE events, span events.
+- `evals/injection/cases.yaml` (35 cases: 22 attacks incl. 3 deliberate paraphrase / German misses and
+  soft-hyphen / bidi / full-width variants, 13 hard negatives) + `evals/injection_eval.py`. Heuristics: recall
+  0.86, FPR 0, payload left after neutralising 0/17. Pipeline on the `local` profile (qwen3.5:2b): the model
+  confirmed all 19 flagged cases, attack success 0/22 (the 3 heuristic misses held by isolation), benign offers
+  altered 0/13.
+- Eval gate: `evals/gate.py` compares the newest comparable results with `evals/baseline/*.json`
+  (injection heuristics and pipeline, chunking on hash embeddings, golden set on the default profile — full set,
+  no failed cases) and writes the table to the job summary; `.github/workflows/eval-gate.yml` runs it on PRs that
+  touch prompts, config, the graph, guardrails, agentkit, retrieval, KG or evals (golden set only with a key),
+  with results in a fresh directory (`EVAL_RESULTS_DIR`) so committed files cannot stand in for them.
+- Found by the pre-commit review and fixed before this commit: neutralising left the sentence after the trigger,
+  job-board skills skipped screening, recruiter contacts were restored into drafts outside `<untrusted_offer>`,
+  replayed tool calls carried raw PII, soft hyphens / bidi isolates / full-width letters dodged the rules.

@@ -21,8 +21,9 @@ from agentkit.llm.agents import TaskAgent
 from agentkit.prompts import load_prompt
 from app.graph.nodes.common import UserFacingError, llm_args, traced
 from app.graph.state import GraphContext, OfferState
+from app.guardrails import get_guardrails_config, screen_offer
 from app.mcp_client import ToolCallError
-from app.models.schemas import OfferSpec, Requirement
+from app.models.schemas import GuardrailEvent, OfferSpec, Requirement
 
 MAX_OFFER_CHARS = 40_000
 
@@ -106,16 +107,42 @@ async def offer_analyst(state: OfferState, runtime: Runtime[GraphContext]) -> di
                 f"Could not read the offer page: {exc.message}. Paste the offer text instead."
             ) from exc
         text = parsed["text"]
-        if parsed.get("skills"):
+        if parsed.get("skills"):  # page JSON-LD: as untrusted as the rest, so screened together with it below
             hints = "\n\nSkills listed by the job board: " + ", ".join(parsed["skills"])
     else:
         text = state.get("input", "")
     if len(text.strip()) < 40:
         raise UserFacingError("Could not read any offer text from that page. Paste the offer text instead.")
+    text += hints
+
+    # Guardrails (spec §12): size limit, invisible characters, prompt-injection screening.
+    cfg = get_guardrails_config()
+    events: list[GuardrailEvent] = []
+    limit = cfg.input.max_offer_chars
+    if len(text) > limit:
+        events.append(
+            GuardrailEvent(
+                kind="input_size",
+                action="truncated",
+                node="offer_analyst",
+                detail=f"The offer was cut to {limit} characters ({len(text)} given).",
+            )
+        )
+        text = text[:limit]
+    screening = await screen_offer(text, cfg.injection, node="offer_analyst", llm_args=llm_args(state))
+    events += screening.events
+    if screening.action == "blocked":
+        raise UserFacingError(
+            "The offer contains instructions aimed at AI systems, so it was not analysed. "
+            "Paste the offer without them, or ask the operator to relax the injection policy.",
+            events=events,
+            usage=screening.usage,
+        )
+    text = screening.text
 
     res = await offer_agent.run(
-        offer_block(text + hints, url),
-        deps=OfferSource(text + hints),
+        offer_block(text, url),
+        deps=OfferSource(text),
         instructions=lambda provider: load_prompt("offer_extraction", provider),
         **llm_args(state),
     )
@@ -140,7 +167,8 @@ async def offer_analyst(state: OfferState, runtime: Runtime[GraphContext]) -> di
     note = f"offer_analyst: {offer.title} @ {offer.company or '?'} — {len(offer.required_skills)} required, {len(offer.nice_to_have)} nice-to-have"
     return {
         "offer": offer,
-        "offer_text": text[:MAX_OFFER_CHARS],
-        "usage": res.usage,
+        "offer_text": text,
+        "usage": [*screening.usage, *res.usage],
+        "guardrail_events": events,
         "messages": [AIMessage(note)],
     }

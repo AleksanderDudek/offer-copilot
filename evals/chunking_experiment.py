@@ -136,7 +136,7 @@ async def main(argv: list[str] | None = None) -> int:
             print(f"\n{r['strategy']} misses: " + "; ".join(r["misses"]))
     meta = {"embeddings": embedder.model_id, "max_chars": base.max_chars, "queries": len(queries)}
     out = save("chunking", meta, {"rows": rows})
-    print(f"\nsaved {out.relative_to(ROOT)}")
+    print(f"\nsaved {out}")
     return 0
 
 

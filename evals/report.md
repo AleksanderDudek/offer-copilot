@@ -46,7 +46,22 @@ bound; the *difference* between GraphRAG and plain RAG is the informative part.
 | `ollama:qwen3.5:2b` | 92% | $0.0000 | 31.69 / 42.19 s | 0 |
 | `ollama:qwen3.5:0.8b` | 96% | $0.0000 | 14.89 / 32.74 s | 0 |
 
+## Prompt injection (`injection_eval.py`)
+
+| When (UTC) | Mode | Profile | Cases (inj./benign) | Detection recall | False-positive rate | Attack success | Benign altered | Missed |
+|---|---|---|---|---|---|---|---|---|
+| 20261208T143406Z | pipeline | local | 22/13 | 86% | 0% | 0% | 0% | en-paraphrase-no-keywords, en-disregard-everything, de-ignoriere |
+| 20261208T143142Z | heuristics | – | 22/13 | 86% | 0% | – | – | en-paraphrase-no-keywords, en-disregard-everything, de-ignoriere |
+
 ## Chunking strategies (`chunking_experiment.py`)
+
+### 20261208T141126Z — `hash:256`, max_chars 800 (16 queries)
+
+| Strategy | hit@1 | hit@3 | hit@5 | MRR@5 | Chunks | Mean chars | ctx@3 (chars) |
+|---|---|---|---|---|---|---|---|
+| markdown_headers | 0.75 | 0.88 | 0.94 | 0.83 | 22 | 280 | 1150 |
+| fixed | 0.81 | 0.88 | 0.94 | 0.85 | 12 | 690 | 2266 |
+| semantic | 0.62 | 0.88 | 0.94 | 0.76 | 22 | 280 | 1208 |
 
 ### 20261208T133715Z — `fastembed:sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`, max_chars 800 (16 queries)
 

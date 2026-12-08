@@ -8,7 +8,7 @@ from typing import Any
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langgraph.runtime import Runtime
 
-from agentkit.context import fit_text, remaining
+from agentkit.context import fit_text, remaining, wrap_untrusted
 from agentkit.llm import context_budget, get_text
 from agentkit.prompts import load_prompt
 from app.graph.evidence import EvidenceRegistry
@@ -81,7 +81,7 @@ async def writer(state: OfferState, runtime: Runtime[GraphContext]) -> dict[str,
     budget = context_budget("writing", **llm_args(state))
     cv_for_prompt = fit_text(base_cv, budget // 3) if budget else base_cv
     parts = [
-        f"<offer>\n{offer_brief(offer)}\n</offer>",
+        wrap_untrusted(offer_brief(offer), "untrusted_offer"),  # derived from the offer: still its data
         f"<match_report>\n{match_block(match, reg)}\n</match_report>",
         f"<base_cv>\n{cv_for_prompt}\n</base_cv>",
     ]

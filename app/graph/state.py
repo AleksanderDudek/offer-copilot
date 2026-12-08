@@ -9,7 +9,7 @@ from typing import Annotated, Any, Literal, TypedDict
 from langgraph.graph.message import add_messages
 
 from app.mcp_client import ToolGateway
-from app.models.schemas import Draft, Evidence, MatchReport, OfferSpec, Review, UsageRecord
+from app.models.schemas import Draft, Evidence, GuardrailEvent, MatchReport, OfferSpec, Review, UsageRecord
 
 
 class OfferState(TypedDict, total=False):
@@ -37,6 +37,7 @@ class OfferState(TypedDict, total=False):
     error: str | None
 
     usage: Annotated[list[UsageRecord], operator.add]  # tokens and cost per call (task, provider, model)
+    guardrail_events: Annotated[list[GuardrailEvent], operator.add]  # every guardrail that fired (spec §12)
     messages: Annotated[list[Any], add_messages]  # human-readable trail of what each agent decided
 
 

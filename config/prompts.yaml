@@ -3,6 +3,7 @@
 active:
   community_summary: v1
   entity_resolution: v1
+  guardrail_check: v1
   judge: v1
   kg_extraction: v1
   matching: v1

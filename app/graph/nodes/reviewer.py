@@ -15,7 +15,15 @@ from app.graph.evidence import EvidenceRegistry
 from app.graph.nodes.common import llm_args, traced
 from app.graph.nodes.writer import LANG_NAME, match_block
 from app.graph.state import GraphContext, OfferState
-from app.models.schemas import Draft, MatchReport, Review, ReviewAssessment, ReviewIssue
+from app.guardrails import foreign_contacts, get_guardrails_config, mask
+from app.models.schemas import (
+    Draft,
+    GuardrailEvent,
+    MatchReport,
+    Review,
+    ReviewAssessment,
+    ReviewIssue,
+)
 
 MAX_MESSAGE_WORDS = 120
 _PL_CHARS = set("ąćęłńóśźżĄĆĘŁŃÓŚŹŻ")
@@ -138,12 +146,44 @@ def deterministic_review(draft: Draft, match: MatchReport) -> tuple[list[ReviewI
     return issues, coverage
 
 
+def contact_check(draft: Draft, state: OfferState) -> tuple[list[ReviewIssue], list[GuardrailEvent]]:
+    """Output guardrail: contact details in the draft must be the candidate's own (from the profile), never a
+    recruiter's or anyone else's from the offer (spec §12)."""
+    # own: the profile, the evidence, and whatever the candidate typed as feedback ("use my new number …")
+    own = [
+        state.get("profile_cv") or "",
+        state.get("human_feedback") or "",
+        *(e.text for e in state.get("evidence", [])),
+    ]
+    leaked = foreign_contacts([draft.cv_markdown, draft.recruiter_message], own)
+    if not leaked:
+        return [], []
+    block = get_guardrails_config().output.foreign_contacts == "block"
+    masked = ", ".join(mask(k, v) for k, v in leaked)
+    issue = ReviewIssue(
+        severity="blocker" if block else "minor",
+        category="privacy",
+        message=f"Remove contact details that are not the candidate's own: {masked}.",
+    )
+    event = GuardrailEvent(
+        kind="output_contact",
+        action="blocked" if block else "flagged",
+        node="reviewer",
+        count=len(leaked),
+        rules=sorted({k for k, _ in leaked}),
+        detail=f"The draft contained {len(leaked)} contact detail(s) that are not in the candidate's profile.",
+    )
+    return [issue], [event]
+
+
 @traced("reviewer")
 async def reviewer(state: OfferState, runtime: Runtime[GraphContext]) -> dict[str, Any]:
     draft, match = state.get("draft"), state.get("match")
     assert draft is not None and match is not None
     rounds = state.get("review_rounds", 0) + 1
     issues, coverage = deterministic_review(draft, match)
+    privacy_issues, events = contact_check(draft, state)
+    issues += privacy_issues
     reg = EvidenceRegistry(state.get("evidence", []))
     fixed = [
         f"Required language: {LANG_NAME[draft.language]}",
@@ -190,4 +230,10 @@ async def reviewer(state: OfferState, runtime: Runtime[GraphContext]) -> dict[st
         round=rounds,
     )
     note = f"reviewer: round {rounds} — {'passed' if passed else 'needs changes'} ({len(issues)} issues)"
-    return {"review": review, "review_rounds": rounds, "usage": res.usage, "messages": [AIMessage(note)]}
+    return {
+        "review": review,
+        "review_rounds": rounds,
+        "usage": res.usage,
+        "messages": [AIMessage(note)],
+        "guardrail_events": events,
+    }

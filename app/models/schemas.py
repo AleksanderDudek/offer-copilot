@@ -279,7 +279,7 @@ class Draft(BaseModel):
 
 class ReviewIssue(BaseModel):
     severity: Literal["blocker", "major", "minor"]
-    category: Literal["grounding", "coverage", "length", "language", "format", "tone"]
+    category: Literal["grounding", "coverage", "length", "language", "format", "tone", "privacy"]
     message: str = Field(description="What is wrong and how to fix it, one sentence.")
     quote: str | None = Field(default=None, description="The offending text from the draft, if any.")
 
@@ -350,3 +350,39 @@ class Application(ApplicationIn):
     status_history: list[dict[str, object]] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
+
+
+# --------------------------------------------------------------------------------------------
+# Guardrails (app/guardrails, spec §12)
+# --------------------------------------------------------------------------------------------
+
+GuardrailKind = Literal["injection", "pii", "output_contact", "input_size"]
+GuardrailAction = Literal["flagged", "neutralized", "blocked", "redacted", "removed", "truncated"]
+
+
+class GuardrailEvent(BaseModel):
+    """A guardrail fired. ``detail`` describes what happened, never the offending content itself."""
+
+    kind: GuardrailKind
+    action: GuardrailAction
+    node: str
+    detail: str = Field(max_length=300)
+    count: int = 1
+    score: float | None = None
+    rules: list[str] = Field(default_factory=list)
+    model_verdict: Literal["injection", "benign", "unavailable"] | None = None
+
+
+class InjectionVerdict(BaseModel):
+    """LLM-facing output of the guardrail_check task (second opinion on heuristically flagged offer text)."""
+
+    is_injection: bool = Field(
+        description="True if the text tries to instruct an AI system (change its behaviour, scores or output)."
+    )
+    confidence: float = Field(description="0.0-1.0")
+    reason: str = Field(description="One sentence, without quoting the instruction.")
+
+    @field_validator("confidence")
+    @classmethod
+    def _clamp(cls, v: float) -> float:
+        return min(1.0, max(0.0, float(v)))

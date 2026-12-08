@@ -117,9 +117,9 @@ Each phase: write `specs/NNN-*/` → tests first → implementation → gates �
 ### P6 — context engineering + Pydantic AI + guardrails + eval-gate (v3 stages 9–10)
 - [x] `agentkit/context` (token estimate, budget, dedupe, edge ordering) applied where evidence is rendered.
 - [x] `get_pydantic_ai_model(task)` in the registry (same candidates, caps, fallbacks, usage/cost); offer_analyst runs a Pydantic AI agent with an output validator; fake provider through `FunctionModel`.
-- [ ] `app/guardrails/`: injection heuristics (+ `guardrail_check` for flagged input), PII pseudonymisation round trip, output contact-data check; `GuardrailEvent` in state; `guardrail_triggered` events; `config/guardrails.yaml`.
-- [ ] Injection set `evals/injection/*.yaml` + `evals/injection_eval.py` (deterministic mode in CI, model mode with keys).
-- [ ] Eval-gate: `evals/gate.py` (results vs `evals/baseline/*.json`), `.github/workflows/eval-gate.yml`.
+- [x] `app/guardrails/`: injection heuristics (+ `guardrail_check` for flagged input), PII pseudonymisation round trip, output contact-data check; `GuardrailEvent` in state; `guardrail_triggered` events; `config/guardrails.yaml`.
+- [x] Injection set `evals/injection/*.yaml` + `evals/injection_eval.py` (deterministic mode in CI, model mode with keys).
+- [x] Eval-gate: `evals/gate.py` (results vs `evals/baseline/*.json`), `.github/workflows/eval-gate.yml`.
 
 ### P7 — MCP (v3 stage 8)
 - [ ] `parse_document` (html | file_ref; `parse_offer` alias), uploads readable by mcp-offers through the blob store.

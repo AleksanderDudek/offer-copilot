@@ -15,7 +15,7 @@ from typing import Any
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langgraph.runtime import Runtime
 
-from agentkit.context import remaining
+from agentkit.context import remaining, wrap_untrusted
 from agentkit.llm import context_budget, get_structured, get_tool_caller
 from agentkit.prompts import load_prompt
 from app.graph.evidence import EvidenceRegistry
@@ -82,10 +82,12 @@ def _requirements_block(
 
 
 def _offer_header(offer: OfferSpec) -> str:
-    return (
-        f'<offer title="{offer.title}" company="{offer.company or ""}" seniority="{offer.seniority or ""}" '
-        f'work_mode="{offer.work_mode}" language="{offer.language}"/>'
+    # Fields extracted from the offer are still the offer's (untrusted) text: wrapped and escaped like it.
+    brief = (
+        f"title: {offer.title}\ncompany: {offer.company or '-'}\nseniority: {offer.seniority or '-'}\n"
+        f"work_mode: {offer.work_mode}\nlanguage: {offer.language}"
     )
+    return wrap_untrusted(brief, "untrusted_offer")
 
 
 async def _research(

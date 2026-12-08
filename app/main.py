@@ -6,6 +6,7 @@ config (invalid config stops the app before any run) → MCP sessions → graph 
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -27,6 +28,8 @@ from app.config import Settings, get_settings
 from app.db import apply_migrations, create_pool
 from app.graph.builder import build_graph
 from app.graph.checkpoint import make_serde
+from app.guardrails import get_guardrails_config
+from app.guardrails.pii import presidio_names
 from app.mcp_client import MCPToolGateway, ToolGateway, connections_from_settings
 
 log = logging.getLogger(__name__)
@@ -53,6 +56,9 @@ def create_app(settings: Settings | None = None, overrides: Overrides | None = N
         warnings = assert_valid(get_models_config(), profile=resolve_profile(None))
         for w in warnings:
             log.warning("model config", extra=safe_extra(w.as_dict()))
+        pii = get_guardrails_config().pii
+        if pii.enabled and pii.engine == "presidio":  # load the NER model now, not inside the first run
+            await asyncio.to_thread(presidio_names, pii.presidio)
         if settings.apply_migrations:
             await apply_migrations(settings.database_url)
         pool = await create_pool(settings.database_url)

@@ -85,6 +85,7 @@ async def main() -> int:
         "models_label": models_label(args.profile, overrides),
         "judge": not args.no_judge,
         "judge_model": args.judge_model,
+        "only": args.only,  # a subset run never stands in for the full golden set at the gate
     }
     path = save("golden", meta, {"aggregate": agg, "results": result_dicts(results)})
     print(json.dumps(agg, indent=2))

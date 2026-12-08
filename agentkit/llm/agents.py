@@ -23,6 +23,7 @@ from pydantic_ai import Agent, NativeOutput, PromptedOutput, ToolOutput
 from pydantic_ai.exceptions import UnexpectedModelBehavior
 from pydantic_ai.usage import RunUsage
 
+from agentkit.context.redaction import redactor_for, restore_value
 from agentkit.llm import provider_features
 from agentkit.llm.registry import DEFAULT_PROFILE, Candidate, get_candidates
 from agentkit.llm.structured import CallResult, StructuredOutputError, _run_candidates
@@ -95,12 +96,15 @@ class TaskAgent[D, T: BaseModel]:
         model = cand.build_pydantic_ai(self.output_type)
         agent = self.agent(provider_features.pydantic_ai_output_mode(cand.spec))
         text = instructions(cand.provider) if callable(instructions) else instructions
+        r = redactor_for(cand.provider)  # PII pseudonymised for providers outside the trusted set
+        if r is not None:
+            prompt, text = r.redact(prompt), (r.redact(text) if text else text)
         usage = RunUsage()  # filled in place, so a failed run still reports what it paid for
         try:
             result = await agent.run(prompt, model=model, deps=deps, instructions=text, usage=usage)
         except UnexpectedModelBehavior as exc:
             raise StructuredOutputError(f"agent output rejected: {exc}", counts=counts_of(usage)) from exc
-        return result.output, counts_of(result.usage)
+        return restore_value(result.output, r, self.task), counts_of(result.usage)
 
     async def run(
         self,

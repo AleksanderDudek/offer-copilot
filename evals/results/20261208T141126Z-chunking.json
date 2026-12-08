@@ -1,0 +1,53 @@
+{
+  "kind": "chunking",
+  "created_at": "20261208T141126Z",
+  "meta": {
+    "embeddings": "hash:256",
+    "max_chars": 800,
+    "queries": 16
+  },
+  "rows": [
+    {
+      "strategy": "markdown_headers",
+      "hit@1": 0.75,
+      "hit@3": 0.875,
+      "hit@5": 0.9375,
+      "mrr@5": 0.828125,
+      "chunks": 22,
+      "mean_chars": 280,
+      "ctx@3": 1150,
+      "ingest_errors": {},
+      "misses": [
+        "mentoring and leading a small team"
+      ]
+    },
+    {
+      "strategy": "fixed",
+      "hit@1": 0.8125,
+      "hit@3": 0.875,
+      "hit@5": 0.9375,
+      "mrr@5": 0.8458333333333333,
+      "chunks": 12,
+      "mean_chars": 690,
+      "ctx@3": 2266,
+      "ingest_errors": {},
+      "misses": [
+        "mentoring and leading a small team"
+      ]
+    },
+    {
+      "strategy": "semantic",
+      "hit@1": 0.625,
+      "hit@3": 0.875,
+      "hit@5": 0.9375,
+      "mrr@5": 0.7625,
+      "chunks": 22,
+      "mean_chars": 280,
+      "ctx@3": 1208,
+      "ingest_errors": {},
+      "misses": [
+        "mentoring and leading a small team"
+      ]
+    }
+  ]
+}

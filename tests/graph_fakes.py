@@ -12,6 +12,7 @@ from pydantic import BaseModel
 
 from app.mcp_client import ToolCallError
 from app.models.schemas import (
+    InjectionVerdict,
     MatchAssessment,
     OfferSpec,
     Requirement,
@@ -210,8 +211,9 @@ class Script:
         self.offer = default_offer()
         self.assessment = default_assessment()
         self.reviews: list[ReviewAssessment] = []
-        self.drafts: list[str] = []
+        self.drafts: list[str | Callable[[list[BaseMessage]], str]] = []  # callables see the prompt
         self.supervisor = SupervisorDecision(next="offer_analyst", reason="looks like a role")
+        self.verdict = InjectionVerdict(is_injection=True, confidence=0.9, reason="addresses the assistant")
         self.tool_calls: list[AIMessage] = []
         self.seen: list[tuple[str, list[BaseMessage]]] = []
 
@@ -224,13 +226,16 @@ class Script:
             return self.supervisor
         if schema is OfferSpec:
             return self.offer
+        if schema is InjectionVerdict:
+            return self.verdict
         if schema is MatchAssessment:
             return self.assessment
         if schema is ReviewAssessment:
             return self.reviews.pop(0) if self.reviews else ReviewAssessment(grounding_score=1.0)
         if tools and schema is None and any("DONE" in str(m.content) for m in messages[:1]):
             return self.tool_calls.pop(0) if self.tool_calls else AIMessage(content="DONE")
-        return self.drafts.pop(0) if self.drafts else GOOD_DRAFT
+        draft = self.drafts.pop(0) if self.drafts else GOOD_DRAFT
+        return draft(messages) if callable(draft) else draft
 
     def kinds(self) -> list[str]:
         return [k for k, _ in self.seen]

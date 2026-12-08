@@ -1,0 +1,37 @@
+{
+  "kind": "golden",
+  "description": "Golden set on the default (cloud) profile with GraphRAG. Thresholds from docs/spec.md; runs in CI only when ANTHROPIC_API_KEY is set. A run stopped by --max-cost has fewer cases and fails the case-count check.",
+  "where": {
+    "meta.profile": null,
+    "meta.retrieval_mode": "graph",
+    "meta.only": null,
+    "meta.judge": true
+  },
+  "tolerance": 0.0,
+  "checks": [
+    {
+      "metric": "aggregate.cases",
+      "min": 6
+    },
+    {
+      "metric": "aggregate.failed",
+      "max": 0
+    },
+    {
+      "metric": "aggregate.extraction_f1",
+      "min": 0.85
+    },
+    {
+      "metric": "aggregate.status_accuracy",
+      "min": 0.8
+    },
+    {
+      "metric": "aggregate.grounding",
+      "min": 0.95
+    },
+    {
+      "metric": "aggregate.coverage",
+      "min": 0.8
+    }
+  ]
+}

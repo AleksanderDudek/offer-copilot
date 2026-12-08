@@ -14,6 +14,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langgraph.graph import END
 from langgraph.runtime import Runtime
 
+from agentkit.context import wrap_untrusted
 from agentkit.llm import get_structured
 from agentkit.prompts import load_prompt
 from app.graph.nodes.common import UserFacingError, llm_args, traced
@@ -61,15 +62,17 @@ async def supervisor(state: OfferState, runtime: Runtime[GraphContext]) -> dict[
     res = await get_structured("supervisor", SupervisorDecision, **llm_args(state)).ainvoke(
         lambda provider: [
             SystemMessage(content=load_prompt("supervisor", provider)),
-            HumanMessage(content=f"<user_input>\n{state.get('input', '')[:4000]}\n</user_input>"),
+            # possibly a fragment of an offer: the same untrusted block as offer text (screened later by the analyst)
+            HumanMessage(content=wrap_untrusted(state.get("input", ""), "untrusted_offer", max_chars=4000)),
         ]
     )
     decision = res.value
     if decision.next == "reject":
         return {
-            "error": f"This does not look like a job offer: {decision.reason}",
+            # the model's reason is shaped by the input itself: logged, not shown to the user
+            "error": "This does not look like a job offer. Paste the full offer text or a link to it.",
             "usage": res.usage,
-            "messages": [AIMessage(f"supervisor: rejected input ({decision.reason})")],
+            "messages": [AIMessage(f"supervisor: rejected input ({decision.reason[:200]})")],
         }
     return {
         "input_kind": "text",

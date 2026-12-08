@@ -15,6 +15,11 @@ run | run.resume | run.retry                         (AGENT, root; tags: kind, p
 Logs are JSON lines with `run_id`, `node` and the active `trace_id`; `llm_called` events and
 `GET /runs/{id}` carry `trace_id` and `trace_url`.
 
+Node spans also carry `context.evidence.*` (what the context budget kept and dropped, ADR 0011) and, when a
+guardrail acted, a `guardrail` span event per action plus the `guardrails` attribute (kinds and actions). The same
+actions reach the run timeline as `guardrail_triggered` SSE events and stay in `state.guardrail_events`; they hold
+rule names, counts and masked values — never the raw contact data or the full offer text (`specs/005`).
+
 ## Backends
 
 | `TRACING_EXPORTER` | Where spans go | Trace links |

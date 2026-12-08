@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import logging
 import time
@@ -10,8 +11,10 @@ from typing import Any, Protocol
 
 from langgraph.runtime import Runtime
 
+from agentkit.context import redaction_scope
 from agentkit.tracing import emit, node_scope, span
 from app.graph.state import GraphContext, OfferState
+from app.guardrails import Pseudonymizer, get_guardrails_config, record_events
 
 log = logging.getLogger(__name__)
 
@@ -21,17 +24,39 @@ class Node(Protocol):
 
 
 class UserFacingError(RuntimeError):
-    """An expected failure the user can act on (bad URL, not a job offer ...). Ends the run cleanly."""
+    """An expected failure the user can act on (bad URL, not a job offer ...). Ends the run cleanly.
+
+    ``events`` carries guardrail events that led to it (e.g. a blocked injection) and ``usage`` the model calls
+    already paid for (e.g. the guardrail check), so neither is lost."""
+
+    def __init__(self, message: str, events: list[Any] | None = None, usage: list[Any] | None = None) -> None:
+        super().__init__(message)
+        self.events = events or []
+        self.usage = usage or []
 
 
 def traced(name: str) -> Callable[[Node], Node]:
     """Emit node_started / node_finished, label logs and events with the node, turn expected failures
-    into ``{"error": ...}`` (the router then ends the run) and record per-node cost."""
+    into ``{"error": ...}`` (the router then ends the run) and record per-node cost.
+
+    Guardrails: model calls inside the node go through a fresh PII pseudonymiser (``config/guardrails.yaml``,
+    ADR 0007), and every ``GuardrailEvent`` the node returns (plus the pseudonymiser's own) is recorded here."""
 
     def deco(fn: Node) -> Node:
         @functools.wraps(fn)
         async def wrapper(state: OfferState, runtime: Runtime[GraphContext]) -> dict[str, Any]:
-            with node_scope(name), span(f"node:{name}", kind="agent", attributes={"node": name}) as sp:
+            pii = get_guardrails_config().pii
+            # contact details in the offer are someone else's in every node, not only inside <untrusted_offer>
+            offer_text = state.get("offer_text") or (
+                state.get("input", "") if state.get("input_kind") == "text" else ""
+            )
+            pseudo = Pseudonymizer(pii, foreign_sources=[offer_text]) if pii.enabled else None
+            redaction = redaction_scope(pseudo, pii.skip_providers) if pseudo else contextlib.nullcontext()
+            with (
+                node_scope(name),
+                span(f"node:{name}", kind="agent", attributes={"node": name}) as sp,
+                redaction,
+            ):
                 emit("node_started", {"node": name})
                 started = time.monotonic()
                 try:
@@ -40,7 +65,16 @@ def traced(name: str) -> Callable[[Node], Node]:
                     # Expected, actionable problems end the run cleanly. Anything else (tool or transport
                     # errors included) propagates: the run fails *retryably* and keeps its checkpoint.
                     log.warning("node stopped the run", extra={"error": str(exc)})
-                    update = {"error": str(exc)}
+                    update = {"error": str(exc), "guardrail_events": exc.events}
+                    if exc.usage:
+                        update["usage"] = exc.usage
+                events = list(update.get("guardrail_events") or []) + (pseudo.events(name) if pseudo else [])
+                if events:
+                    record_events(events)
+                    update["guardrail_events"] = events
+                    sp.set_attribute("guardrails", len(events))
+                else:
+                    update.pop("guardrail_events", None)
                 cost = sum(u.cost_usd for u in update.get("usage", []))
                 sp.set_attribute("cost_usd", round(cost, 6))
                 if update.get("error"):

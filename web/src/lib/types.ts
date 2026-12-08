@@ -247,3 +247,23 @@ export interface Upload {
   size_bytes: number;
   deduplicated: boolean;
 }
+
+export interface MetricsSummary {
+  window_days: number;
+  runs: { total: number; by_status: Record<string, number>; cost_total_usd: number | null };
+  values: Record<string, number | null>;
+  slo: { metric: string; op: string; target: number; description: string; value: number | null; met: boolean | null }[];
+  alerts: { name: string; metric: string; severity: "info" | "warning" | "critical"; message: string; value: number | null }[];
+  llm: {
+    task: string;
+    model: string;
+    calls: number;
+    cost_usd: number | null;
+    latency_p50_ms: number | null;
+    latency_p95_ms: number | null;
+    fallback_rate: number | null;
+    discarded: number;
+  }[];
+  nodes: { node: string; runs: number; latency_p95_ms: number | null; budget_ms: number | null; over_budget: boolean }[];
+  evals: { kind: string; file: string; created_at: string | null; aggregate: Record<string, unknown> | null }[];
+}

@@ -7,6 +7,7 @@ import type {
   ApplicationStatus,
   Estimate,
   Health,
+  MetricsSummary,
   ModelsView,
   ProfileDocuments,
   RebuildProgress,
@@ -178,8 +179,7 @@ export function makeApi(baseUrl = "", base?: typeof fetch) {
     deleteProfile: () => call<{ rebuild: RebuildProgress }>(c.DELETE("/profile")),
     rebuild: () => call<RebuildProgress>(c.GET("/profile/rebuild")),
 
-    metrics: (days = 30) =>
-      call<Record<string, unknown>>(c.GET("/metrics/summary", { params: { query: { days } } })),
+    metrics: (days = 30) => call<MetricsSummary>(c.GET("/metrics/summary", { params: { query: { days } } })),
   };
 }
 

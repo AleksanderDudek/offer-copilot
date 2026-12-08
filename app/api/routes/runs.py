@@ -5,12 +5,13 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import AsyncIterator
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Header, HTTPException, Query, Request, Response
 from fastapi.responses import PlainTextResponse, StreamingResponse
+from pydantic import BaseModel, Field
 
-from app.api.deps import Guard, Runs
+from app.api.deps import Estimates, Guard, Runs
 from app.services.runs import ResumeRequest, RunRequest
 
 router = APIRouter(tags=["runs"], dependencies=[Guard])
@@ -21,6 +22,19 @@ async def create_run(req: RunRequest, runs: Runs) -> dict[str, str]:
     """Start a run from an offer URL, pasted offer text, or an uploaded file (`file_ref` from `POST /uploads`)."""
     run_id = await runs.create(req)
     return {"run_id": run_id, "events": f"/runs/{run_id}/events"}
+
+
+class EstimateRequest(BaseModel):
+    mode: Literal["full", "quick"] = "full"
+    model_profile: str | None = None
+    model_overrides: dict[str, str] = Field(default_factory=dict)
+
+
+@router.post("/runs/estimate")
+async def estimate_run(req: EstimateRequest, estimates: Estimates) -> dict[str, Any]:
+    """Expected cost (low / expected / high, USD) and duration of a run for a mode and model profile, per task with
+    the model it would use — from recent runs when there are enough, from `config/cost_model.yaml` before that."""
+    return await estimates.estimate(req.mode, req.model_profile, req.model_overrides)
 
 
 @router.get("/runs")

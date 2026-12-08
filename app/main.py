@@ -38,10 +38,13 @@ from app.guardrails import get_guardrails_config
 from app.guardrails.pii import presidio_names
 from app.mcp_client import MCPToolGateway, ToolGateway, connections_from_settings
 from app.services.applications import ApplicationService
+from app.services.estimates import EstimateService
+from app.services.metrics import MetricsService
 from app.services.profile import ProfileService
 from app.services.retention import RetentionService
 from app.services.runs import RunManager
 from app.services.uploads import UploadService
+from app.slo import validate_all as validate_slo_configs
 from retrieval.blobs import LocalBlobStore
 
 log = logging.getLogger(__name__)
@@ -75,6 +78,7 @@ def create_app(settings: Settings | None = None, overrides: Overrides | None = N
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         setup_logging(settings.log_level, settings.log_json)
         tracing = configure_tracing(overrides.tracing, exporter=overrides.span_exporter)
+        validate_slo_configs()  # config/slo.yaml, alerts.yaml, cost_model.yaml: a mistake stops the app here
         warnings = assert_valid(get_models_config(), profile=resolve_profile(None))
         for w in warnings:
             log.warning("model config", extra=safe_extra(w.as_dict()))
@@ -103,6 +107,8 @@ def create_app(settings: Settings | None = None, overrides: Overrides | None = N
         app.state.pool, app.state.tools, app.state.graph = pool, gateway, graph
         app.state.runs, app.state.uploads, app.state.profile = runs, uploads, profile
         app.state.applications, app.state.retention = ApplicationService(gateway), retention
+        app.state.estimates = EstimateService(pool, settings.max_cost_per_run_usd)
+        app.state.metrics = MetricsService(pool)
         log.info(
             "offer copilot ready",
             extra={"mcp_transport": settings.mcp_transport, "tracing": tracing.exporter},

@@ -12,6 +12,8 @@ from app.api.ratelimit import Limiter
 from app.audit import current_principal
 from app.config import Settings
 from app.services.applications import ApplicationService
+from app.services.estimates import EstimateService
+from app.services.metrics import MetricsService
 from app.services.profile import ProfileService
 from app.services.retention import RetentionService
 from app.services.runs import RunManager
@@ -50,12 +52,24 @@ def _retention(request: Request) -> RetentionService:
     return svc
 
 
+def _estimates(request: Request) -> EstimateService:
+    svc: EstimateService = request.app.state.estimates
+    return svc
+
+
+def _metrics(request: Request) -> MetricsService:
+    svc: MetricsService = request.app.state.metrics
+    return svc
+
+
 SettingsDep = Annotated[Settings, Depends(_settings)]
 Runs = Annotated[RunManager, Depends(_runs)]
 Uploads = Annotated[UploadService, Depends(_uploads)]
 Applications = Annotated[ApplicationService, Depends(_applications)]
 Profile = Annotated[ProfileService, Depends(_profile)]
 Retention = Annotated[RetentionService, Depends(_retention)]
+Estimates = Annotated[EstimateService, Depends(_estimates)]
+Metrics = Annotated[MetricsService, Depends(_metrics)]
 
 
 AUTH_FAILURES_PER_MINUTE = 20  # wrong API keys per client address

@@ -145,10 +145,11 @@ OpenAPI: `http://localhost:8000/docs`. Errors are `{"detail": "<one sentence say
 | | |
 |---|---|
 | `POST /uploads` | Multipart `file` (PDF, DOCX, MD, TXT, saved HTML; ≤ `UPLOAD_MAX_BYTES`) → `{file_ref, filename, size_bytes, sha256}`; the same bytes return the same `file_ref` |
-| `POST /runs` | `{input \| file_ref, model_profile?, model_overrides?, options: {retrieval_mode}}` → `{run_id}` |
+| `POST /runs` | `{input \| file_ref, mode: full\|quick, model_profile?, model_overrides?, options: {retrieval_mode}}` → `{run_id}`; *quick* stops after matching (`awaiting_triage`) |
+| `POST /runs/estimate` | `{mode, model_profile?, model_overrides?}` → expected cost (low / expected / high) and time per task, from recent runs or `config/cost_model.yaml` |
 | `GET /runs/{id}/events` | SSE: `node_started/finished` (time, cost), `tool_called`, `llm_called` (task, provider, model, tokens, cost), `llm_fallback`, `awaiting_approval`, `done`, `error`. Replayable with `?after=<seq>` or `Last-Event-ID`. |
 | `GET /runs/{id}` | State: offer, match report, evidence, draft, review, cost per task and model |
-| `POST /runs/{id}/resume` | `{action: approve\|reject\|revise, edits?, feedback?}` (or the spec's `{approved, edits}`) |
+| `POST /runs/{id}/resume` | approval: `{action: approve\|reject\|revise, edits?, feedback?}` (or the spec's `{approved, edits}`); triage: `{action: draft\|stop}` |
 | `POST /runs/{id}/retry` | Continue a failed run from its last checkpoint |
 | `DELETE /runs/{id}` | Delete a run with its events, checkpoints and offer file (one content-free audit row stays) |
 | `GET /runs`, `GET /runs/{id}/cv.md` | History; CV download |
@@ -157,6 +158,7 @@ OpenAPI: `http://localhost:8000/docs`. Errors are `{"detail": "<one sentence say
 | `POST /profile/documents`, `DELETE /profile/documents/{id}` | Add (`?replace=true` to overwrite) or remove a CV / project list / notes; re-indexes |
 | `DELETE /profile`, `GET /profile/rebuild` | Delete the whole profile and everything derived from it; re-index progress |
 | `GET /audit` | Audit trail (who did what; no content) |
+| `GET /metrics/summary?days=7` | Cost and latency per task × model, time to decision, fallback / reviewer-failure / guardrail rates, SLOs (`config/slo.yaml`), firing alerts (`config/alerts.yaml`), latest eval results |
 | `GET /models`, `GET /health`, `GET /healthz` | Task → model mapping; DB, MCP, models, knowledge base; liveness (public) |
 | `POST /admin/rebuild-index`, `POST /admin/retention` | Re-index the profile; run the retention sweep now (Bearer `ADMIN_TOKEN`) |
 

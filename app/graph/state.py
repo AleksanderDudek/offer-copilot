@@ -18,7 +18,10 @@ class OfferState(TypedDict, total=False):
     file_ref: str | None  # an uploaded offer file (POST /uploads); read by mcp-offers, never by the graph
     model_overrides: dict[str, str]  # task -> "provider:model" for this run
     model_profile: str | None
-    options: dict[str, Any]  # retrieval_mode: graph|hybrid, auto_approve: bool|None, research: bool
+    options: dict[
+        str, Any
+    ]  # retrieval_mode: graph|hybrid, auto_approve: bool|None, auto_triage, research: bool
+    mode: Literal["full", "quick"]  # quick: pause for triage after matching (ADR 0012)
 
     input_kind: Literal["url", "text", "file"]
     offer_url: str | None
@@ -32,7 +35,7 @@ class OfferState(TypedDict, total=False):
     review_rounds: int
     human_feedback: str | None
     human_revisions: int
-    decision: Literal["approve", "reject", "revise", "pending"] | None
+    decision: Literal["approve", "reject", "revise", "pending", "stop"] | None
     approved: bool | None
     application_id: str | None
     error: str | None

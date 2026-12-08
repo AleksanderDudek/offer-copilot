@@ -18,7 +18,7 @@ Users screen many offers and apply to few. Writing and reviewing are the most ex
 2. Interrupt after matching in quick mode; resume with draft/stop
 
 ## Decision outcome
-Chosen: **triage interrupt**. `mode: quick` adds an `awaiting_triage` pause after `profile_matcher`; `resume {action: draft}` continues to the writer with all state kept, `stop` ends the run (status `screened`).
+Chosen: **triage interrupt**. `mode: quick` adds an `awaiting_triage` pause after `profile_matcher`; `resume {action: draft}` continues to the writer with all state kept, `stop` ends the run (status `stopped`, the name migration 004 already uses).
 
 ### Consequences
 - Bad / trade-off: One more interrupt type for clients to handle.

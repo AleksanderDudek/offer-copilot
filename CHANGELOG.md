@@ -346,6 +346,24 @@ Stages follow `docs/spec.md` §12. Decisions that go beyond the spec are in `doc
   uses the free rules extractor with a per-pass cost ceiling (`MAX_COST_PER_REBUILD_USD`), profile parsing off the
   event loop, conditional run deletion and resume (multi-replica safe), profile file names hashed in audit rows,
   Valkey on an internal network and only the compose gateway trusted. DECISIONS 41–49.
-- Compose network now has a fixed subnet: run `docker compose down` once before the next `up`.
+- Compose network now has a fixed subnet (compose recreates the network on the next `up`).
 - Fixed: guardrail events were dropped when a run's checkpoint was read back (`GuardrailEvent` missing from the
   serializer allow-list; a test now walks the state types). `POST /admin/rebuild-index` answers "running" at once.
+
+## v3 · stage 11, part 2 — quick check, estimates, metrics (`specs/008-quick-check-estimates-and-metrics`, ADR 0012)
+- Quick check: `POST /runs {mode: "quick"}` analyses and matches, then pauses (`awaiting_triage` event and status)
+  with the score, strengths, gaps and missing requirements; `resume {action: "draft"}` continues the same run to
+  the writer (nothing analysed twice), `{action: "stop"}` ends it (`stopped`). New graph node `triage`; actions
+  that do not fit the pause → 409 naming the right ones; decisions audited.
+- `POST /runs/estimate`: expected cost (low / expected / high) and duration per task for a mode, model profile and
+  overrides — the median of recent finished runs once there are three, `config/cost_model.yaml` priors before;
+  flags estimates above `MAX_COST_PER_RUN_USD`.
+- `GET /metrics/summary?days=N`: runs by status, cost per run, time to first event and to the first decision
+  point, per task × model calls / cost / latency p50-p95 / fallback rate, node latency against budgets, reviewer
+  failure rate, guardrail hits per run; SLO targets (`config/slo.yaml`) with met / not met / no data, firing
+  alerts (`config/alerts.yaml`), latest result of each evaluation kind. A node over its latency budget logs a
+  warning. The three config files are validated at start-up, together with the rest of the configuration
+  (cost-model tasks exist in `config/models.yaml`, latency budgets name real graph nodes).
+- `POST /runs/estimate` validates the profile and overrides exactly like `POST /runs` (one shared check).
+- Bundled UI: a **Quick check** button next to Analyze, and the triage decision (write the application / skip) in
+  the banner when a quick run pauses.

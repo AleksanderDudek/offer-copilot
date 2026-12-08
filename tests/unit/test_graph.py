@@ -417,3 +417,49 @@ def test_checkpoint_serde_allows_every_model_in_the_state() -> None:
         f"{c.__module__}.{c.__name__}" for c in seen if (c.__module__, c.__name__) not in allowed_classes()
     )
     assert not missing, f"add to app/graph/checkpoint.py STATE_CLASSES: {missing}"
+
+
+async def start_quick(
+    tools: FakeTools, thread: str = "q1", **options: Any
+) -> tuple[Any, dict[str, Any], dict[str, Any]]:
+    graph = build_graph(InMemorySaver(serde=make_serde()))
+    config = {"configurable": {"thread_id": thread}, "recursion_limit": 40}
+    state = {"run_id": thread, "input": URL, "mode": "quick", "options": options}
+    out = await graph.ainvoke(state, config, context=GraphContext(tools=tools))
+    return graph, config, out
+
+
+async def test_quick_mode_pauses_for_triage_then_drafts(script: Script) -> None:
+    tools = FakeTools()
+    graph, config, out = await start_quick(tools)
+    snapshot = await graph.aget_state(config)
+    assert snapshot.next == ("triage",)
+    payload = snapshot.interrupts[0].value
+    assert payload["type"] == "triage" and payload["actions"] == ["draft", "stop"]
+    assert payload["match"]["overall_score"] == out["match"].overall_score
+    assert "Rust" in payload["match"]["missing_required"]
+    assert {u.task for u in out["usage"]} == {"offer_extraction", "matching"}  # no writing or review yet
+    calls_before = len(tools.calls)
+
+    out = await resume(graph, config, tools, {"action": "draft"})
+    snapshot = await graph.aget_state(config)
+    assert snapshot.next == ("human_approval",)
+    assert {u.task for u in out["usage"]} == {"offer_extraction", "matching", "writing", "review"}
+    # the offer is not fetched or matched again
+    assert not [c for c in tools.calls[calls_before:] if c[1] in ("fetch_offer", "graph_search")]
+
+
+async def test_quick_mode_stop_ends_the_run(script: Script) -> None:
+    tools = FakeTools()
+    graph, config, _ = await start_quick(tools, thread="q2")
+    out = await resume(graph, config, tools, {"action": "stop"})
+    snapshot = await graph.aget_state(config)
+    assert snapshot.next == () and out["decision"] == "stop" and out["approved"] is False
+    assert "draft" not in out and tools.saved == []
+
+
+async def test_auto_triage_and_full_mode_skip_the_pause(script: Script) -> None:
+    graph, config, _ = await start_quick(FakeTools(), thread="q3", auto_triage="draft")
+    assert (await graph.aget_state(config)).next == ("human_approval",)
+    graph, config, _ = await start(URL, FakeTools(), thread="f1")
+    assert (await graph.aget_state(config)).next == ("human_approval",)

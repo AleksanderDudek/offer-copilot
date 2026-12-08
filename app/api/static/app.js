@@ -138,17 +138,17 @@ function resetRun() {
   for (const id of ["#offerCard", "#matchCard", "#draftCard"]) $(id).classList.add("hidden");
   $("#emptyState").classList.add("hidden");
 }
-async function startRun() {
+async function startRun(mode = "full") {
   const input = $("#input").value.trim();
   if (!input) { $("#input").focus(); return; }
   const overrides = Object.fromEntries($$("#overrides input").filter((i) => i.value.trim()).map((i) => [i.name, i.value.trim()]));
-  $("#go").disabled = true;
+  $("#go").disabled = $("#quick").disabled = true;
   try {
     const r = await api("/runs", { method: "POST", body: JSON.stringify({
-      input, model_profile: $("#profile").value || null, model_overrides: overrides, options: { retrieval_mode: $("#retrieval").value } }) });
+      input, mode, model_profile: $("#profile").value || null, model_overrides: overrides, options: { retrieval_mode: $("#retrieval").value } }) });
     resetRun(); setRun(r.run_id); openStream(0);
   } catch (e) { banner("bad", h("b", {}, "Could not start: "), e.message); }
-  finally { $("#go").disabled = false; }
+  finally { $("#go").disabled = $("#quick").disabled = false; }
 }
 function setRun(id) { ui.runId = id; $("#runIdLabel").textContent = id ? `run ${id}` : ""; history.replaceState(null, "", id ? `#run=${id}` : "#"); }
 
@@ -180,11 +180,12 @@ function openStream(after) {
   ui.es?.close();
   const es = new EventSource(`/runs/${ui.runId}/events?after=${after}`);
   ui.es = es;
-  for (const type of ["node_started", "node_finished", "tool_called", "llm_called", "llm_fallback", "awaiting_approval", "done", "error"]) {
+  const rest = ["awaiting_triage", "awaiting_approval", "done", "error"];  // the server ends the stream after these
+  for (const type of ["node_started", "node_finished", "tool_called", "llm_called", "llm_fallback", ...rest]) {
     es.addEventListener(type, (ev) => {
       const d = JSON.parse(ev.data);
       applyEvent(type, d, true);
-      if (["awaiting_approval", "done", "error"].includes(type)) { es.close(); refresh(); }
+      if (rest.includes(type)) { es.close(); refresh(); }
     });
   }
 }
@@ -214,6 +215,10 @@ function renderRun(run) {
   } else if (run.status === "done") {
     banner("ok", h("b", {}, "Saved to your applications. "), h("a", { href: "#", onclick: (e) => { e.preventDefault(); showView("applications"); } }, "Open the tracker →"));
   } else if (run.status === "rejected") banner("info", "Rejected — nothing was saved.");
+  else if (run.status === "stopped") banner("info", "Skipped — no application was written for this offer.");
+  else if (run.status === "awaiting_triage") banner("warn", h("b", {}, "Quick check done. "), "Write the application for this offer? ",
+    h("button", { class: "btn primary", onclick: () => triage("draft") }, "Write the application"), " ",
+    h("button", { class: "btn", onclick: () => triage("stop") }, "Skip this offer"));
   else if (run.status === "awaiting_approval") banner("warn", h("b", {}, "Your turn. "), "Review the CV and the message, edit them if needed, then approve, ask for changes or reject.");
   else banner();
   $("#emptyState").classList.toggle("hidden", !!run.offer || run.status !== "running");
@@ -296,6 +301,14 @@ async function decide(action, extra = {}) {
     toast(action === "approve" ? "Saving…" : action === "revise" ? "Sent to the writer" : "Rejected");
   } catch (e) { banner("bad", e.message); $$("#approvalActions button").forEach((b) => (b.disabled = false)); }
 }
+async function triage(action) {
+  $$("#banner button").forEach((b) => (b.disabled = true));
+  try {
+    await api(`/runs/${ui.runId}/resume`, { method: "POST", body: JSON.stringify({ action }) });
+    banner(); openStream(ui.seq);
+    toast(action === "draft" ? "Writing the application" : "Skipped");
+  } catch (e) { banner("bad", e.message); }
+}
 async function retryRun() {
   try { await api(`/runs/${ui.runId}/retry`, { method: "POST" }); banner(); openStream(ui.seq); }
   catch (e) { toast(e.message); }
@@ -337,7 +350,8 @@ function showView(v) {
 
 // ---------- wiring ----------
 $$("nav button").forEach((b) => b.addEventListener("click", () => showView(b.dataset.view)));
-$("#go").addEventListener("click", startRun);
+$("#go").addEventListener("click", () => startRun("full"));
+$("#quick").addEventListener("click", () => startRun("quick"));
 $("#input").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) startRun(); });
 $("#profile").addEventListener("change", () => loadModels($("#profile").value));
 $$("#draftTabs button").forEach((b) => b.addEventListener("click", () => {

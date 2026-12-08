@@ -15,6 +15,7 @@ from agentkit.context import redaction_scope
 from agentkit.tracing import emit, node_scope, span
 from app.graph.state import GraphContext, OfferState
 from app.guardrails import Pseudonymizer, get_guardrails_config, record_events
+from app.slo import node_budget_ms
 
 log = logging.getLogger(__name__)
 
@@ -58,6 +59,9 @@ def traced(name: str) -> Callable[[Node], Node]:
                 redaction,
             ):
                 emit("node_started", {"node": name})
+                budget_ms = node_budget_ms(
+                    name
+                )  # before the node runs: a config problem cannot lose its usage
                 started = time.monotonic()
                 try:
                     update = await fn(state, runtime)
@@ -80,11 +84,18 @@ def traced(name: str) -> Callable[[Node], Node]:
                 if update.get("error"):
                     sp.set_attribute("langfuse.observation.level", "WARNING")
                     sp.set_attribute("langfuse.observation.status_message", str(update["error"])[:300])
+                elapsed_ms = int((time.monotonic() - started) * 1000)
+                if budget_ms and elapsed_ms > budget_ms:
+                    log.warning(
+                        "node over latency budget",
+                        extra={"node": name, "ms": elapsed_ms, "budget_ms": budget_ms},
+                    )
+                    sp.set_attribute("slo.over_budget", True)
                 emit(
                     "node_finished",
                     {
                         "node": name,
-                        "ms": int((time.monotonic() - started) * 1000),
+                        "ms": elapsed_ms,
                         "cost_usd": round(cost, 6),
                         "error": update.get("error"),
                         "summary": summarize(name, update),

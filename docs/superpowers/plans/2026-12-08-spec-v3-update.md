@@ -128,9 +128,10 @@ Each phase: write `specs/NNN-*/` → tests first → implementation → gates �
 ### P8 — API + UX backend (v3 stage 11)
 - [x] `app/services/` (runs, uploads, applications, profile, retention; metrics → spec 008); routes split by area. (spec 007)
 - [x] Auth (`Authenticator`: API keys / local-only), rate limiting (Redis or memory), upload limits. (spec 007)
-- [ ] `/uploads`, `file_ref` runs, `/profile/documents` CRUD + rebuild progress, `DELETE /profile`, `DELETE /runs/{id}`, retention sweep ✅ (spec 007); remaining (spec 008): quick-check mode + `triage` node + `draft`/`stop` actions, `/runs/estimate`, `draft_delta` streaming (ephemeral events), `/metrics/summary` (+ SLO/alerts from `config/slo.yaml`, `config/alerts.yaml`).
-- [ ] Redis cache in mcp-profile-kb and mcp-offers; parallel batched matching with per-provider concurrency.
-- [ ] GraphQL (Strawberry): queries, mutations, `runEvents` subscription, DataLoaders, depth limit; contract tests REST ≡ GraphQL.
+- [x] `/uploads`, `file_ref` runs, `/profile/documents` CRUD + rebuild progress, `DELETE /profile`, `DELETE /runs/{id}`, retention sweep (spec 007); quick-check mode + `triage` node + `draft`/`stop` actions, `/runs/estimate`, `/metrics/summary` + SLO/alerts (spec 008).
+- [ ] `draft_delta` streaming (ephemeral events) (spec 009).
+- [ ] Redis cache in mcp-profile-kb and mcp-offers; parallel batched matching with per-provider concurrency (spec 009).
+- [ ] GraphQL (Strawberry) (spec 010): queries, mutations, `runEvents` subscription, DataLoaders, depth limit; contract tests REST ≡ GraphQL.
 
 ### P9 — Next.js frontend (v3 stage 12)
 - [ ] `web/` app: new run (URL/text/file, quick/full, profile + estimate, overrides), run view (timeline, match, live draft, editor, approval/triage), history, tracker, profile, dashboard; OpenAPI client; a11y; print view.

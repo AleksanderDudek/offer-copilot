@@ -24,7 +24,7 @@ from psycopg_pool import AsyncConnectionPool
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from agentkit.llm import BudgetExceededError, budget_scope, summarize_usage
-from agentkit.llm.capabilities import errors, has_credentials, validate_models_config
+from agentkit.llm.capabilities import has_credentials
 from agentkit.llm.config import ConfigError, get_models_config, split_model_id
 from agentkit.llm.registry import resolve_profile
 from agentkit.llm.usage import RunBudget
@@ -36,12 +36,15 @@ from app.graph.state import GraphContext
 from app.mcp_client import ToolGateway
 from app.retention import delete_run
 from app.services.errors import ConflictError, InvalidInputError, NotFoundError
+from app.services.model_choice import check_model_choice
 from app.services.uploads import UploadService
 
 log = logging.getLogger(__name__)
 
-REST_EVENTS = frozenset({"awaiting_approval", "done", "error"})
-RunStatus = Literal["running", "awaiting_approval", "done", "rejected", "error"]
+REST_EVENTS = frozenset({"awaiting_triage", "awaiting_approval", "done", "error"})
+RunStatus = Literal["running", "awaiting_triage", "awaiting_approval", "done", "rejected", "stopped", "error"]
+# Which resume actions fit which pause (quick check: triage; every run: approval).
+PAUSE_ACTIONS = {"awaiting_triage": ("draft", "stop"), "awaiting_approval": ("approve", "reject", "revise")}
 
 
 class RunOptions(BaseModel):
@@ -57,6 +60,10 @@ class RunRequest(BaseModel):
     file_ref: str | None = Field(
         default=None, max_length=64, description="An uploaded offer file (POST /uploads)."
     )
+    mode: Literal["full", "quick"] = Field(
+        default="full",
+        description="quick: analysis + match, then pause (`awaiting_triage`) for `draft` or `stop`; full: everything",
+    )
     model_profile: str | None = None
     model_overrides: dict[str, str] = Field(default_factory=dict)
     options: RunOptions = Field(default_factory=RunOptions)
@@ -70,7 +77,7 @@ class RunRequest(BaseModel):
 
 class ResumeRequest(BaseModel):
     approved: bool | None = None
-    action: Literal["approve", "reject", "revise"] | None = None
+    action: Literal["approve", "reject", "revise", "draft", "stop"] | None = None
     edits: dict[str, str] = Field(default_factory=dict)
     feedback: str | None = Field(default=None, max_length=4000)
 
@@ -148,11 +155,7 @@ class RunManager:
 
     def validate_models(self, profile: str | None, overrides: dict[str, str]) -> None:
         cfg = get_models_config()
-        active = resolve_profile(profile)
-        issues = validate_models_config(cfg, profile=active, overrides=overrides)
-        errs = errors(issues)
-        if errs:
-            raise ConfigError("; ".join(f"{i.task or '-'} / {i.model or '-'}: {i.message}" for i in errs))
+        active = check_model_choice(profile, overrides)
         # A task whose primary model and every fallback lack credentials would fail mid-run: refuse up front.
         tasks = cfg.effective_tasks(active, overrides)
         for name in self.RUN_TASKS:
@@ -187,11 +190,12 @@ class RunManager:
         run_id = uuid.uuid4().hex[:16]
         async with self.pool.connection() as conn, conn.transaction():
             await conn.execute(
-                """INSERT INTO runs (id, input, status, model_profile, model_overrides, options, file_ref)
-                   VALUES (%s, %s, 'running', %s, %s, %s, %s)""",
+                """INSERT INTO runs (id, input, status, mode, model_profile, model_overrides, options, file_ref)
+                   VALUES (%s, %s, 'running', %s, %s, %s, %s, %s)""",
                 (
                     run_id,
                     display,  # a file run shows its file name in lists
+                    req.mode,
                     req.model_profile,
                     Jsonb(req.model_overrides),
                     Jsonb(req.options.model_dump()),
@@ -208,6 +212,7 @@ class RunManager:
                     run_id=run_id,
                     details={
                         "input_kind": kind,
+                        "mode": req.mode,
                         "model_profile": req.model_profile,
                         "overridden_tasks": sorted(req.model_overrides),
                     },
@@ -217,6 +222,7 @@ class RunManager:
             "run_id": run_id,
             "input": req.input or "",
             "file_ref": req.file_ref,
+            "mode": req.mode,
             "model_overrides": req.model_overrides,
             "model_profile": req.model_profile,
             "options": req.options.model_dump(exclude_none=True),
@@ -255,9 +261,15 @@ class RunManager:
     async def resume(self, run_id: str, req: ResumeRequest) -> None:
         await self._await_idle(run_id)
         row = await self.get_row(run_id)
-        if row["status"] != "awaiting_approval":
-            raise RunConflictError(f"run is {row['status']}, not awaiting approval")
+        allowed = PAUSE_ACTIONS.get(row["status"])
+        if allowed is None:
+            raise RunConflictError(f"run is {row['status']}, not waiting for a decision")
         payload = req.payload()
+        if payload["action"] not in allowed:
+            what = "triage" if row["status"] == "awaiting_triage" else "approval"
+            raise RunConflictError(
+                f"the run is waiting for {what}: send action {' or '.join(allowed)} (not {payload['action']})"
+            )
         await self._restart(run_id, Command(resume=payload), row)
         await record_on(
             self.pool,
@@ -386,17 +398,21 @@ class RunManager:
                 snapshot = await self.graph.aget_state(config)
                 values = snapshot.values
                 if snapshot.interrupts:
-                    status = "awaiting_approval"
-                    terminal = ("awaiting_approval", snapshot.interrupts[0].value)
+                    pause = snapshot.interrupts[0].value
+                    triage = isinstance(pause, dict) and pause.get("type") == "triage"
+                    status = "awaiting_triage" if triage else "awaiting_approval"
+                    terminal = (status, pause)
                 elif values.get("error"):
                     error = values["error"]
                     terminal = ("error", {"message": error, "recoverable": False})
                 else:
-                    status = "done" if values.get("approved") else "rejected"
+                    stopped = values.get("decision") == "stop"
+                    status = "done" if values.get("approved") else "stopped" if stopped else "rejected"
                     terminal = (
                         "done",
                         {
                             "approved": bool(values.get("approved")),
+                            "stopped": stopped,
                             "application_id": values.get("application_id"),
                             "cost": summarize_usage(values.get("usage", []))["total"],
                         },
@@ -573,6 +589,7 @@ class RunManager:
             "updated_at": row["updated_at"].isoformat(),
             "input": row["input"],
             "file_ref": row.get("file_ref"),
+            "mode": row.get("mode", "full"),
             "model_profile": row["model_profile"],
             "model_overrides": row["model_overrides"],
             "options": row["options"],
@@ -597,7 +614,7 @@ class RunManager:
     async def list(self, limit: int = 30) -> list[dict[str, Any]]:
         async with self.pool.connection() as conn:
             cur = await conn.execute(
-                """SELECT id AS run_id, status, title, company, match_score, cost_usd, error, created_at,
+                """SELECT id AS run_id, status, mode, title, company, match_score, cost_usd, error, created_at,
                           left(input, 140) AS input, file_ref
                    FROM runs ORDER BY created_at DESC LIMIT %s""",
                 (limit,),

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from app.api.routes import admin, applications, profile, runs, system, uploads
+from app.api.routes import admin, applications, metrics, profile, runs, system, uploads
 from app.api.routes.system import STATIC, knowledge_base_health
 
 __all__ = ["STATIC", "knowledge_base_health", "router"]
@@ -18,6 +18,7 @@ for module_router in (
     uploads.router,
     applications.router,
     profile.router,
+    metrics.router,
     admin.router,
 ):
     router.include_router(module_router)

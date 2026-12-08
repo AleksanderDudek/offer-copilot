@@ -19,15 +19,17 @@ not contact data, so name placeholders are always restored — "Dear Ms Nowak" s
 
 from __future__ import annotations
 
+import contextlib
 import importlib
 import re
 from collections import Counter
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
 
-from app.guardrails.config import PiiConfig, PiiKind, PresidioConfig
+from agentkit.context import redaction_scope
+from app.guardrails.config import PiiConfig, PiiKind, PresidioConfig, get_guardrails_config
 from app.models.schemas import GuardrailEvent
 
 _EMAIL = re.compile(r"(?<![\w.+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?![\w-])")
@@ -290,3 +292,21 @@ def foreign_contacts(texts: Sequence[str], own_sources: Sequence[str]) -> list[t
                 seen.add(key)
                 out.append((k, v))
     return out
+
+
+@contextlib.contextmanager
+def pii_scope(foreign_sources: Sequence[str] = ()) -> Iterator[Pseudonymizer | None]:
+    """Pseudonymise personal data in every model call made inside the block, for providers not in
+    ``pii.skip_providers`` (config/guardrails.yaml, ADR 0007), and restore it in their answers.
+
+    Graph nodes get this from ``traced``; code that calls a model outside a run (the knowledge-graph build, the
+    evaluation judge) opens it around each call, so a placeholder never outlives the call that restores it.
+    ``foreign_sources``: texts whose contact details belong to someone else (the offer). Yields the pseudonymiser,
+    or ``None`` when ``pii.enabled`` is off."""
+    pii = get_guardrails_config().pii
+    if not pii.enabled:
+        yield None
+        return
+    pseudo = Pseudonymizer(pii, foreign_sources=foreign_sources)
+    with redaction_scope(pseudo, pii.skip_providers):
+        yield pseudo

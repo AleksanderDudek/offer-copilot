@@ -29,6 +29,7 @@ from app.config import ROOT, get_settings
 from app.graph.builder import build_graph
 from app.graph.checkpoint import make_serde
 from app.graph.state import GraphContext
+from app.guardrails.pii import pii_scope
 from app.mcp_client import MCPToolGateway, connections_from_settings
 from app.models.schemas import MatchReport, UsageRecord
 from kg.taxonomy import Taxonomy, load_taxonomy, norm
@@ -168,12 +169,15 @@ async def judge_grounding(
 ) -> tuple[float | None, list[dict[str, Any]], list[UsageRecord]]:
     if not cv.strip():
         return None, [], []
-    res = await get_structured("judge", JudgeVerdict, overrides=overrides, profile=profile).ainvoke(
-        lambda provider: [
-            SystemMessage(content=load_prompt("judge", provider)),
-            HumanMessage(content=f"<source_material>\n{sources}\n</source_material>\n\n<cv>\n{cv}\n</cv>"),
-        ]
-    )
+    with pii_scope():  # the CV and its sources are the candidate's personal data
+        res = await get_structured("judge", JudgeVerdict, overrides=overrides, profile=profile).ainvoke(
+            lambda provider: [
+                SystemMessage(content=load_prompt("judge", provider)),
+                HumanMessage(
+                    content=f"<source_material>\n{sources}\n</source_material>\n\n<cv>\n{cv}\n</cv>"
+                ),
+            ]
+        )
     claims = res.value.claims
     score = sum(c.supported for c in claims) / len(claims) if claims else None
     return score, [c.model_dump() for c in claims if not c.supported], res.usage

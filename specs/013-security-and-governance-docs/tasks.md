@@ -3,7 +3,7 @@
 Starts after spec 012 is complete (stage 13 green and committed). One task at a time: test first, then code, then
 tick the box and commit.
 
-- [ ] **T1** — PII scope outside a run · AC8 · `app/guardrails/pii.py::pii_scope`, used by `traced`, `kg/extract.py`,
+- [x] **T1** — PII scope outside a run · AC8 · `app/guardrails/pii.py::pii_scope`, used by `traced`, `kg/extract.py`,
   `kg/build.py`, `evals/common.py` · test: `tests/unit/test_guardrails.py` (each of the four tasks: placeholders in
   the fake model's prompt, originals in the result; a skipped provider gets the text as is; `traced` unchanged) ·
   evals: graph ablation and injection (kg and guardrails changed)

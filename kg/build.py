@@ -22,6 +22,7 @@ from agentkit.llm.embeddings import Embedder
 from agentkit.llm.structured import get_structured, get_text
 from agentkit.prompts import load_prompt
 from agentkit.tracing import safe_extra
+from app.guardrails.pii import pii_scope
 from app.models.schemas import UsageRecord
 from kg import communities as comm
 from kg.extract import ChunkInput, Extractor, LLMExtractor, RuleExtractor
@@ -66,12 +67,13 @@ def llm_decider(repo: KGRepository, usage: list[UsageRecord], profile: str | Non
         cached = await repo.resolution(key)
         if cached is not None:
             return cached[0], cached[1] or a
-        res = await get_structured("entity_resolution", ResolutionDecision, profile=profile).ainvoke(
-            lambda provider: [
-                SystemMessage(content=load_prompt("entity_resolution", provider)),
-                HumanMessage(content=f"Entity kind: {group}\nName A: {a}\nName B: {b}"),
-            ]
-        )
+        with pii_scope():
+            res = await get_structured("entity_resolution", ResolutionDecision, profile=profile).ainvoke(
+                lambda provider: [
+                    SystemMessage(content=load_prompt("entity_resolution", provider)),
+                    HumanMessage(content=f"Entity kind: {group}\nName A: {a}\nName B: {b}"),
+                ]
+            )
         usage.extend(res.usage)
         await repo.save_resolution(key, res.value.same, res.value.canonical_name)
         return res.value.same, res.value.canonical_name or a
@@ -88,14 +90,18 @@ def llm_summarizer(usage: list[UsageRecord], profile: str | None = None) -> comm
         edges = [
             f"- {names[r.src]} {r.type} {names[r.dst]}" for r in rels if r.src in names and r.dst in names
         ]
-        res = await get_text("community_summary", profile=profile).ainvoke(
-            lambda provider: [
-                SystemMessage(content=load_prompt("community_summary", provider)),
-                HumanMessage(
-                    content="Entities:\n" + "\n".join(lines[:60]) + "\n\nRelations:\n" + "\n".join(edges[:80])
-                ),
-            ]
-        )
+        with pii_scope():
+            res = await get_text("community_summary", profile=profile).ainvoke(
+                lambda provider: [
+                    SystemMessage(content=load_prompt("community_summary", provider)),
+                    HumanMessage(
+                        content="Entities:\n"
+                        + "\n".join(lines[:60])
+                        + "\n\nRelations:\n"
+                        + "\n".join(edges[:80])
+                    ),
+                ]
+            )
         usage.extend(res.usage)
         title, summary = "", res.value.strip()
         for line in res.value.splitlines():

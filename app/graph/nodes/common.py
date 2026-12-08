@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
 import functools
 import logging
 import time
@@ -11,10 +10,9 @@ from typing import Any, Protocol
 
 from langgraph.runtime import Runtime
 
-from agentkit.context import redaction_scope
 from agentkit.tracing import emit, node_scope, span
 from app.graph.state import GraphContext, OfferState
-from app.guardrails import Pseudonymizer, get_guardrails_config, record_events
+from app.guardrails import pii_scope, record_events
 from app.slo import node_budget_ms
 
 log = logging.getLogger(__name__)
@@ -46,17 +44,14 @@ def traced(name: str) -> Callable[[Node], Node]:
     def deco(fn: Node) -> Node:
         @functools.wraps(fn)
         async def wrapper(state: OfferState, runtime: Runtime[GraphContext]) -> dict[str, Any]:
-            pii = get_guardrails_config().pii
             # contact details in the offer are someone else's in every node, not only inside <untrusted_offer>
             offer_text = state.get("offer_text") or (
                 state.get("input", "") if state.get("input_kind") == "text" else ""
             )
-            pseudo = Pseudonymizer(pii, foreign_sources=[offer_text]) if pii.enabled else None
-            redaction = redaction_scope(pseudo, pii.skip_providers) if pseudo else contextlib.nullcontext()
             with (
                 node_scope(name),
                 span(f"node:{name}", kind="agent", attributes={"node": name}) as sp,
-                redaction,
+                pii_scope([offer_text]) as pseudo,
             ):
                 emit("node_started", {"node": name})
                 budget_ms = node_budget_ms(

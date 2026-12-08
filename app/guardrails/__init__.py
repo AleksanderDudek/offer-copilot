@@ -15,7 +15,7 @@ from opentelemetry import trace
 from agentkit.tracing import emit
 from app.guardrails.config import GuardrailsConfig, get_guardrails_config, load_guardrails_config
 from app.guardrails.injection import InjectionReport, Screening, scan, screen_offer
-from app.guardrails.pii import Pseudonymizer, foreign_contacts, mask
+from app.guardrails.pii import Pseudonymizer, foreign_contacts, mask, pii_scope
 from app.models.schemas import GuardrailEvent
 
 log = logging.getLogger(__name__)
@@ -29,6 +29,7 @@ __all__ = [
     "get_guardrails_config",
     "load_guardrails_config",
     "mask",
+    "pii_scope",
     "record_events",
     "scan",
     "screen_offer",

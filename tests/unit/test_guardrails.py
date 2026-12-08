@@ -3,23 +3,39 @@
 from __future__ import annotations
 
 import re
+import uuid
 from typing import Any
 
 import pytest
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 
 from agentkit.context import redaction_scope, wrap_untrusted
-from agentkit.context.redaction import redact_messages
+from agentkit.context.redaction import redact_messages, redactor_for
 from agentkit.llm import get_structured, get_text
+from agentkit.llm.config import load_models_config
 from agentkit.llm.fake import FakeChatModel
 from agentkit.tracing import bind_emitter
+from app.config import ROOT
 from app.graph.nodes.offer_analyst import OfferSource, offer_agent
 from app.graph.nodes.reviewer import contact_check
 from app.guardrails.config import InjectionConfig, PiiConfig, load_guardrails_config
 from app.guardrails.injection import REMOVED, neutralize, sanitize, scan, screen_offer
 from app.guardrails.pii import REMOVED as CONTACT_REMOVED
-from app.guardrails.pii import Pseudonymizer, find_contacts, foreign_contacts, mask, presidio_names
+from app.guardrails.pii import (
+    Pseudonymizer,
+    find_contacts,
+    foreign_contacts,
+    mask,
+    pii_scope,
+    presidio_names,
+)
 from app.models.schemas import Draft, Evidence, InjectionVerdict, OfferSpec
+from evals.common import ClaimVerdict, JudgeVerdict, judge_grounding
+from kg.build import llm_decider, llm_summarizer
+from kg.extract import ChunkInput, LLMExtractor
+from kg.resolve import Entity
+from kg.schema import ExtractedEntity, ExtractionResult, ResolutionDecision
+from kg.taxonomy import load_taxonomy
 from tests.graph_fakes import Script
 
 PESEL = "44051401359"
@@ -98,6 +114,85 @@ async def test_model_layer_redacts_untrusted_providers(fakes: dict[str, FakeChat
     with redaction_scope(Pseudonymizer(PiiConfig()), skip_providers=["fake"]):  # trusted provider: as is
         await get_text("writing").ainvoke(msgs)
     assert "ala@example.com" in human(fakes["primary"])
+
+
+def test_shipped_policy_trusts_only_self_hosted_providers() -> None:
+    """Constitution: personal data reaches a provider without pseudonymisation only for local inference (Ollama,
+    vLLM) or the customer's own Azure tenant. The shipped file and the code's default say exactly that, and each name
+    is a provider config/models.yaml defines (a renamed provider would silently get raw data otherwise)."""
+    shipped = load_guardrails_config(ROOT / "config" / "guardrails.yaml").pii
+    assert shipped.enabled
+    assert sorted(shipped.skip_providers) == ["azure", "ollama", "vllm"]
+    assert sorted(PiiConfig().skip_providers) == sorted(shipped.skip_providers)
+    providers = load_models_config(ROOT / "config" / "models.yaml").providers
+    assert set(shipped.skip_providers) <= set(providers)
+
+
+class _Resolutions:
+    """The two methods of KGRepository that ``llm_decider`` uses, in memory."""
+
+    def __init__(self) -> None:
+        self.saved: dict[str, tuple[bool, str]] = {}
+
+    async def resolution(self, key: str) -> tuple[bool, str] | None:
+        return self.saved.get(key)
+
+    async def save_resolution(self, key: str, same: bool, name: str) -> None:
+        self.saved[key] = (same, name)
+
+
+async def test_calls_outside_a_run_are_pseudonymised(fakes: dict[str, FakeChatModel]) -> None:
+    """specs/013 AC8: the knowledge-graph build and the evaluation judge call models outside a graph node, so they
+    open the same PII scope a node does: the provider sees placeholders, the caller gets the original back."""
+    email, phone = "ala.nowak@example.com", "+48 600 700 800"
+    profile_text = f"Led the Support Copilot team. Contact: {email}, {phone}."
+
+    def responder(msgs: list[BaseMessage], schema: Any, tools: Any) -> Any:
+        if schema is ExtractionResult:
+            return ExtractionResult(
+                entities=[
+                    ExtractedEntity(name="Support Copilot", type="Project", description="Contact [EMAIL_1]")
+                ]
+            )
+        if schema is ResolutionDecision:
+            return ResolutionDecision(same=True, canonical_name="Copilot ([EMAIL_1])", reason="same project")
+        if schema is JudgeVerdict:
+            return JudgeVerdict(claims=[ClaimVerdict(claim="Reach me at [EMAIL_1]", supported=True)])
+        return "Projects led by [EMAIL_1]"
+
+    fakes["primary"].responder = fakes["backup"].responder = responder  # the judge runs on fake:backup
+    taxonomy = load_taxonomy(ROOT / "data" / "taxonomy" / "skills.yaml")
+    chunk = ChunkInput(chunk_id="c1", heading="Experience", text=profile_text, doc_title="cv")
+    extracted = await LLMExtractor(taxonomy).extract(chunk)
+    assert email not in human(fakes["primary"]) and phone not in human(fakes["primary"])
+    assert "[EMAIL_1]" in human(fakes["primary"])
+    assert extracted.result.entities[0].description == f"Contact {email}"
+
+    usage: list[Any] = []
+    same, name = await llm_decider(_Resolutions(), usage)("Project", f"Copilot {email}", "Support Copilot")  # type: ignore[arg-type]
+    assert email not in human(fakes["primary"]) and (same, name) == (True, f"Copilot ({email})")
+
+    member = Entity(id=uuid.uuid4(), type="Project", name="Support Copilot", canonical_name="Support Copilot",
+                    description=profile_text)  # fmt: skip
+    _, summary = await llm_summarizer(usage)([member], [])
+    assert email not in human(fakes["primary"]) and email in summary
+
+    score, _, _ = await judge_grounding(f"Reach me at {email}", profile_text, profile=None, overrides=None)
+    assert email not in human(fakes["backup"]) and phone not in human(fakes["backup"]) and score == 1.0
+
+
+def test_pii_scope_leaves_trusted_providers_and_a_disabled_policy_alone(
+    fakes: dict[str, FakeChatModel], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with pii_scope() as pseudo:
+        assert pseudo is not None and redactor_for("fake") is pseudo
+        assert redactor_for("ollama") is None  # self-hosted: sent as is
+    assert redactor_for("fake") is None  # nothing outlives the block
+    off = load_guardrails_config(ROOT / "config" / "guardrails.yaml")
+    off.pii.enabled = False
+    monkeypatch.setattr("app.guardrails.pii.get_guardrails_config", lambda: off)
+    with pii_scope() as pseudo:
+        assert pseudo is None and redactor_for("fake") is None
 
 
 async def test_task_agent_prompt_is_redacted(fakes: dict[str, FakeChatModel]) -> None:

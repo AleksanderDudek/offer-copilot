@@ -19,6 +19,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 
 from agentkit.llm.structured import get_structured
 from agentkit.prompts import load_prompt
+from app.guardrails.pii import pii_scope
 from app.models.schemas import UsageRecord
 from kg.schema import ExtractedEntity, ExtractedRelation, ExtractionResult
 from kg.taxonomy import Taxonomy
@@ -73,7 +74,10 @@ class LLMExtractor:
                 ),
             ]
 
-        res = await get_structured("kg_extraction", ExtractionResult, profile=self.profile).ainvoke(messages)
+        with pii_scope():  # the profile is personal data; a node gets this from `traced`
+            res = await get_structured("kg_extraction", ExtractionResult, profile=self.profile).ainvoke(
+                messages
+            )
         return ExtractOutput(result=_add_mentions(res.value, chunk, self.taxonomy), usage=res.usage)
 
 

@@ -30,6 +30,24 @@ spec:
       securityContext:
         {{- include "oc.podSecurity" (dict "uid" 1000 "gid" 1000) | nindent 8 }}
       terminationGracePeriodSeconds: {{ .Values.api.terminationGracePeriodSeconds }}
+      initContainers:
+        # The schema first, once per rollout: scripts/migrate.py takes an advisory lock and is idempotent. Every
+        # other container runs with APPLY_MIGRATIONS=false.
+        - name: migrate
+          image: {{ include "oc.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["python", "scripts/migrate.py"]
+          securityContext:
+            {{- include "oc.containerSecurity" . | nindent 12 }}
+          env:
+            - name: LOG_JSON
+              value: "true"
+            {{- include "oc.secretEnv" (dict "ctx" . "keys" (list "DATABASE_URL")) | trim | nindent 12 }}
+          resources:
+            {{- toYaml .Values.api.migrateResources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
       containers:
         - name: api
           image: {{ include "oc.image" . }}

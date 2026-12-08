@@ -1,0 +1,82 @@
+{{- if .Values.evals.enabled }}
+{{- /* Nightly golden smoke set (specs/014 AC7): its own database, MCP over stdio inside the pod, a spend cap. */}}
+{{- $e := .Values.evals }}
+{{- /* everything that reaches the shell line is checked first */}}
+{{- if not (regexMatch "^[a-z0-9_-]+$" $e.profile) }}{{ fail "evals.profile must be a profile name" }}{{ end }}
+{{- $cap := float64 $e.maxCostUsd }}
+{{- if not (gt $cap 0.0) }}{{ fail "evals.maxCostUsd must be a positive number of USD" }}{{ end }}
+{{- $only := list }}
+{{- range $e.only }}
+{{- if not (regexMatch "^[a-z0-9-]+$" .) }}{{ fail (printf "evals.only: %q is not a golden case id" .) }}{{ end }}
+{{- $only = append $only (printf "--only %s" .) }}
+{{- end }}
+{{- if not $only }}{{ fail "evals.only must name at least one golden case" }}{{ end }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "oc.fullname" . }}-evals
+  labels:
+    {{- include "oc.labels" (dict "ctx" . "component" "evals") | nindent 4 }}
+spec:
+  schedule: {{ $e.schedule | quote }}
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0          # a failed run is not retried: each attempt spends model tokens
+      activeDeadlineSeconds: {{ $e.activeDeadlineSeconds }}
+      template:
+        metadata:
+          labels:
+            {{- include "oc.labels" (dict "ctx" . "component" "evals") | nindent 12 }}
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            {{- include "oc.podSecurity" (dict "uid" 1000 "gid" 1000) | nindent 12 }}
+          containers:
+            - name: evals
+              image: {{ include "oc.image" . }}
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              command:
+                - sh
+                - -c
+                - >-
+                  python scripts/migrate.py &&
+                  python scripts/ingest.py &&
+                  python scripts/build_graph.py --extractor rules &&
+                  python evals/run_evals.py --profile {{ $e.profile }} --max-cost {{ $cap }} {{ join " " $only }} &&
+                  python evals/gate.py --require golden-smoke
+              securityContext:
+                {{- include "oc.containerSecurity" . | nindent 16 }}
+              env:
+                {{- include "oc.appEnv" . | trim | nindent 16 }}
+                # the MCP servers run as child processes of this pod, against the same (evals) database
+                - name: MCP_TRANSPORT
+                  value: stdio
+                - name: EVAL_RESULTS_DIR
+                  value: /results
+                # its own database: the Secret's EVAL_DATABASE_URL, never the user's DATABASE_URL
+                - name: DATABASE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ .Values.secrets.existingSecret }}
+                      key: EVAL_DATABASE_URL
+                {{- include "oc.secretEnv" (dict "ctx" . "keys" (list) "optional" .Values.secrets.providerKeys) | trim | nindent 16 }}
+              resources:
+                {{- toYaml $e.resources | nindent 16 }}
+              volumeMounts:
+                {{- include "oc.scratchMounts" . | trim | nindent 16 }}
+                {{- include "oc.configMounts" . | trim | nindent 16 }}
+                - name: results
+                  mountPath: /results
+          volumes:
+            {{- include "oc.scratchVolumes" . | trim | nindent 12 }}
+            {{- include "oc.configVolume" . | trim | nindent 12 }}
+            - name: results
+              emptyDir:
+                sizeLimit: 64Mi
+{{- end }}

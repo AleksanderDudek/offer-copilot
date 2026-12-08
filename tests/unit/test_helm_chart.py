@@ -19,7 +19,14 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 CHART = ROOT / "deploy" / "helm" / "offer-copilot"
-VALUES = {"default": (), "kind": ("values-kind.yaml",), "gke": ("values-gke.yaml",)}
+VALUES = {
+    "default": (),
+    "kind": ("values-kind.yaml",),
+    "gke": ("values-gke.yaml",),
+    "evals": ("values-kind.yaml",),
+}
+# Renderings beyond the values files: "evals" is kind with the nightly evals CronJob switched on
+EXTRA = {"evals": ("--set", "evals.enabled=true")}
 SECRET_KEYS = {
     "DATABASE_URL",
     "MCP_AUTH_TOKEN",
@@ -49,7 +56,7 @@ def _helm(*args: str) -> subprocess.CompletedProcess[str]:
 
 
 def _values_args(name: str) -> list[str]:
-    return [a for f in VALUES[name] for a in ("-f", str(CHART / f))]
+    return [*(a for f in VALUES[name] for a in ("-f", str(CHART / f))), *EXTRA.get(name, ())]
 
 
 @lru_cache(maxsize=32)
@@ -176,7 +183,13 @@ def test_secrets_are_only_referenced(name: str) -> None:
             for e in c.get("env", []):
                 if e["name"] in SECRET_KEYS:
                     ref = e["valueFrom"]["secretKeyRef"]
-                    assert "value" not in e and ref["key"] == e["name"], (doc["metadata"]["name"], e)
+                    # the one renaming: the evals pod's DATABASE_URL is the Secret's EVAL_DATABASE_URL
+                    want = (
+                        "EVAL_DATABASE_URL"
+                        if c["name"] == "evals" and e["name"] == "DATABASE_URL"
+                        else e["name"]
+                    )
+                    assert "value" not in e and ref["key"] == want, (doc["metadata"]["name"], e)
                     assert ref["name"] == "offer-copilot"
 
 
@@ -288,6 +301,13 @@ MCP = {"offers": 8101, "profile-kb": 8102, "tracker": 8103}
 # Env names the chart sets that are not the app's settings: libraries, uvicorn and the Postgres image
 NOT_APP_SETTINGS = {"HF_HOME", "HF_HUB_OFFLINE", "FASTEMBED_CACHE_DIR", "FORWARDED_ALLOW_IPS", "PGDATA"}
 NOT_APP_SETTINGS |= {"POSTGRES_USER", "POSTGRES_DB", "POSTGRES_PASSWORD"}
+# ... and names read by the scripts the jobs run
+READ_BY = {
+    "API_URL": "scripts/k8s_index.py",
+    "INDEX_EXTRACTOR": "scripts/k8s_index.py",
+    "INDEX_TIMEOUT_S": "scripts/k8s_index.py",
+    "EVAL_RESULTS_DIR": "evals/common.py",
+}
 
 
 def app_containers(docs: list[dict[str, Any]]) -> Iterator[tuple[str, dict[str, Any]]]:
@@ -338,15 +358,20 @@ def test_every_env_name_is_a_setting_the_app_reads(name: str) -> None:
 
     fields = {f.upper() for f in (*Settings.model_fields, *AgentkitSettings.model_fields)}
     for where, c in app_containers(render(name)):
-        unknown = {e["name"] for e in c.get("env", [])} - fields - NOT_APP_SETTINGS - SECRET_KEYS
+        unknown = (
+            {e["name"] for e in c.get("env", [])} - fields - NOT_APP_SETTINGS - SECRET_KEYS - set(READ_BY)
+        )
         assert not unknown, (where, unknown)
+    for env_name, reader in READ_BY.items():
+        assert env_name in (ROOT / reader).read_text(), (env_name, reader)
 
 
 @pytest.mark.parametrize("name", VALUES)
 def test_only_the_migration_step_migrates(name: str) -> None:
     for where, c in app_containers(render(name)):
-        if c["name"] != "migrate":
-            assert env_of(c)["APPLY_MIGRATIONS"] == "false", where
+        env = env_of(c)
+        if c["name"] != "migrate" and "DATABASE_URL" in env:
+            assert env["APPLY_MIGRATIONS"] == "false", where
 
 
 def _secret_keys(c: dict[str, Any]) -> set[str]:
@@ -457,7 +482,8 @@ def test_ingress_is_denied_by_default_and_allowed_only_on_the_paths_the_app_uses
     for component, pod in labels.items():
         assert _selects(deny["spec"]["podSelector"], pod), component
     api, outsider = labels["api"], {"app": "debug"}
-    job = {**api, "app.kubernetes.io/component": "index"}  # a pod of the release that is not the API
+    job = labels["index"]  # a pod of the release that is not the API
+    assert _admitted(docs, api, job, 8000)
     assert _admitted(docs, api, outsider, 8000)
     for server, port in MCP.items():
         target = labels[f"mcp-{server}"]
@@ -471,6 +497,9 @@ def test_ingress_is_denied_by_default_and_allowed_only_on_the_paths_the_app_uses
             assert _admitted(docs, labels["postgres"], labels[component], 5432), component
         assert not _admitted(docs, labels["postgres"], outsider, 5432)
         assert not _admitted(docs, labels["postgres"], labels["valkey"], 5432)
+        assert not _admitted(docs, labels["postgres"], job, 5432)
+        if "evals" in labels:
+            assert _admitted(docs, labels["postgres"], labels["evals"], 5432)
 
 
 # ---- AC6: External Secrets ----------------------------------------------------------------------------------
@@ -539,3 +568,86 @@ def test_every_custom_resource_the_chart_renders_has_a_vendored_schema() -> None
             continue
         schema = ROOT / "deploy" / "helm" / "schemas" / group / f"{doc['kind'].lower()}_{version}.json"
         assert schema.is_file(), f"{doc['kind']} ({doc['apiVersion']}): no {schema.relative_to(ROOT)}"
+
+
+# ---- AC7: migrations, the index hook, the evals CronJob -------------------------------------------------------
+
+
+def test_the_api_pod_migrates_before_it_starts() -> None:
+    spec = pod_spec(one(render(), "Deployment", "-api"))
+    (migrate,) = spec["initContainers"]
+    assert migrate["name"] == "migrate" and migrate["command"] == ["python", "scripts/migrate.py"]
+    assert _secret_keys(migrate) == {"DATABASE_URL"}
+    assert "APPLY_MIGRATIONS" not in env_of(migrate)
+
+
+def test_every_script_a_container_runs_exists() -> None:
+    docs = [*render("evals"), *render("gke")]
+    for _, spec in pods(docs):
+        for c in containers(spec):
+            words = " ".join(c.get("command", [])).replace("&&", " ").split()
+            for i, word in enumerate(words[:-1]):
+                if word == "python" and words[i + 1] != "-m":
+                    assert (ROOT / words[i + 1]).is_file(), (c["name"], words[i + 1])
+
+
+def test_the_index_hook_asks_the_api_after_install_and_upgrade() -> None:
+    docs = render()
+    job = one(docs, "Job", "-index")
+    annotations = job["metadata"]["annotations"]
+    assert annotations["helm.sh/hook"] == "post-install,post-upgrade"
+    assert annotations["helm.sh/hook-delete-policy"] == "before-hook-creation"
+    c = pod_spec(job)["containers"][0]
+    assert c["command"] == ["python", "scripts/k8s_index.py"]
+    env = env_of(c)
+    assert env["API_URL"] == f"http://{one(docs, 'Service', '-api')['metadata']['name']}:8000"
+    assert env["INDEX_EXTRACTOR"] == "rules"
+    assert _secret_keys(c) == {"ADMIN_TOKEN"}  # never an API key, never the database
+    assert job["spec"]["activeDeadlineSeconds"] > int(env["INDEX_TIMEOUT_S"])
+    llm = env_of(
+        pod_spec(one(render("default", "--set", "index.extractor=llm"), "Job", "-index"))["containers"][0]
+    )
+    assert llm["INDEX_EXTRACTOR"] == "llm"
+    assert not [d for d in render("default", "--set", "index.enabled=false") if d["kind"] == "Job"]
+
+
+def test_the_evals_cronjob_is_off_by_default() -> None:
+    assert not [d for d in render("kind") if d["kind"] == "CronJob"]
+
+
+def test_the_evals_cronjob_runs_the_smoke_cases_on_its_own_database() -> None:
+    cron = one(render("evals"), "CronJob", "-evals")
+    assert cron["spec"]["concurrencyPolicy"] == "Forbid"
+    assert cron["spec"]["jobTemplate"]["spec"]["backoffLimit"] == 0
+    spec = pod_spec(cron)
+    c = spec["containers"][0]
+    script = c["command"][-1]
+    smoke = yaml.safe_load((ROOT / "evals" / "baseline" / "golden-smoke.json").read_text())
+    assert script.count("--only ") == len(smoke["where"]["meta.only"])
+    for case in smoke["where"]["meta.only"]:
+        assert f"--only {case}" in script
+    assert "--max-cost 1" in script and "--profile cheap" in script
+    env = env_of(c)
+    assert env["MCP_TRANSPORT"] == "stdio"
+    assert env["DATABASE_URL"]["secretKeyRef"]["key"] == "EVAL_DATABASE_URL"
+    assert _secret_keys(c) == {"EVAL_DATABASE_URL", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GOOGLE_API_KEY"}
+    results = next(m for m in c["volumeMounts"] if m["mountPath"] == env["EVAL_RESULTS_DIR"])
+    volumes = {v["name"]: v for v in spec["volumes"]}
+    assert "emptyDir" in volumes[results["name"]]
+
+
+def test_kind_postgres_creates_the_evals_database() -> None:
+    docs = render("kind")
+    init = one(docs, "ConfigMap", "-postgres-init")
+    assert "CREATE DATABASE copilot_evals;" in init["data"]["10-evals-database.sql"]
+    c = pod_spec(one(docs, "StatefulSet", "-postgres"))["containers"][0]
+    assert {m["mountPath"]: m["readOnly"] for m in c["volumeMounts"] if m["name"] == "init"} == {
+        "/docker-entrypoint-initdb.d": True
+    }
+
+
+def test_evals_inputs_cannot_reach_the_shell() -> None:
+    assert "not a golden case id" in render_error(
+        "--set", "evals.enabled=true", "--set", "evals.only[0]=x;rm -rf /"
+    )
+    assert "maxCostUsd" in render_error("--set", "evals.enabled=true", "--set", "evals.maxCostUsd=0")

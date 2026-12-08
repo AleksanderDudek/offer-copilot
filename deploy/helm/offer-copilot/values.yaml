@@ -68,6 +68,19 @@ api:
   resources:
     requests: { cpu: 250m, memory: 768Mi }
     limits: { memory: 2Gi }
+  migrateResources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 256Mi }
+
+# The post-install/post-upgrade hook that asks the API to re-index the profile (scripts/k8s_index.py)
+index:
+  enabled: true
+  # rules: no model calls on an upgrade; auto or llm spend tokens (MAX_COST_PER_REBUILD_USD caps a pass)
+  extractor: rules
+  timeoutSeconds: 900      # also bounds the Job; leave room for a first start that downloads the model
+  resources:
+    requests: { cpu: 25m, memory: 64Mi }
+    limits: { memory: 128Mi }
 
 mcp:
   # One Deployment, Service, HPA and PDB per server; the API is their only client (network policy).
@@ -109,6 +122,7 @@ postgresql:
   enabled: false
   image: pgvector/pgvector:pg16
   database: copilot
+  evalsDatabase: copilot_evals   # created on first start, for the evals CronJob
   user: copilot
   storage: 2Gi
   storageClassName: ""
@@ -147,5 +161,18 @@ externalSecrets:
   keys: [DATABASE_URL, MCP_AUTH_TOKEN, API_KEYS, ADMIN_TOKEN, ANTHROPIC_API_KEY]
 
 evals:
-  # Nightly golden smoke set against its own database (spec 014 T4)
+  # Nightly golden smoke set: real model calls (the Secret's provider keys) against its own database, whose URL
+  # is the Secret's EVAL_DATABASE_URL; the pod never sees the user's DATABASE_URL.
   enabled: false
+  schedule: "17 3 * * *"
+  profile: cheap
+  maxCostUsd: 1
+  # the cases eval-gate runs (evals/baseline/golden-smoke.json)
+  only:
+    - jjit-senior-agentic-ai-engineer-claude
+    - pl-ai-engineer-mid-azure
+    - senior-react-developer
+  activeDeadlineSeconds: 3600
+  resources:
+    requests: { cpu: 250m, memory: 1Gi }
+    limits: { memory: 2Gi }

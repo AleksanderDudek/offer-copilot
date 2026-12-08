@@ -1,6 +1,20 @@
 {{- if .Values.postgresql.enabled }}
 {{- $name := printf "%s-postgres" (include "oc.fullname" .) }}
 {{- $pg := .Values.postgresql }}
+{{- if not (regexMatch "^[a-z_][a-z0-9_]*$" $pg.evalsDatabase) }}
+{{- fail "postgresql.evalsDatabase must be a plain lower-case identifier" }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}-init
+  labels:
+    {{- include "oc.labels" (dict "ctx" . "component" "postgres") | nindent 4 }}
+data:
+  # runs once, when the data directory is initialised: the evals CronJob's own database
+  10-evals-database.sql: |
+    CREATE DATABASE {{ $pg.evalsDatabase }};
+---
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -57,7 +71,13 @@ spec:
               mountPath: /var/run/postgresql
             - name: tmp
               mountPath: /tmp
+            - name: init
+              mountPath: /docker-entrypoint-initdb.d
+              readOnly: true
       volumes:
+        - name: init
+          configMap:
+            name: {{ $name }}-init
         - name: run
           emptyDir:
             sizeLimit: 16Mi

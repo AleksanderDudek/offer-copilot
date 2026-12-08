@@ -25,7 +25,7 @@ pinned in the Makefile and the workflow.
   every app container; secrets per container: MCP pods get no provider keys; default-deny and each allow rule;
   `PGDATA` in a subdirectory; SecretStore and ExternalSecret only when enabled, keys equal `externalSecrets.keys`;
   the GKE values' backend timeout and forwarded ranges)
-- [ ] **T4** — migrations init container, index hook (`scripts/k8s_index.py`), evals CronJob · AC7 · tests:
+- [x] **T4** — migrations init container, index hook (`scripts/k8s_index.py`), evals CronJob · AC7 · tests:
   `tests/unit/test_helm_chart.py` (the API's init container runs the migrations, the index hook's annotations,
   extractor and `ADMIN_TOKEN` source, evals off by default; when on: Forbid, spend cap, `DATABASE_URL` from
   `EVAL_DATABASE_URL`, stdio transport, results on an emptyDir, the ids of `golden-smoke.json`),

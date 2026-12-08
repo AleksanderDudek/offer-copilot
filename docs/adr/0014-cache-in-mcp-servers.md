@@ -22,6 +22,10 @@ Chosen: **cache inside the servers**. `agentkit.cache` offers Redis/memory/null 
 
 ### Consequences
 - Bad / trade-off: Each server owns its cache policy; the gateway stays simple.
+- Cached profile text is personal data: a deleted document must leave the cache, not wait for the TTL. profile-kb
+  clears older entries when the version moves (on a call, and every 5 s by a watcher) and drops a result whose
+  version moved while it was computed. Process-memory caches are bounded by size, not only by entry count.
 
 ## Links
 - docs/spec.md §10.1 · `agentkit/cache.py`
+- specs/009-latency-streaming-cache-parallel-matching · `db/migrations/006_index_version.sql`, `007_index_version_before.sql` · `mcp_servers/profile_kb/service.py`

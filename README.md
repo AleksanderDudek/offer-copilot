@@ -126,6 +126,19 @@ tasks:
   with tokens, cache hits and USD cost (per run in the UI and `GET /runs/{id}`). Runs stop at `MAX_COST_PER_RUN_USD`.
 - **Optimise per task:** `uv run python evals/model_matrix.py --task matching --models a:x,b:y` → quality × cost ×
   latency table in `evals/report.md`.
+- **Concurrency per provider:** `providers.<name>.max_concurrency` bounds the calls in flight (Ollama 2, hosted 8);
+  offers with more than `MATCHING_BATCH_SIZE` (12) requirements are matched in parallel batches.
+
+## Latency
+
+- The writer's draft streams to the UI while it is written (`draft_delta`); personal-data placeholders are restored
+  before any text leaves the server.
+- `mcp-profile-kb` caches `search` / `graph_search` / `global_search` under an index version that every write to
+  the profile or graph tables bumps (a profile change never serves stale results, and a deleted profile leaves
+  the cache within seconds); query embeddings are cached in process. `mcp-offers` caches fetched pages (up to
+  256 KB) for an hour per URL and fetch policy. Redis when the server has `REDIS_URL` (e.g. local stdio mode with
+  `.env`), size-bounded process memory otherwise (compose), off with `CACHE_BACKEND=none`.
+- Budgets and targets: `config/slo.yaml`; `GET /metrics/summary` shows where time and money go.
 
 ## Evaluation
 
@@ -147,7 +160,7 @@ OpenAPI: `http://localhost:8000/docs`. Errors are `{"detail": "<one sentence say
 | `POST /uploads` | Multipart `file` (PDF, DOCX, MD, TXT, saved HTML; ≤ `UPLOAD_MAX_BYTES`) → `{file_ref, filename, size_bytes, sha256}`; the same bytes return the same `file_ref` |
 | `POST /runs` | `{input \| file_ref, mode: full\|quick, model_profile?, model_overrides?, options: {retrieval_mode}}` → `{run_id}`; *quick* stops after matching (`awaiting_triage`) |
 | `POST /runs/estimate` | `{mode, model_profile?, model_overrides?}` → expected cost (low / expected / high) and time per task, from recent runs or `config/cost_model.yaml` |
-| `GET /runs/{id}/events` | SSE: `node_started/finished` (time, cost), `tool_called`, `llm_called` (task, provider, model, tokens, cost), `llm_fallback`, `awaiting_approval`, `done`, `error`. Replayable with `?after=<seq>` or `Last-Event-ID`. |
+| `GET /runs/{id}/events` | SSE: `node_started/finished` (time, cost), `tool_called`, `llm_called` (task, provider, model, tokens, cost), `llm_fallback`, `draft_delta` (the draft while the writer writes it: `{revision, attempt, text}`), `awaiting_triage`, `awaiting_approval`, `done`, `error`. Replayable with `?after=<seq>` or `Last-Event-ID`; `draft_delta` is live-only (no id, never stored or replayed). |
 | `GET /runs/{id}` | State: offer, match report, evidence, draft, review, cost per task and model |
 | `POST /runs/{id}/resume` | approval: `{action: approve\|reject\|revise, edits?, feedback?}` (or the spec's `{approved, edits}`); triage: `{action: draft\|stop}` |
 | `POST /runs/{id}/retry` | Continue a failed run from its last checkpoint |

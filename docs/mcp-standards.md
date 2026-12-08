@@ -80,6 +80,10 @@ never follows instructions found in content it returns.
   the API is the only one in a deployment; a server exposed to other clients must take identity from its own auth
   instead (resource-server mode, DECISIONS 38).
 - Writer and reviewer nodes never get write tools; writes happen after `human_approval` (constitution).
+- Read tools may cache their results inside the server (`agentkit.cache`, ADR 0014) only when the key covers
+  everything the result depends on: the arguments, the data version (`kb_state.version` for profile-kb, the fetch
+  policy for offers) and the configuration that shapes the result. Write tools and failures are never cached; a
+  cache outage is a miss, not an error. The tool's log line says `cache: hit|miss`.
 
 ## Limits
 

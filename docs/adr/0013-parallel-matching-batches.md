@@ -25,3 +25,4 @@ Chosen: **asyncio fan-out in the node**. Requirements are split into batches (`M
 
 ## Links
 - docs/spec.md §10.1 · `app/graph/nodes/profile_matcher.py`
+- specs/009-latency-streaming-cache-parallel-matching · `agentkit/llm/concurrency.py` · `MATCHING_BATCH_SIZE` (default 12)

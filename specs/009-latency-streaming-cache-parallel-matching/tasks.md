@@ -8,8 +8,11 @@
 - [x] **T3** — `agentkit/cache.py`, migration `006_index_version.sql`, profile-kb cache + query-embedding cache,
   offers fetch cache + shared HTTP client, settings · AC6, AC7, AC8, AC9
   (tests: `tests/unit/test_cache.py`, `tests/integration/test_mcp_cache.py`)
-- [ ] **T4** — `.env.example`, README, ADR 0013/0014 links, CHANGELOG, spec table, plan; golden eval (graph and
+- [x] **T4** — `.env.example`, README, ADR 0013/0014 links, CHANGELOG, spec table, plan; golden eval (graph and
   matching changed)
+- [x] **Review** — security and constitution review fixes (commit 709c94d): byte-bounded memory cache, erasure
+  watcher, no cookies, TaskGroup batches, batch-scoped citations, research evidence for every batch, budget after
+  the slot wait, PII counted once, migration 007 · (tests: the files above, `tests/unit/test_graph.py`)
 
 ## Verification
 ```bash

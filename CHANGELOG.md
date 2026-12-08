@@ -367,3 +367,29 @@ Stages follow `docs/spec.md` §12. Decisions that go beyond the spec are in `doc
 - `POST /runs/estimate` validates the profile and overrides exactly like `POST /runs` (one shared check).
 - Bundled UI: a **Quick check** button next to Analyze, and the triage decision (write the application / skip) in
   the banner when a quick run pauses.
+
+## v3 · stage 11, part 3 — latency: live draft, caches, parallel matching (`specs/009-latency-streaming-cache-parallel-matching`, ADR 0013, 0014)
+- **Live draft:** the writer streams (`TextTask.ainvoke(..., on_delta)`), and the API sends `draft_delta`
+  `{revision, attempt, text}` over SSE while the model writes. Live-only: no id, not stored, not replayed.
+  Pseudonymisation placeholders are restored before text leaves the server (text is released at whitespace, so a
+  placeholder is never split); a fallback after a mid-stream failure starts `attempt + 1`. The bundled UI fills the
+  draft editor as it arrives.
+- **Usage with streaming:** openai-protocol providers are asked for usage in streams (`stream_usage`); a stream
+  without counts is charged an estimate (`UsageRecord.estimated`), never zero.
+- **Per-provider concurrency:** `providers.<name>.max_concurrency` in `config/models.yaml` (Ollama 2, hosted 8);
+  waiting for a slot counts neither against a call's timeout nor its latency.
+- **Parallel matching:** offers with more than `MATCHING_BATCH_SIZE` (12) requirements are assessed in parallel
+  batches (each with its own requirements and evidence, plus what the research loop found) and merged into one
+  report; shorter offers keep one call.
+- **Caches (`agentkit.cache`, Redis / memory / none):** `mcp-profile-kb` caches `search`, `graph_search` and
+  `global_search` under an index version (migration 006: `kb_state`, bumped by a trigger on every write to the
+  profile and graph tables) and drops older entries when it moves; query embeddings are cached in process;
+  `mcp-offers` caches fetched pages per URL and fetch policy for an hour and keeps its HTTP connections alive.
+  Tool logs say `cache: hit|miss`. New settings: `CACHE_BACKEND`, `PROFILE_CACHE_TTL_S`, `OFFER_CACHE_TTL_S`,
+  `MATCHING_BATCH_SIZE`.
+- **Review fixes:** a deleted profile leaves the cache within seconds (version watcher, results computed across a
+  change are dropped, failed Redis clears retried); memory caches are bounded by size and sweep expired entries;
+  pages over 256 KB are not cached and the offers client keeps no cookies; a failed matching batch cancels the
+  others, each batch may cite only evidence it was shown and sees everything research found; the run budget is
+  checked again after waiting for a provider slot; a removed contact is reported once; migration 007 takes the
+  index-version lock before row locks; the UI never approves a partially streamed draft.

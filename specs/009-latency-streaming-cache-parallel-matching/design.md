@@ -42,29 +42,46 @@
   without duplicates. One batch → today's single call, unchanged prompt.
 
 ## Cache (ADR 0014)
-- `agentkit/cache.py`: `Cache` protocol (`get`, `set(ttl)`, `clear(prefix)`), `MemoryCache` (LRU, 2048 entries,
-  TTL), `RedisCache` (JSON values, `oc:cache:` key prefix, fails open: one warning, then behaves as a miss),
+- `agentkit/cache.py`: `Cache` protocol (`get`, `set(ttl)`, `clear(prefix) -> bool`), `MemoryCache` (LRU, 2048
+  entries and 32 M characters, TTL, expired entries swept on every write), `RedisCache` (damaged values are misses) (JSON values, `oc:cache:` key prefix, fails open: one warning, then behaves as a miss),
   `NullCache`; `make_cache(backend, url)` and `cache_key(*parts)` (SHA-256 of canonical JSON). `CACHE_BACKEND` =
   `auto` (Redis when `REDIS_URL` is set, else memory) | `redis` | `memory` | `none`.
 - Index version: migration `006_index_version.sql` — `kb_state(version bigint)` and a statement-level trigger on
   `documents`, `chunks`, `kg_entities`, `kg_relations`, `kg_communities`, `skill_taxonomy` that bumps it. Every
-  write path is covered without code changes, inside the writer's transaction.
+  write path is covered without code changes, inside the writer's transaction. Migration 007 runs the trigger
+  BEFORE each statement: a writer takes the `kb_state` lock before any row lock (no lock-order deadlock between two
+  writers).
 - profile-kb: `search`, `graph_search`, `global_search` go through `ProfileKB._cached(tool, args, compute)`: read the
   version **before** computing (data is never older than its key), key `profile_kb:<version>:<hash>`, TTL
-  `PROFILE_CACHE_TTL_S` (3600). When a server sees a version different from the last one it saw, it clears its
-  `profile_kb:` entries (a deleted document's text does not linger in Redis until the TTL).
+  `PROFILE_CACHE_TTL_S` (3600). When a server sees a newer version than the last one it saw (or on its first call,
+  or when `kb_state` has no row — then nothing is cached), it clears its `profile_kb:` entries; the version counts as
+  seen only once the clear succeeded. A watcher does the same every 5 s without a tool call, and a result whose
+  version moved while it was computed is dropped right after it is written: a deleted document's text leaves the
+  cache within seconds, not at the TTL.
 - Query embeddings: `CachedQueryEmbedder` wraps the embedder in profile-kb (in-process LRU, 1024 entries, keyed by
   model id + text); documents are not cached.
-- offers: `fetch_offer` results cached under `offers:fetch:<hash(url, allowed domains, max bytes)>` for
-  `OFFER_CACHE_TTL_S`; errors are not cached. One shared `httpx.AsyncClient` per server process (keep-alive); the
-  SSRF checks run per request and per redirect as before.
+- offers: `fetch_offer` results cached under `offers:fetch:<hash(url without fragment, fetch policy)>` for
+  `OFFER_CACHE_TTL_S`; errors and pages over 256 KB are not cached. One shared `httpx.AsyncClient` per server
+  process (keep-alive, cookies refused: a job board cannot link the offers a candidate opens); the SSRF checks run
+  per request and per redirect as before.
 - Tool logs carry `cache: hit|miss`.
 
 ## Risks
-- Batches see only their own evidence: a requirement whose best evidence was retrieved for another requirement
-  can score lower. Mitigation: default batch size covers typical offers in one batch; the golden set guards it.
-- Cached search results hold profile text in Redis: Redis is on the internal compose network without persistence,
-  entries expire within an hour and are dropped on the next index change.
+- Batches see only their own evidence (plus everything research surfaced) and may cite only that: a requirement
+  whose best evidence was retrieved for another requirement can score lower. Mitigation: the default batch size
+  covers typical offers in one batch; evals honour `MATCHING_BATCH_SIZE`, so the golden set can be run with a small
+  size to compare. When one batch fails, the others are cancelled (TaskGroup).
+- Cached search results hold profile text. In compose the MCP servers have no `REDIS_URL`, so their caches live in
+  process memory; in local stdio mode they read `.env` and use Redis when `REDIS_URL` is set. If profile text goes
+  to Redis, use an instance (or ACL user limited to `oc:cache:*`) with a password and no persistence, separate from
+  the rate-limit counters (`allkeys-lru` eviction of large cache entries would reset the limits).
+- The live draft is restored, but not yet reviewed: for writers on unredacted providers (`skip_providers`: Ollama,
+  vLLM, Azure) an offer's contact details copied into the draft are visible while streaming, until the reviewer's
+  contact check blocks the draft. Only the person who submitted the offer sees the stream.
+- `stream_usage` is sent to every openai-protocol provider: an OpenAI-compatible server that rejects
+  `stream_options` answers 400 to streamed calls (the writer under the API). Remove the provider's streaming by
+  pointing the writing task at another model, or report the server.
+- The CLI (`scripts/run_offer.py`) binds an emitter and therefore streams too; its deltas are not printed.
 - The version row is updated inside every writing transaction, so two concurrent writers to the profile tables
   (an API re-index and a script, say) queue on it until the first commits. Re-indexing is single-flight in the API;
   a non-transactional sequence would avoid the wait but could publish a version before its data, which is worse.

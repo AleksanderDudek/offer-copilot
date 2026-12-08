@@ -129,8 +129,8 @@ Each phase: write `specs/NNN-*/` → tests first → implementation → gates �
 - [x] `app/services/` (runs, uploads, applications, profile, retention; metrics → spec 008); routes split by area. (spec 007)
 - [x] Auth (`Authenticator`: API keys / local-only), rate limiting (Redis or memory), upload limits. (spec 007)
 - [x] `/uploads`, `file_ref` runs, `/profile/documents` CRUD + rebuild progress, `DELETE /profile`, `DELETE /runs/{id}`, retention sweep (spec 007); quick-check mode + `triage` node + `draft`/`stop` actions, `/runs/estimate`, `/metrics/summary` + SLO/alerts (spec 008).
-- [ ] `draft_delta` streaming (ephemeral events) (spec 009).
-- [ ] Redis cache in mcp-profile-kb and mcp-offers; parallel batched matching with per-provider concurrency (spec 009).
+- [x] `draft_delta` streaming (ephemeral events) (spec 009).
+- [x] Redis cache in mcp-profile-kb and mcp-offers; parallel batched matching with per-provider concurrency (spec 009).
 - [ ] GraphQL (Strawberry) (spec 010): queries, mutations, `runEvents` subscription, DataLoaders, depth limit; contract tests REST ≡ GraphQL.
 
 ### P9 — Next.js frontend (v3 stage 12)

@@ -14,6 +14,7 @@ from agentkit.tracing.events import current_node, current_run_id, current_trace_
 
 _RESERVED = frozenset(vars(logging.LogRecord("", 0, "", 0, "", None, None))) | {"message", "asctime"}
 EXCEPTION_CHARS = 300
+UVICORN_LOGGERS = ("uvicorn", "uvicorn.error", "uvicorn.access", "uvicorn.asgi")
 
 ExcInfo = tuple[type[BaseException], BaseException, TracebackType | None] | tuple[None, None, None]
 
@@ -88,5 +89,11 @@ def setup_logging(level: str = "INFO", as_json: bool = True) -> None:
     root = logging.getLogger()
     root.handlers[:] = [handler]
     root.setLevel(level.upper())
+    # uvicorn configures its own loggers (handlers, propagate=False) before the app is created: route them through
+    # this formatter too, or "Exception in ASGI application" goes out whole, as plain text.
+    for name in UVICORN_LOGGERS:
+        own = logging.getLogger(name)
+        own.handlers.clear()
+        own.propagate = True
     for noisy in ("httpx", "httpcore", "mcp", "anthropic", "openai", "urllib3"):
         logging.getLogger(noisy).setLevel(logging.WARNING)

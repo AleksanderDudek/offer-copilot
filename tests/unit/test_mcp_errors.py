@@ -37,3 +37,25 @@ async def test_a_crash_is_masked_and_a_refusal_is_not(caplog: pytest.LogCaptureF
     with pytest.raises(ToolError, match="no document 'cv-2'"):
         await refuses()
     assert any(SECRET in str(getattr(r, "error", "")) for r in caplog.records)  # the detail is logged
+
+
+def test_the_process_log_names_tool_arguments_without_their_text(caplog: pytest.LogCaptureFixture) -> None:
+    """The run's event log keeps a 120-character summary of each argument; the process log, kept outside the system,
+    only their sizes: a research query or an offer's title is someone's text (docs/governance/data-retention.md)."""
+    import logging
+    import time
+
+    from agentkit.mcp.gateway import MCPToolGateway
+
+    gateway = MCPToolGateway.__new__(MCPToolGateway)
+    with caplog.at_level(logging.INFO, logger="agentkit.mcp.gateway"):
+        gateway._report(
+            "tracker",
+            "save_application",
+            {"title": "Senior AI Engineer at ACME", "k": 3},
+            time.monotonic(),
+            None,
+        )
+    (record,) = [r for r in caplog.records if r.getMessage() == "tool call"]
+    assert record.x_args == {"title": "<26 chars>", "k": 3}  # type: ignore[attr-defined]
+    assert "ACME" not in str(record.__dict__)

@@ -44,11 +44,22 @@ class ToolGateway(Protocol):
 
 
 def _summarise(args: dict[str, Any]) -> dict[str, Any]:
+    """Arguments for the run's event log (``tool_called``), each text cut to 120 characters."""
     out: dict[str, Any] = {}
     for k, v in args.items():
         s = v if isinstance(v, (int, float, bool)) or v is None else str(v)
         out[k] = s[:120] + "…" if isinstance(s, str) and len(s) > 120 else s
     return out
+
+
+def _shape(args: dict[str, Any]) -> dict[str, Any]:
+    """Arguments for the process log: numbers and flags as they are, any other value only by its length. A query, a
+    requirement name or an offer's title is the candidate's or the offer's text, and logs are kept outside the
+    system (docs/governance/data-retention.md)."""
+    return {
+        k: v if isinstance(v, (int, float, bool)) or v is None else f"<{len(str(v))} chars>"
+        for k, v in args.items()
+    }
 
 
 @dataclass
@@ -214,7 +225,7 @@ class MCPToolGateway:
         if error:
             payload["error"] = error[:300]
         emit("tool_called", payload)
-        log.info("tool call", extra=safe_extra(payload))
+        log.info("tool call", extra=safe_extra({**payload, "args": _shape(args)}))
 
     async def langchain_tools(self, server: str, names: Sequence[str]) -> list[BaseTool]:
         slot = self._slots.get(server)

@@ -219,6 +219,9 @@ def run(server: FastMCP[Any], default_port: int) -> None:
                 f"refusing to serve MCP over HTTP on {args.host} without MCP_AUTH_TOKEN; set it in .env, e.g. "
                 '`python -c "import secrets; print(secrets.token_urlsafe(32))"` (docs/mcp-standards.md)'
             )
-        uvicorn.run(http_app(server, token), host=args.host, port=args.port, log_level="warning")
+        # log_config=None: keep the JSON logging set up above instead of uvicorn's own plain handlers
+        uvicorn.run(
+            http_app(server, token), host=args.host, port=args.port, log_level="warning", log_config=None
+        )
     finally:
         shutdown_tracing()

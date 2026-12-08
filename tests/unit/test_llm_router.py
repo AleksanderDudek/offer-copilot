@@ -64,6 +64,20 @@ async def test_fallback_after_simulated_429(fakes: dict[str, FakeChatModel]) -> 
     assert events == ["llm_fallback", "llm_called"]
 
 
+async def test_a_fallback_records_a_cut_error(fakes: dict[str, FakeChatModel]) -> None:
+    """A validation error quotes the model's output: the event, the log and the trace keep 300 characters of it."""
+    long = StatusError(503)
+    long.args = ("HTTP 503 " + "the model said: Senior engineer at ACME, Warsaw. " * 30,)
+    fakes["primary"].fail_with = [long]
+    fakes["backup"].responder = [{"value": 2, "label": "b"}]
+    errors: list[str] = []
+    with bind_emitter(lambda t, d: errors.append(d["error"]) if t == "llm_fallback" else None):
+        await get_structured("review", Answer).ainvoke(MSGS)
+    [error] = errors
+    model, _, rest = error.partition(": ")
+    assert model.startswith("fake:") and len(rest) == 300 and rest.startswith("StatusError: HTTP 503")
+
+
 async def test_timeout_and_5xx_are_retryable_400_is_not(fakes: dict[str, FakeChatModel]) -> None:
     assert is_retryable(StatusError(503)) and is_retryable(TimeoutError())
     assert not is_retryable(StatusError(400))

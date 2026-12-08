@@ -179,7 +179,8 @@ async def test_redis_limiter_counts_and_fails_open() -> None:
     redis = FakeRedis()
     lim = RedisLimiter(redis, Clock())
     assert [(await lim.hit("read:local", 1)).allowed for _ in range(2)] == [True, False]
-    assert redis.last.expiries == [61]  # Redis deletes the counter a second after its minute
+    # 20 s into the minute: Redis deletes the counter a second after the minute ends
+    assert redis.last.expiries == [41]
     down = RedisLimiter(FakeRedis(fail=True), Clock())
     assert all([(await down.hit("read:local", 1)).allowed for _ in range(3)])
 

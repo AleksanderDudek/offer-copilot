@@ -304,3 +304,28 @@ async def test_langfuse_scores_payload_and_failures() -> None:
     }
     assert LangfuseScores.from_config(TracingConfig(exporter="otlp")) is None
     assert isinstance(LangfuseScores.from_config(cfg), LangfuseScores)
+
+
+def test_uvicorn_logs_go_through_the_same_cut(capsys: pytest.CaptureFixture[str]) -> None:
+    """uvicorn installs its own plain handlers before the app starts; after setup_logging its "Exception in ASGI
+    application" is a JSON line with the message cut like any other."""
+    from agentkit.tracing import setup_logging
+
+    root, own = logging.getLogger(), logging.getLogger("uvicorn.error")
+    saved = (root.handlers[:], root.level, own.handlers[:], own.propagate)
+    own.handlers[:] = [logging.StreamHandler(sys.stderr)]  # what uvicorn's dictConfig leaves
+    own.propagate = False
+    try:
+        setup_logging("INFO", as_json=True)
+        try:
+            raise ValueError("response body: " + "Senior engineer at ACME, Warsaw. " * 40)
+        except ValueError:
+            own.error("Exception in ASGI application", exc_info=True)
+    finally:
+        root.handlers[:], level, own.handlers[:], own.propagate = saved[0], saved[1], saved[2], saved[3]
+        root.setLevel(level)
+    lines = [ln for ln in capsys.readouterr().err.splitlines() if ln]
+    assert len(lines) == 1, lines  # one JSON line, not a plain traceback as well
+    line = json.loads(lines[0])
+    assert line["logger"] == "uvicorn.error" and line["msg"] == "Exception in ASGI application"
+    assert max(len(x) for x in line["exc"].splitlines()) <= 300

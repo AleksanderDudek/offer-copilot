@@ -41,6 +41,7 @@ from agentkit.llm.streaming import DeltaBuffer, OnDelta, stream_message
 from agentkit.llm.usage import TokenCounts, ensure_budget, record_usage
 from agentkit.prompts import capture_prompts
 from agentkit.tracing import emit
+from agentkit.tracing.logging import exception_summary
 
 log = logging.getLogger(__name__)
 
@@ -187,7 +188,9 @@ async def _run_candidates[R](
                 )
             if not is_retryable(exc):
                 raise
-            reason = f"{cand.model_id}: {type(exc).__name__}: {exc}"[:400]
+            reason = (
+                f"{cand.model_id}: {exception_summary(exc)}"  # validation errors quote the model's output
+            )
             errors.append(reason)
             log.warning(
                 "model failed, trying next", extra={"task": task, "model": cand.model_id, "error": reason}

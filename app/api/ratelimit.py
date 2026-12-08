@@ -63,7 +63,7 @@ class MemoryLimiter:
         return c if w == window else 0
 
 
-# a Redis counter outlives its window by this many seconds, then Redis deletes it
+# a Redis counter outlives the end of its window by this many seconds, then Redis deletes it
 REDIS_GRACE_S = 1
 
 
@@ -78,7 +78,7 @@ class RedisLimiter:
         rkey = f"rl:{key}:{window}"
         try:
             async with self.client.pipeline(transaction=True) as pipe:
-                count, _ = await pipe.incr(rkey).expire(rkey, window_s + REDIS_GRACE_S).execute()
+                count, _ = await pipe.incr(rkey).expire(rkey, left + REDIS_GRACE_S).execute()
         except Exception as exc:  # fail open: rate limiting is protection, not availability
             if self.clock() - self._warned_at > 60:
                 self._warned_at = self.clock()

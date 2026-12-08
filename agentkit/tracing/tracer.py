@@ -46,7 +46,7 @@ from opentelemetry.sdk.trace.export import (
 from opentelemetry.trace import Span, Status, StatusCode, format_span_id, format_trace_id
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 
-from agentkit.tracing.logging import exception_summary
+from agentkit.tracing.logging import EXCEPTION_CHARS, exception_summary
 
 ExporterName = Literal["none", "console", "otlp", "langfuse"]
 # Langfuse observation types (rendered differently in its UI); plain OTLP backends just see an attribute.
@@ -217,7 +217,7 @@ def span(
     ) as s:
         try:
             yield s
-        except BaseException as exc:
+        except Exception as exc:  # not CancelledError / GeneratorExit: the SDK does not mark those either
             message = exception_summary(exc)
             s.add_event("exception", {"exception.type": type(exc).__name__, "exception.message": message})
             s.set_status(Status(StatusCode.ERROR, message))
@@ -312,7 +312,7 @@ def record_generation(
             attrs["langfuse.observation.prompt.version"] = int(m.group(1))
     if not ok or errors:
         attrs["langfuse.observation.level"] = "ERROR" if not ok else "WARNING"
-        attrs["langfuse.observation.status_message"] = "; ".join(errors)[:500] or "failed"
+        attrs["langfuse.observation.status_message"] = "; ".join(errors)[:EXCEPTION_CHARS] or "failed"
     s = _tracer().start_span(
         f"llm:{task}", attributes=_merged("generation", attrs), start_time=end - latency_ms * 1_000_000
     )

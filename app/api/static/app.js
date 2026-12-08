@@ -191,6 +191,7 @@ function showLiveDraft(d) {
   const msg = (t.match(/<message>\s*([\s\S]*?)(?:<\/message>|$)/i) || [])[1] || "";
   $("#draftCard").classList.remove("hidden");
   $("#draftMeta").textContent = `· version ${d.revision + 1} · writing…`;
+  aiNote(null);
   $("#cvEdit").value = cv; $("#msgEdit").value = msg;
   $("#cvEdit").readOnly = $("#msgEdit").readOnly = true;
   updatePreview(); updateWc();
@@ -284,9 +285,17 @@ function renderMatch(m, evidence) {
     return [row, evRow];
   }));
 }
+// specs/013 AC6: the note says a model wrote the draft and which models the run used (as text, never HTML); while
+// the draft streams the run is not over, so no list is shown.
+function aiNote(models) {
+  $("#aiNoteHead").textContent = models ? "Drafted by a model" : "A model is drafting this";
+  $("#aiNoteModels").textContent = models && models.length ? ` Models in this run: ${models.join(", ")}.` : "";
+}
+
 function renderDraft(run) {
   const d = run.draft, rv = run.review;
   $("#draftCard").classList.remove("hidden");
+  aiNote(Object.keys(run.usage?.by_model || {}).sort());
   $("#draftMeta").textContent = `· version ${d.revision + 1} · ${d.language === "pl" ? "Polish" : "English"} · ${run.review_rounds} review round(s)`;
   // Keep what the user is typing only when the box already holds this stored draft: streamed (possibly partial)
   // text or another version is always replaced, so approving never saves it.

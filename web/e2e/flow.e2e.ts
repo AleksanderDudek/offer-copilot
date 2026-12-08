@@ -19,6 +19,7 @@ test("paste an offer, edit the message, approve, find it in the tracker", async 
   // specs/013 AC6: beside the draft, a note says a model wrote it, which models, and who the author is
   const note = page.getByRole("note", { name: "About this draft" });
   await expect(note).toContainText("Drafted by a model");
+  await expect(note).toContainText("Models in this run:");
   await expect(note).toContainText("fake:primary");
   await expect(note).toContainText("check every line before you send it");
 

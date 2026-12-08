@@ -215,7 +215,7 @@ export function DraftEditor({
 }
 
 /** The draft as the writer writes it: read-only, replaced by the stored draft when the run comes to rest. */
-export function LiveDraft({ text, models }: { text: string; models: string[] }) {
+export function LiveDraft({ text }: { text: string }) {
   const { cv, message } = splitDraft(text);
   return (
     <section className="card" aria-labelledby="live-title" aria-busy="true">
@@ -223,7 +223,7 @@ export function LiveDraft({ text, models }: { text: string; models: string[] }) 
         <h2 id="live-title">The draft</h2>
         <span className="writing">writing</span>
       </div>
-      <AiNote models={models} />
+      <AiNote streaming />
       <div className="editor">
         <div>
           <label htmlFor="cv-live">CV (Markdown)</label>

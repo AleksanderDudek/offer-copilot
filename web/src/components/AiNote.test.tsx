@@ -6,7 +6,8 @@ import { draftModels } from "@/lib/run";
 import type { RunDetail } from "@/lib/types";
 import { AiNote } from "./AiNote";
 
-const html = (models: string[]) => renderToStaticMarkup(<AiNote models={models} />);
+const html = (models: string[], streaming = false) =>
+  renderToStaticMarkup(<AiNote models={models} streaming={streaming} />);
 const totals = { calls: 1, input_tokens: 10, output_tokens: 5, cost_usd: 0.01, latency_ms: 300 };
 
 describe("AiNote", () => {
@@ -15,14 +16,21 @@ describe("AiNote", () => {
     expect(out).toContain('role="note"');
     expect(out).toContain('aria-label="About this draft"');
     expect(out).toContain("Drafted by a model");
-    expect(out).toContain("(anthropic:claude-haiku-5-5, anthropic:claude-sonnet-5-5)");
+    expect(out).toContain("Models in this run: anthropic:claude-haiku-5-5, anthropic:claude-sonnet-5-5.");
     expect(out).toContain("check every line before you send it");
   });
 
   it("still says it without a list when no model is known yet", () => {
     const out = html([]);
     expect(out).toContain("Drafted by a model");
-    expect(out).not.toContain("()");
+    expect(out).not.toContain("Models in this run");
+  });
+
+  it("names no models while the draft streams: the run has not called them all", () => {
+    const out = html(["fake:primary"], true);
+    expect(out).toContain("A model is drafting this");
+    expect(out).not.toContain("fake:primary");
+    expect(out).toContain("check every line before you send it");
   });
 
   it("renders a model id as text, never as HTML", () => {

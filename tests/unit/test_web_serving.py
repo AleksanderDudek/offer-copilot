@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import httpx
 import pytest
 
+from app.api.routes import STATIC
 from app.config import Settings
 from app.main import create_app
 
@@ -119,3 +121,15 @@ def test_api_prefixes_match_the_dev_proxy() -> None:
     config = (ROOT / "web" / "next.config.ts").read_text()
     block = config.split("API_PREFIXES = [", 1)[1].split("]", 1)[0]
     assert set(re.findall(r'"([^"]+)"', block)) == set(API_PREFIXES)
+
+
+def test_the_bundled_ui_says_a_model_wrote_the_draft() -> None:
+    """specs/013 AC6 in the UI served when the web export is not built: the same note, the models set as text."""
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert 'role="note" aria-label="About this draft"' in html
+    assert "Drafted by a model" in html and "check every line before you send it" in html
+    assert (
+        '$("#aiNoteModels").textContent = ' in js and "aiNote(null)" in js
+    )  # the live draft names no models
+    assert not re.search(r"aiNote\w*\"\)\.innerHTML", js)

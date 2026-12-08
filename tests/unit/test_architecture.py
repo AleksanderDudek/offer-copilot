@@ -25,12 +25,41 @@ FORBIDDEN = (
     "urllib.request",
     "urllib3",
     "socket",
+    "ssl",
+    "http.client",
+    "websockets",
+    "smtplib",
+    "ftplib",
+    "paramiko",
+    "asyncssh",
+    "redis",
+    "valkey",
+    "langchain_postgres",
+    "langgraph.checkpoint.postgres",
+    # model SDKs: a model is called through agentkit.llm (sanctioned), never a provider client of its own
+    "anthropic",
+    "openai",
+    "google.genai",
+    "google.generativeai",
+    "langchain_anthropic",
+    "langchain_openai",
+    "langchain_google_genai",
+    "langchain_ollama",
+    "ollama",
     "app.db",
     "app.services",
     "mcp_servers",
 )
-# DOM properties and React props that parse a string as HTML (React's is the prop named "dangerouslySet…").
-HTML_SINK = re.compile(r"\b(innerHTML|outerHTML|insertAdjacentHTML|dangerouslySet\w+|document\.write)\b")
+# Calls that load a module by a name computed at run time (the import check cannot follow them) or open a file.
+DYNAMIC = re.compile(r"^(importlib\.import_module|__import__|importlib\.util\.\w+|open|io\.open)$")
+FILE_READS = {"read_text", "read_bytes", "open"}
+# DOM properties, React props and libraries that parse a string as HTML (React's is the prop "dangerouslySet…").
+HTML_SINK = re.compile(
+    r"\b(innerHTML|outerHTML|insertAdjacentHTML|dangerouslySet\w+|document\.write(?:ln)?|srcdoc|srcDoc"
+    r"|createContextualFragment|setHTMLUnsafe|setHTML|parseFromString|rehype-raw|allowDangerousHtml)\b"
+    r"|\[\s*[\"'`](inner|outer)"
+)
+UI_SUFFIXES = {".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".html"}
 
 
 def _within(name: str, prefixes: tuple[str, ...]) -> bool:
@@ -100,6 +129,40 @@ def test_graph_nodes_reach_data_and_network_only_through_mcp() -> None:
     assert not offences, "graph code reaches a database or the network outside MCP:\n" + "\n".join(offences)
 
 
+def runtime_loads(path: Path) -> list[str]:
+    """``line: call`` for every call in ``path`` that imports by a computed name or reads a file directly."""
+    out = []
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if not isinstance(node, ast.Call):
+            continue
+        func = ast.unparse(node.func)
+        attr = node.func.attr if isinstance(node.func, ast.Attribute) else None
+        if DYNAMIC.match(func) or attr in FILE_READS:
+            out.append(f"{node.lineno}: {func}")
+    return out
+
+
+def test_graph_code_loads_no_module_and_reads_no_file_by_itself() -> None:
+    """The import walk cannot see ``importlib.import_module("psycopg")``; graph code reads files only through the
+    sanctioned helpers (prompts through agentkit.prompts, profile documents through MCP)."""
+    offences = [
+        f"{p.relative_to(ROOT)}:{hit}"
+        for p in sorted((ROOT / "app" / "graph").rglob("*.py"))
+        for hit in runtime_loads(p)
+    ]
+    assert not offences, f"graph code loading modules or files itself: {offences}"
+
+
+def test_the_runtime_check_sees_dynamic_imports_and_file_reads(tmp_path: Path) -> None:
+    sneaky = tmp_path / "node.py"
+    sneaky.write_text(
+        "import importlib\nfrom pathlib import Path\n"
+        "db = importlib.import_module('psy' + 'copg')\nmod = __import__('httpx')\n"
+        "cv = Path('data/profile/cv.md').read_text()\nraw = open('x').read()\n"
+    )
+    assert len(runtime_loads(sneaky)) == 4
+
+
 def test_the_import_check_sees_a_forbidden_import_behind_a_helper() -> None:
     assert reachable_offences("app.services.runs"), (
         "app.services.runs uses the database: the check must see it"
@@ -111,8 +174,8 @@ def test_the_import_check_sees_a_forbidden_import_behind_a_helper() -> None:
 def test_no_ui_code_sets_html() -> None:
     """Offer text and model output are shown as text: no UI file assigns or injects HTML."""
     files = [
-        *sorted((ROOT / "app" / "api" / "static").rglob("*.js")),
-        *sorted(p for p in (ROOT / "web" / "src").rglob("*") if p.suffix in {".ts", ".tsx"}),
+        *sorted(p for p in (ROOT / "app" / "api" / "static").rglob("*") if p.suffix in UI_SUFFIXES),
+        *sorted(p for p in (ROOT / "web" / "src").rglob("*") if p.suffix in UI_SUFFIXES),
     ]
     assert len(files) > 10
     offenders = [
@@ -123,3 +186,19 @@ def test_no_ui_code_sets_html() -> None:
         if HTML_SINK.search(line)
     ]
     assert not offenders, f"UI code that sets HTML: {offenders}"
+
+
+def test_the_sink_check_sees_each_kind_of_html_sink() -> None:
+    sinks = [
+        "el.innerHTML = s",
+        "document.writeln(s)",
+        "<iframe srcDoc={s} />",
+        "range.createContextualFragment(s)",
+        "el.setHTMLUnsafe(s)",
+        "new DOMParser().parseFromString(s, 'text/html')",
+        "import rehypeRaw from 'rehype-raw'",
+        "<Markdown allowDangerousHtml />",
+        "el['inner' + 'HTML'] = s",
+    ]
+    assert all(HTML_SINK.search(s) for s in sinks), [s for s in sinks if not HTML_SINK.search(s)]
+    assert not HTML_SINK.search("el.textContent = s; const inner = 1")

@@ -29,6 +29,7 @@ jobs:
       - if: steps.key.outputs.present == 'true'
         uses: actions/checkout@v6
         with:
+          persist-credentials: false
           fetch-depth: 1
       - if: steps.key.outputs.present == 'true'
         uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296

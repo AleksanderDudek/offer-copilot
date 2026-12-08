@@ -14,3 +14,10 @@ web/.next
 web/out
 web/test-results
 web/playwright-report
+# personal and private data never goes into an image (specs/013 review): offer uploads, private eval cases and
+# their results, load-test summaries
+data/uploads
+evals/golden/private
+evals/results/private
+loadtest/results
+deploy/kind/.api-key

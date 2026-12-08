@@ -11,17 +11,26 @@ from agentkit.context.budget import (
     remaining,
     select,
 )
-from agentkit.context.isolation import neutralize, wrap_untrusted
-from agentkit.context.redaction import Redactor, redact_messages, redaction_scope, redactor_for, restore_value
+from agentkit.context.isolation import inline_untrusted, neutralize, wrap_untrusted
+from agentkit.context.redaction import (
+    Redactor,
+    active_redactor,
+    redact_messages,
+    redaction_scope,
+    redactor_for,
+    restore_value,
+)
 
 __all__ = [
     "ContextItem",
     "Redactor",
     "Selection",
+    "active_redactor",
     "dedupe",
     "edge_order",
     "estimate_tokens",
     "fit_text",
+    "inline_untrusted",
     "neutralize",
     "record_selection",
     "redact_messages",

@@ -195,6 +195,39 @@ def test_pii_scope_leaves_trusted_providers_and_a_disabled_policy_alone(
         assert pseudo is None and redactor_for("fake") is None
 
 
+async def test_a_nested_scope_joins_the_node_scope_instead_of_replacing_it(
+    fakes: dict[str, FakeChatModel],
+) -> None:
+    """A helper that opens pii_scope() inside a graph node must not drop what the node's scope knows: the offer's
+    contacts stay someone else's ([contact removed]) and the redactions are reported with the node's events."""
+    offer = "Senior engineer. Send your CV to hr@acme.com"
+    fakes["primary"].responder = ["Write to [EMAIL_1] about the role"]
+    with pii_scope([offer]) as outer:
+        with pii_scope(["other text with ola@example.org"]) as inner:
+            assert inner is outer and redactor_for("fake") is outer
+            res = await get_text("writing").ainvoke([HumanMessage(content="Reply to hr@acme.com")])
+        assert redactor_for("fake") is outer  # leaving the inner block keeps the node's scope
+    assert "hr@acme.com" not in human(fakes["primary"])
+    assert res.value == f"Write to {CONTACT_REMOVED} about the role"
+    assert outer is not None and sum(outer.redacted.values()) >= 1
+    assert redactor_for("fake") is None
+
+
+async def test_a_trusted_provider_gets_the_profile_as_is_through_the_kg_build(
+    fakes: dict[str, FakeChatModel], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """specs/013 AC8, the other half: a provider in pii.skip_providers sees the text unchanged at a real call site."""
+    email = "ala.nowak@example.com"
+    cfg = load_guardrails_config(ROOT / "config" / "guardrails.yaml")
+    cfg.pii.skip_providers = ["fake"]
+    monkeypatch.setattr("app.guardrails.pii.get_guardrails_config", lambda: cfg)
+    fakes["primary"].responder = [ExtractionResult(entities=[])]
+    taxonomy = load_taxonomy(ROOT / "data" / "taxonomy" / "skills.yaml")
+    chunk = ChunkInput(chunk_id="c1", heading="Experience", text=f"Contact: {email}", doc_title="cv")
+    await LLMExtractor(taxonomy).extract(chunk)
+    assert email in human(fakes["primary"])
+
+
 async def test_task_agent_prompt_is_redacted(fakes: dict[str, FakeChatModel]) -> None:
     fakes["primary"].responder = [OfferSpec(title="Engineer at [EMAIL_1]")]
     text = "Engineer. Python. Send CV to hr@acme.com"

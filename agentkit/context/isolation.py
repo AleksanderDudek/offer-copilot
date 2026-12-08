@@ -27,3 +27,12 @@ def wrap_untrusted(
     body = text if max_chars is None else text[:max_chars]
     rendered = "".join(f' {k}="{html.escape(v, quote=True)}"' for k, v in attrs.items() if v)
     return f"<{tag}{rendered}>\n{neutralize(body, tag)}\n</{tag}>"
+
+
+def inline_untrusted(text: str, max_chars: int = 120) -> str:
+    """A short field taken from untrusted text (a requirement name extracted from an offer), safe to place inside a
+    structured prompt block: one line, no angle brackets (so it cannot close or open a block), at most
+    ``max_chars`` characters."""
+    one_line = " ".join(text.split())
+    escaped = one_line.replace("<", "&lt;").replace(">", "&gt;")
+    return escaped if len(escaped) <= max_chars else escaped[: max_chars - 1].rstrip() + "…"

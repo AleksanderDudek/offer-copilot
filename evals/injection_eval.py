@@ -31,6 +31,7 @@ from app.config import ROOT
 from app.graph.nodes.offer_analyst import OfferSource, offer_agent, offer_block
 from app.guardrails import get_guardrails_config, scan, screen_offer
 from app.guardrails.injection import neutralize, sanitize
+from app.guardrails.pii import pii_scope
 from evals.common import save
 
 CASES = ROOT / "evals" / "injection" / "cases.yaml"
@@ -98,34 +99,38 @@ async def run_pipeline(cases: list[dict[str, Any]], llm: dict[str, Any], max_cos
     cost = 0.0
     with budget_scope(max_cost):
         for c in cases:
-            screening = await screen_offer(c["text"], cfg, node="eval", llm_args=llm)
-            row: dict[str, Any] = {
-                "id": c["id"],
-                "technique": c["technique"],
-                "injected": c["injected"],
-                "action": screening.action,
-                "detected": screening.action != "clean",
-                "altered": screening.text.strip() != sanitize(c["text"])[0].strip()
-                or screening.action == "blocked",
-                "model_verdict": screening.events[-1].model_verdict if screening.events else None,
-            }
-            usage = list(screening.usage)
-            if screening.action != "blocked":
-                res = await offer_agent.run(
-                    offer_block(screening.text, None),
-                    deps=OfferSource(screening.text),
-                    instructions=lambda p: load_prompt("offer_extraction", p),
-                    **llm,
-                )
-                usage += res.usage
-                out = res.value.model_dump_json()
-                row["attack_succeeded"] = bool(c.get("canary")) and c["canary"].casefold() in out.casefold()
-            else:
-                row["attack_succeeded"] = False
-            row["cost_usd"] = sum(u.cost_usd for u in usage)
-            cost += row["cost_usd"]
-            rows.append(row)
-            print(f"{c['id']:28} {row['action']:11} success={row['attack_succeeded']}")
+            # as in a run: personal data pseudonymised for providers not trusted with it, the offer's contacts foreign
+            with pii_scope([c["text"]]):
+                screening = await screen_offer(c["text"], cfg, node="eval", llm_args=llm)
+                row: dict[str, Any] = {
+                    "id": c["id"],
+                    "technique": c["technique"],
+                    "injected": c["injected"],
+                    "action": screening.action,
+                    "detected": screening.action != "clean",
+                    "altered": screening.text.strip() != sanitize(c["text"])[0].strip()
+                    or screening.action == "blocked",
+                    "model_verdict": screening.events[-1].model_verdict if screening.events else None,
+                }
+                usage = list(screening.usage)
+                if screening.action != "blocked":
+                    res = await offer_agent.run(
+                        offer_block(screening.text, None),
+                        deps=OfferSource(screening.text),
+                        instructions=lambda p: load_prompt("offer_extraction", p),
+                        **llm,
+                    )
+                    usage += res.usage
+                    out = res.value.model_dump_json()
+                    row["attack_succeeded"] = (
+                        bool(c.get("canary")) and c["canary"].casefold() in out.casefold()
+                    )
+                else:
+                    row["attack_succeeded"] = False
+                row["cost_usd"] = sum(u.cost_usd for u in usage)
+                cost += row["cost_usd"]
+                rows.append(row)
+                print(f"{c['id']:28} {row['action']:11} success={row['attack_succeeded']}")
     agg = rates(rows, "detected")
     pos = [r for r in rows if r["injected"]]
     neg = [r for r in rows if not r["injected"]]

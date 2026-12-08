@@ -8,7 +8,7 @@ from typing import Any
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langgraph.runtime import Runtime
 
-from agentkit.context import fit_text, remaining, wrap_untrusted
+from agentkit.context import fit_text, inline_untrusted, remaining, wrap_untrusted
 from agentkit.llm import context_budget, get_text
 from agentkit.prompts import load_prompt
 from agentkit.tracing import emit, has_emitter
@@ -43,7 +43,8 @@ def match_block(match: MatchReport, reg: EvidenceRegistry) -> str:
         kind = "nice-to-have" if r.nice_to_have else "required"
         path = f" | path: {r.graph_path.render()}" if r.graph_path and r.status == "transferable" else ""
         lines.append(
-            f"- {r.requirement} ({kind}): {r.status}, {r.score}/100 — {r.rationale} [{', '.join(labels)}]{path}"
+            f"- {inline_untrusted(r.requirement)} ({kind}): {r.status}, {r.score}/100 — {r.rationale} "
+            f"[{', '.join(labels)}]{path}"
         )
     if match.strengths:
         lines.append("strengths: " + "; ".join(match.strengths))

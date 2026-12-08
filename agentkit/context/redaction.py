@@ -42,6 +42,12 @@ def redaction_scope(redactor: Redactor, skip_providers: Sequence[str] = ()) -> I
         _policy.reset(token)
 
 
+def active_redactor() -> Redactor | None:
+    """The redactor of the scope this code runs in (whatever the provider), or ``None`` outside one."""
+    policy = _policy.get()
+    return policy.redactor if policy is not None else None
+
+
 def redactor_for(provider: str) -> Redactor | None:
     """The active redactor when calls to ``provider`` must be redacted, else ``None``."""
     policy = _policy.get()

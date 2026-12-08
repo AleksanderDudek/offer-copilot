@@ -16,7 +16,7 @@ from typing import Any
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langgraph.runtime import Runtime
 
-from agentkit.context import remaining, wrap_untrusted
+from agentkit.context import inline_untrusted, remaining, wrap_untrusted
 from agentkit.llm import context_budget, get_structured, get_tool_caller
 from agentkit.prompts import load_prompt
 from app.graph.evidence import EvidenceRegistry
@@ -25,6 +25,7 @@ from app.graph.state import GraphContext, OfferState
 from app.mcp_client import ToolCallError
 from app.models.schemas import (
     GraphPath,
+    GuardrailEvent,
     MatchAssessment,
     MatchReport,
     OfferSpec,
@@ -70,7 +71,7 @@ def _requirements_block(
             if req.canonical and norm(req.canonical) != norm(req.name)
             else ""
         )
-        head = f"{i}. {req.name}{canon} — {kind}{level}"
+        head = f"{i}. {inline_untrusted(req.name)}{canon} — {kind}{level}"  # the name is the offer's text
         mt = f"graph match: {res['match_type']}" if res["match_type"] else "retrieval: text search only"
         labels = [lb for h in res["hits"] if (lb := reg.label(h["chunk_id"]))]
         paths = "; ".join(p.get("rendered") or GraphPath(**p).render() for p in res["paths"][:3])
@@ -91,22 +92,39 @@ def _offer_header(offer: OfferSpec) -> str:
     return wrap_untrusted(brief, "untrusted_offer")
 
 
+MAX_CALLS_PER_STEP = 3
+_TOOL_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
+
+
+def _tool_error(exc: ToolCallError) -> str:
+    """What the model is told when a tool fails: the server's answer (a refused argument, a missing path; crashes are
+    masked by the server, mcp_servers/common.py), but not a transport error, which may name hosts."""
+    msg = exc.message
+    if msg.startswith(("transport error", "reconnect failed", "unknown MCP server")):
+        return "error: the tool is unavailable; continue without it"
+    return f"error: {msg[:300]}"
+
+
 async def _research(
     state: OfferState, runtime: Runtime[GraphContext], reg: EvidenceRegistry, context: str, weak: list[str]
-) -> tuple[list[UsageRecord], list[BaseMessage], set[str]]:
-    """Let the model search for the weak requirements. Returns usage, trail and every chunk id it was shown
-    (new or already retrieved for another requirement: a batch must see what research found for it)."""
+) -> tuple[list[UsageRecord], list[BaseMessage], set[str], list[GuardrailEvent]]:
+    """Let the model search for the weak requirements. Returns usage, trail, every chunk id it was shown (new or
+    already retrieved for another requirement: a batch must see what research found for it) and guardrail events.
+
+    Every tool call the model makes gets an answer (a provider refuses a turn with an unanswered call): at most
+    ``MAX_CALLS_PER_STEP`` run per step, the rest are told to wait; a tool this step did not offer is refused."""
     tools = runtime.context.tools
-    offered = ("search", "explain_path")
-    lc_tools = await tools.langchain_tools("profile_kb", list(offered))
+    lc_tools = await tools.langchain_tools("profile_kb", ["search", "explain_path"])
+    offered = {t.name for t in lc_tools}  # what the model was actually given, not what was asked for
     usage: list[UsageRecord] = []
     convo: list[BaseMessage] = [
         HumanMessage(content=f"{context}\n\nRequirements without evidence so far: {', '.join(weak)}")
     ]
     trail: list[BaseMessage] = []
     surfaced: set[str] = set()
+    refused: list[str] = []
     if not lc_tools:
-        return usage, trail, surfaced
+        return usage, trail, surfaced, []
     caller = get_tool_caller("matching", lc_tools, **llm_args(state))
     for _ in range(runtime.context.max_tool_steps):
         res = await caller.ainvoke(
@@ -117,14 +135,27 @@ async def _research(
         if not ai.tool_calls:
             break
         convo.append(ai)
-        for call in ai.tool_calls[:3]:
-            try:
-                if (
-                    call["name"] not in offered
-                ):  # least privilege: only what this step offered, never another tool
-                    raise ToolCallError(
-                        "profile_kb", call["name"], f"not offered here; use one of {list(offered)}"
+        for i, call in enumerate(ai.tool_calls):
+            if i >= MAX_CALLS_PER_STEP:
+                convo.append(
+                    ToolMessage(
+                        content=f"error: at most {MAX_CALLS_PER_STEP} tool calls per step; ask again next step",
+                        tool_call_id=call["id"],
                     )
+                )
+                continue
+            if (
+                call["name"] not in offered
+            ):  # least privilege: only what this step offered, never another tool
+                refused.append(call["name"] if _TOOL_NAME.match(call["name"]) else "(not a tool name)")
+                convo.append(
+                    ToolMessage(
+                        content=f"error: {call['name'][:64]!r} is not offered here; use one of {sorted(offered)}",
+                        tool_call_id=call["id"],
+                    )
+                )
+                continue
+            try:
                 out = await tools.call("profile_kb", call["name"], dict(call["args"]))
                 found = out.get("hits", []) if isinstance(out, dict) else []
                 labels = [reg.add_hit(h, requirement=None) for h in found]
@@ -149,14 +180,30 @@ async def _research(
                     ensure_ascii=False,
                 )
             except ToolCallError as exc:
-                text = f"error: {exc.message}"
+                text = _tool_error(exc)
             convo.append(ToolMessage(content=text, tool_call_id=call["id"]))
             trail.append(
                 AIMessage(
                     f"profile_matcher: research {call['name']}({json.dumps(call['args'], ensure_ascii=False)})"
                 )
             )
-    return usage, trail, surfaced
+    events = (
+        [
+            GuardrailEvent(
+                kind="injection",
+                action="blocked",
+                node="profile_matcher",
+                detail=f"the model asked for tools this step does not offer: {', '.join(sorted(set(refused)))}"[
+                    :300
+                ],
+                count=len(refused),
+                rules=["tool_not_offered"],
+            )
+        ]
+        if refused
+        else []
+    )
+    return usage, trail, surfaced, events
 
 
 def build_report(
@@ -343,10 +390,13 @@ async def profile_matcher(state: OfferState, runtime: Runtime[GraphContext]) -> 
     usage: list[UsageRecord] = []
     trail: list[BaseMessage] = []
     researched: set[str] = set()  # what research showed for the weak ones: every batch sees it
-    weak = [req.name for (req, _), res in zip(reqs, results, strict=True) if not res["hits"]]
+    events: list[GuardrailEvent] = []
+    weak = [
+        inline_untrusted(req.name) for (req, _), res in zip(reqs, results, strict=True) if not res["hits"]
+    ]
     if weak and opt(state, "research", True) and runtime.context.max_tool_steps > 0:
         context = f"{_offer_header(offer)}\n<requirements>\n{_requirements_block(reqs, results, reg)}\n</requirements>"
-        r_usage, trail, researched = await _research(state, runtime, reg, context, weak)
+        r_usage, trail, researched, events = await _research(state, runtime, reg, context, weak)
         usage += r_usage
 
     batches = split_batches(len(reqs), runtime.context.matching_batch_size)
@@ -379,4 +429,10 @@ async def profile_matcher(state: OfferState, runtime: Runtime[GraphContext]) -> 
     report = merge_reports([r for r, _ in parts])
     split = f" ({len(batches)} batches in parallel)" if len(batches) > 1 else ""
     note = f"profile_matcher: score {report.overall_score}/100 — {report.counts}{split}"
-    return {"evidence": reg.items(), "match": report, "usage": usage, "messages": [*trail, AIMessage(note)]}
+    return {
+        "evidence": reg.items(),
+        "match": report,
+        "usage": usage,
+        "messages": [*trail, AIMessage(note)],
+        "guardrail_events": events,
+    }

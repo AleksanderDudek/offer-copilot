@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
 
-from agentkit.context import redaction_scope
+from agentkit.context import active_redactor, redaction_scope
 from app.guardrails.config import PiiConfig, PiiKind, PresidioConfig, get_guardrails_config
 from app.models.schemas import GuardrailEvent
 
@@ -173,6 +173,10 @@ class Pseudonymizer:
         self.redacted: Counter[str] = Counter()
         self._suppressed: set[str] = set()  # placeholders: a streamed and a final restore count once
 
+    def add_foreign_sources(self, sources: Sequence[str]) -> None:
+        """More texts whose contact details are someone else's (a nested ``pii_scope`` joining this one)."""
+        self._known_foreign |= {(k, normalize(k, v)) for src in sources for k, v in find_contacts(src)}
+
     # -- redact --------------------------------------------------------------------------------
 
     def redact(self, text: str) -> str:
@@ -302,10 +306,19 @@ def pii_scope(foreign_sources: Sequence[str] = ()) -> Iterator[Pseudonymizer | N
     Graph nodes get this from ``traced``; code that calls a model outside a run (the knowledge-graph build, the
     evaluation judge) opens it around each call, so a placeholder never outlives the call that restores it.
     ``foreign_sources``: texts whose contact details belong to someone else (the offer). Yields the pseudonymiser,
-    or ``None`` when ``pii.enabled`` is off."""
+    or ``None`` when ``pii.enabled`` is off.
+
+    Inside another scope (a helper called from a graph node) it joins that scope instead of replacing it: the node's
+    pseudonymiser already knows the offer's contacts as someone else's and reports what it redacted with the node's
+    guardrail events; ``foreign_sources`` are added to it."""
     pii = get_guardrails_config().pii
     if not pii.enabled:
         yield None
+        return
+    outer = active_redactor()
+    if isinstance(outer, Pseudonymizer):
+        outer.add_foreign_sources(foreign_sources)
+        yield outer
         return
     pseudo = Pseudonymizer(pii, foreign_sources=foreign_sources)
     with redaction_scope(pseudo, pii.skip_providers):

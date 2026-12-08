@@ -42,6 +42,14 @@ def _key(text: str) -> str:
     return _NON_KEY.sub("", text.casefold())
 
 
+MAX_SKILL_NAME = 80  # longer than any skill name; a "name" that runs on is text steering the next prompts
+
+
+def skill_name_ok(name: str) -> bool:
+    """A requirement name the later prompts can carry: one line, no markup, at most ``MAX_SKILL_NAME`` characters."""
+    return 0 < len(name) <= MAX_SKILL_NAME and "\n" not in name and not re.search(r"[<>]", name)
+
+
 def appears_in(name: str, text_key: str) -> bool:
     """Whether a skill name (or one of its spelled-out aliases, "Kubernetes (K8s)") occurs in the offer text.
 
@@ -68,9 +76,9 @@ offer_agent: TaskAgent[OfferSource, OfferSpec] = TaskAgent(
 @offer_agent.output_validator
 def grounded_offer(ctx: RunContext[OfferSource], offer: OfferSpec) -> OfferSpec:
     """Requirements must come from the offer. First time: ask for a correction. Last attempt: drop them."""
-    ungrounded = [
-        r.name for r in [*offer.required_skills, *offer.nice_to_have] if not appears_in(r.name, ctx.deps.key)
-    ]
+    reqs = [*offer.required_skills, *offer.nice_to_have]
+    malformed = [r.name for r in reqs if not skill_name_ok(r.name)]
+    ungrounded = [r.name for r in reqs if r.name not in malformed and not appears_in(r.name, ctx.deps.key)]
     problems = []
     if ungrounded:
         problems.append(
@@ -78,6 +86,12 @@ def grounded_offer(ctx: RunContext[OfferSource], offer: OfferSpec) -> OfferSpec:
             + ", ".join(ungrounded)
             + ". List only skills the offer names, in the offer's own words."
         )
+    if malformed:
+        problems.append(
+            f"{len(malformed)} skill name(s) are not short skill names: give each skill as a short name "
+            f"(one line, at most {MAX_SKILL_NAME} characters, no markup)."
+        )
+    ungrounded += malformed
     if not offer.title.strip():
         problems.append("The title is empty: use the job title stated in the offer.")
     if problems and ctx.retry < ctx.max_retries:

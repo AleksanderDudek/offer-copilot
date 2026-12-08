@@ -1,0 +1,55 @@
+name: AI review
+
+# Claude Code reviews every PR against docs/constitution.md and docs/security/owasp-llm.md.
+# Runs only when the ANTHROPIC_API_KEY secret exists (forks and key-less setups skip it).
+on:
+  pull_request:
+    types: [opened, synchronize, ready_for_review, reopened]
+
+concurrency:
+  group: ai-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: write
+      id-token: write
+    steps:
+      - id: key
+        env:
+          KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: echo "present=$([ -n "$KEY" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - if: steps.key.outputs.present != 'true'
+        run: echo "::notice::ANTHROPIC_API_KEY is not set - AI review skipped"
+      - if: steps.key.outputs.present == 'true'
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+      - if: steps.key.outputs.present == 'true'
+        uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          track_progress: true
+          prompt: |
+            REPO: ${{ github.repository }}
+            PR NUMBER: ${{ github.event.pull_request.number }}
+
+            Review this pull request for Offer Copilot. The PR branch is checked out.
+            1. Read docs/constitution.md (the non-negotiable rules) and docs/security/owasp-llm.md.
+            2. Read the diff (`gh pr diff`). Identify the feature specs it implements (specs/NNN-*/).
+            3. Report only real problems, most severe first:
+               - constitution violations (model clients outside agentkit/llm/registry.py, provider-specific code
+                 outside provider_features.py, data/network access from graph nodes not via MCP, facts without
+                 chunk ids, offer text outside <untrusted_offer>, prompts in code, agentkit importing the app);
+               - security (OWASP LLM Top 10: injection, PII/secret leaks, excessive agency, unbounded consumption);
+               - missing tests for changed behaviour, acceptance criteria in specs without tests;
+               - prompt/model/retrieval changes without an eval result in the PR description.
+            Use inline comments (mcp__github_inline_comment__create_inline_comment, confirmed: true) for specific
+            lines and one `gh pr comment` summary with a verdict. Do not comment on formatting (ruff owns it).
+          claude_args: |
+            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*)"

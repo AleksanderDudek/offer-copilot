@@ -388,7 +388,12 @@ class RunManager:
             raise RunNotFoundError(run_id)
         return dict(row)
 
+    _COLUMNS = frozenset({"status", "error", "title", "company", "match_score", "cost_usd", "mode"})
+
     async def _set(self, run_id: str, **fields: Any) -> None:
+        unknown = set(fields) - self._COLUMNS
+        if unknown:  # column names are code, never input - keep it that way
+            raise ValueError(f"not a runs column: {sorted(unknown)}")
         cols = ", ".join(f"{k} = %({k})s" for k in fields)
         async with self.pool.connection() as conn:
             await conn.execute(

@@ -195,3 +195,19 @@ Stages follow `docs/spec.md` §12. Decisions that go beyond the spec are in `doc
 - `models.yaml`: `context_budget_tokens` per task, `guardrail_check` task, `fast` profile, `vllm` and `azure`
   (Foundry, OpenAI v1 endpoint) providers; providers may declare `api_key_optional`.
 - Checkpoints written before the move still load (serializer allows both module paths).
+
+## v3 · stage 1 — Agentic SDLC
+- `docs/constitution.md` is the single source of project rules; `scripts/gen_agent_rules.py` generates
+  `CLAUDE.md`, `AGENTS.md` and `.github/copilot-instructions.md` (CI fails if they are stale: `--check`).
+- Spec-Driven Development: `specs/000-template/` (requirements with Given/When/Then, design, tasks),
+  `scripts/new_spec.py` (`"<title>" [--section 9.4]`, `--adr "<title>"`); MADR ADRs `docs/adr/0001–0015`
+  record the v3 decisions (agentkit split, prompt library, Langfuse, Pydantic AI, guardrails, GraphQL, Next.js, …).
+- Claude Code: skills `new-spec`, `write-adr`, `add-mcp-tool`, `add-llm-task`, `run-evals`; subagents
+  `spec-reviewer`, `test-writer`, `reviewer`, `security-reviewer`, `eval-analyst`; commands `/implement-task`,
+  `/review-pr`, `/eval-diff`; hooks (after a `.py` edit: `ruff format` + the related unit tests; before
+  `git commit`: secret scan of the staged diff; prompt/model change: eval-gate reminder); `.mcp.json` exposes
+  the project's `profile_kb` and `tracker` MCP servers to coding agents.
+- DevSecOps in CI: `security` job (bandit, pip-audit on the locked dependencies, gitleaks over history,
+  trivy filesystem/IaC scan, SBOM with syft), trivy scan of the built image; AI review workflow
+  (`claude-code-action`, skipped without `ANTHROPIC_API_KEY`); PR template with the spec/ADR/eval checklist.
+- `runs._set` only updates allow-listed columns (bandit B608 is skipped in config with that justification).

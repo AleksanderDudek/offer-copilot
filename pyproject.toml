@@ -66,6 +66,11 @@ ignore = [
 "tests/**" = ["S", "B"]
 "evals/**" = ["S311"]
 
+[tool.bandit]
+# B608: SQL is built from code constants and bound parameters only (same reason as ruff S608 above).
+skips = ["B608"]
+exclude_dirs = ["tests", ".venv", "web"]
+
 [tool.mypy]
 python_version = "3.12"
 strict = true

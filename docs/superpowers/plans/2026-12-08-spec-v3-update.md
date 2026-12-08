@@ -141,7 +141,7 @@ Each phase: write `specs/NNN-*/` → tests first → implementation → gates �
 - [x] Golden set + 9 synthetic offers; `scripts/cost_model.py` + `docs/cost-model.md`; k6 scenarios + `docs/reports/load-test.md`; `docs/runbooks/*`; `config/slo.yaml`; re-run retrieval ablation; nightly workflow. (spec 012)
 
 ### P11 — security & governance docs (v3 stage 14)
-- [ ] `docs/security/owasp-llm.md` (risk → mechanism → test), `docs/governance/{model-card,risk-register,ai-act-assessment,data-retention}.md` (AI Act status verified on the web).
+- [x] `docs/security/owasp-llm.md` (risk → mechanism → test), `docs/governance/{model-card,risk-register,ai-act-assessment,data-retention}.md` (AI Act status verified on the web).
 
 ### P12 — Kubernetes + Terraform (v3 stage 15)
 - Note from the load test (`docs/reports/load-test.md`, finding F1): the API runs one replica per database (no HPA on it) until live events fan out across replicas and runs have an owner with a heartbeat.

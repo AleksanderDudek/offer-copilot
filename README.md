@@ -268,6 +268,19 @@ their type (a renamed binary is refused) and are size-capped before the body is 
 (`<untrusted_offer>`), never as instructions; the matcher never sees it raw; the knowledge graph is built from your
 profile only. The UI renders model output as DOM text, never as HTML.
 
+## Security and governance
+
+- [OWASP Top 10 for LLM Applications](docs/security/owasp-llm.md): each risk, the mechanisms against it, the tests
+  that prove them and what is left.
+- [Risk register](docs/governance/risk-register.md), [data retention](docs/governance/data-retention.md) (what is
+  stored, for how long, how it is deleted, what the audit log records), [model card](docs/governance/model-card.md)
+  and [AI Act assessment](docs/governance/ai-act-assessment.md).
+- Every reference in these pages to a test, a piece of code, a config key, a table or an audited action is checked
+  by `tests/unit/test_governance_docs.py`: renaming the thing fails the build instead of leaving the page wrong.
+- Before you run it for someone else: set `RETENTION_DAYS` and `AUDIT_RETENTION_DAYS`, set `API_KEYS` (every key
+  sees every run: risk R13), and use the `local` profile or a provider with a zero-retention agreement for real
+  profiles.
+
 ## Status
 
 Spec stages 0–12 are implemented (13 is the optional stretch stage: not done), with 124 tests — unit (no keys),

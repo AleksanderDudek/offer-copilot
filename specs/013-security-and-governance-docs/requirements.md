@@ -1,6 +1,6 @@
 # 013 — Security and governance docs: requirements
 
-**Status:** accepted  ·  **Spec section:** docs/spec.md §12, stage 14  ·  **Owner:** Offer Copilot  ·
+**Status:** implemented  ·  **Spec section:** docs/spec.md §12, stage 14  ·  **Owner:** Offer Copilot  ·
 **Depends on:** spec 012 complete (stage 13)
 
 ## Problem

@@ -34,8 +34,8 @@ tick the box and commit.
 - [x] **T8** — AI note at the draft · AC6 · `web/src/components/AiNote.tsx`, `web/src/lib/run.ts::draftModels` · test:
   `web/src/components/AiNote.test.tsx` (models, none, an HTML-looking id escaped; `draftModels`), `web/e2e/flow.e2e.ts`
   (note and the fake model id at approval), `web/e2e/a11y.e2e.ts` green
-- [ ] **T9** — review: `reviewer` and `security-reviewer` on the stage's diff; fix what they find
-- [ ] **T10** — docs: CHANGELOG (stage 14), README (security and governance), docs/spec.md row 14 and §12
+- [x] **T9** — review: `reviewer` and `security-reviewer` on the stage's diff; fix what they find
+- [x] **T10** — docs: CHANGELOG (stage 14), README (security and governance), docs/spec.md row 14 and §12
   (`RUN_RETENTION_DAYS` → `RETENTION_DAYS`), DECISIONS (reference format, PII scope helper), plan P11
 
 ## Verification

@@ -189,3 +189,23 @@ Newest last. Each entry: what, why.
     each input's default is restated in the workflow's `env:` (the `cheap` profile, a $3 cap); the golden job runs
     only when the `ANTHROPIC_API_KEY` secret exists and says so with a warning when it does not; checkouts keep no
     credentials and results are artifacts, never commits.
+60. **Governance documents cite the code in a checked form** (`tests/unit/doc_refs.py`, specs/013 design.md
+    "References"). A claim such as "uploads are deleted after a day" goes stale silently, so each one names its
+    proof as inline code, `` `kind: value` ``, and a unit test resolves every reference: a test must exist at module
+    level, run in CI (not `live`, not skipped unconditionally, not commented out) and not be a document test; a code
+    name must be defined in the file, not imported; a table must be created by a migration, `app/db.py` or the
+    installed checkpointer; an audited action must be written by an `AuditEntry` call; a result must be a committed
+    eval JSON. Inline code that only looks like a reference fails too, so a typo cannot exempt a claim. The check is
+    AST- and text-based on purpose: importing test modules would run their fixtures' imports.
+61. **`pii_scope()` is the one way to pseudonymise a model call, and a nested scope joins the open one**
+    (`app/guardrails/pii.py`). Graph nodes open it through `traced`; the knowledge-graph build and the evaluation
+    judge open it around each call, so a placeholder never outlives the call that restores it. A helper that opens a
+    scope inside a node's scope adds its foreign sources to the node's pseudonymiser instead of replacing it:
+    replacing it would forget which contacts are the offer's and report redactions outside the node's events.
+62. **Unexpected errors are masked where they would reach a model, and cut where they are kept**
+    (`mcp_servers/common.py::logged`, `agentkit/tracing`). FastMCP wraps any tool exception as "Error executing tool
+    X: …", which would hand the model a SQL error, a path or a row fragment; `logged` re-raises a `ToolError` (written
+    for the model) unchanged and replaces anything else with "`<server>.<tool>` failed". Logs and traces keep an
+    exception's type and the first 300 characters of its message (traces without the stack): enough to debug, too
+    little to carry a profile or an offer.
+

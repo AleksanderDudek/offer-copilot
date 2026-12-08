@@ -1,8 +1,8 @@
 import json
 import logging
 
-from app.llm.capabilities import ConfigIssue
-from app.observability import JsonFormatter, bind_emitter, emit, node_scope, safe_extra
+from agentkit.llm.capabilities import ConfigIssue
+from agentkit.tracing import JsonFormatter, bind_emitter, emit, node_scope, safe_extra
 
 
 def test_reserved_keys_are_logged_not_crashing(caplog: object) -> None:

@@ -4,7 +4,7 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from pydantic import BaseModel
 
-from app.llm import (
+from agentkit.llm import (
     AllModelsFailedError,
     BudgetExceededError,
     budget_scope,
@@ -15,12 +15,12 @@ from app.llm import (
     get_tool_caller,
     summarize_usage,
 )
-from app.llm.config import ModelsConfig
-from app.llm.fake import FakeChatModel
-from app.llm.registry import MissingCredentialsError, build_chat_model, get_task_config
-from app.llm.structured import extract_json, is_retryable
-from app.llm.usage import compute_cost
-from app.observability import bind_emitter
+from agentkit.llm.config import ModelsConfig
+from agentkit.llm.fake import FakeChatModel
+from agentkit.llm.registry import MissingCredentialsError, build_chat_model, get_task_config
+from agentkit.llm.structured import extract_json, is_retryable
+from agentkit.llm.usage import compute_cost
+from agentkit.tracing import bind_emitter
 
 
 class Answer(BaseModel):

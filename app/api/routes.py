@@ -14,11 +14,11 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel
 
+from agentkit.llm.config import ConfigError
+from agentkit.llm.embeddings import get_embedder
 from app.api.models_view import models_view
 from app.api.runs import ResumeRequest, RunConflictError, RunManager, RunNotFoundError, RunRequest
 from app.config import ROOT, Settings
-from app.llm.config import ConfigError
-from app.llm.embeddings import get_embedder
 from app.mcp_client import MCPToolGateway, ToolCallError
 from app.models.schemas import ApplicationStatus
 
@@ -254,7 +254,7 @@ async def rebuild_graph(
 
     async def run() -> None:
         from kg.build import build_graph
-        from kg.ingest import ingest_profile
+        from retrieval.ingest import ingest_profile
 
         s: Settings = state.settings
         job.update(status="running", error=None, report=None)

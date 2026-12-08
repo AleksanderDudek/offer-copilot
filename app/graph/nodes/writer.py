@@ -8,11 +8,11 @@ from typing import Any
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langgraph.runtime import Runtime
 
+from agentkit.llm import get_text
+from agentkit.prompts import load_prompt
 from app.graph.evidence import EvidenceRegistry
 from app.graph.nodes.common import llm_args, traced
-from app.graph.prompts import load_prompt
 from app.graph.state import GraphContext, OfferState
-from app.llm import get_text
 from app.models.schemas import Draft, MatchReport, OfferSpec
 
 _CV = re.compile(r"<cv>\s*(.*?)\s*</cv>", re.DOTALL | re.IGNORECASE)

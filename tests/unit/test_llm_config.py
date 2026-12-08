@@ -1,10 +1,11 @@
 import pytest
 from langchain_core.messages import HumanMessage, SystemMessage
 
+from agentkit.llm import provider_features
+from agentkit.llm.capabilities import assert_valid, validate_models_config
+from agentkit.llm.config import ConfigError, ModelsConfig, load_models_config, parse_override
+from app.config import APP_TASKS
 from app.config import ROOT
-from app.llm import provider_features
-from app.llm.capabilities import assert_valid, validate_models_config
-from app.llm.config import KNOWN_TASKS, ConfigError, ModelsConfig, load_models_config, parse_override
 
 REAL = ROOT / "config" / "models.yaml"
 
@@ -18,7 +19,7 @@ def test_real_config_is_valid_for_every_profile(real_cfg: ModelsConfig) -> None:
     env = {"ANTHROPIC_API_KEY": "x"}
     issues = validate_models_config(real_cfg, env=env, include_all_profiles=True)
     assert [i for i in issues if i.level == "error"] == []
-    assert set(KNOWN_TASKS) <= set(real_cfg.tasks)
+    assert set(APP_TASKS) <= set(real_cfg.tasks)
 
 
 def test_missing_key_is_a_warning_not_an_error(real_cfg: ModelsConfig) -> None:

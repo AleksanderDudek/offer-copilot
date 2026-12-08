@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
@@ -24,15 +23,15 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 from pydantic import BaseModel, Field, field_validator
 
+from agentkit.llm import BudgetExceededError, budget_scope, summarize_usage
+from agentkit.llm.capabilities import errors, has_credentials, validate_models_config
+from agentkit.llm.config import ConfigError, get_models_config, split_model_id
+from agentkit.llm.registry import resolve_profile
+from agentkit.llm.usage import RunBudget
+from agentkit.tracing import bind_emitter
 from app.config import Settings
 from app.graph.state import GraphContext
-from app.llm import BudgetExceededError, budget_scope, summarize_usage
-from app.llm.capabilities import errors, validate_models_config
-from app.llm.config import ConfigError, get_models_config, split_model_id
-from app.llm.registry import resolve_profile
-from app.llm.usage import RunBudget
 from app.mcp_client import ToolGateway
-from app.observability import bind_emitter
 
 log = logging.getLogger(__name__)
 
@@ -131,8 +130,9 @@ class RunManager:
         # A task whose primary model and every fallback lack credentials would fail mid-run: refuse up front.
         tasks = cfg.effective_tasks(active, overrides)
         for name in self.RUN_TASKS:
-            keys = [cfg.providers[split_model_id(m)[0]].api_key_env for m in tasks[name].candidates]
-            if keys and all(k and not os.environ.get(k) for k in keys):
+            candidates = tasks[name].candidates
+            if candidates and not any(has_credentials(cfg, m) for m in candidates):
+                keys = [cfg.providers[split_model_id(m)[0]].api_key_env for m in candidates]
                 missing = ", ".join(sorted({k for k in keys if k}))
                 raise ConfigError(
                     f"task {name!r} has no usable model: {missing} not set. Add the key to .env, "

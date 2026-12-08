@@ -16,11 +16,11 @@ from typing import Any, Literal
 from psycopg_pool import AsyncConnectionPool
 from pydantic import BaseModel, Field
 
-from app.llm.embeddings import Embedder
+from agentkit.llm.embeddings import Embedder
 from app.models.schemas import GraphPath
 from kg.repository import KGRepository, ProfileRepository
-from kg.retrieval import hybrid_search, rrf
 from kg.taxonomy import Taxonomy, norm
+from retrieval.hybrid import hybrid_search, rrf
 
 MatchType = Literal["direct", "transferable", "none"]
 SKILL_TYPES = ("Skill", "Technology")

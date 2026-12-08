@@ -3,11 +3,11 @@ from typing import Any
 import pytest
 from psycopg_pool import AsyncConnectionPool
 
+from agentkit.llm.embeddings import HashEmbedder
 from app.config import ROOT
-from app.llm.embeddings import HashEmbedder
 from kg.build import build_graph
-from kg.ingest import ingest_profile
 from mcp_servers.profile_kb.service import ProfileKB
+from retrieval.ingest import ingest_profile
 
 EXAMPLE = ROOT / "data" / "profile.example"
 TAX = ROOT / "data" / "taxonomy" / "skills.yaml"

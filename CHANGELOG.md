@@ -177,3 +177,21 @@ Stages follow `docs/spec.md` §12. Decisions that go beyond the spec are in `doc
   - retrieval-only ablation: GraphRAG 100 % vs plain hybrid RAG 85 % status accuracy; transferable 100 % vs 0 %;
   - full-pipeline ablation: plain RAG falls to 50 % / 29 % on the offers that hinge on transferable skills,
     GraphRAG stays at 100 % there.
+
+---
+
+# v3 (spec v3.1, `docs/spec.md`)
+
+## v3 · stages 0/3 — `agentkit`, `retrieval`, versioned prompts (refactor, no behaviour change)
+- `agentkit/` is a standalone package (a test forbids imports of `app`, `kg`, `retrieval`, `mcp_servers`):
+  `llm/` (router, structured output, usage; `UsageRecord` now in `agentkit.llm.records`, re-exported by
+  `app.models.schemas`), `tracing/` (events + JSON logging, trace-id aware), `mcp/` (tool gateway),
+  `context/isolation.py`, `prompts.py`, `settings.py` (env-based; the app registers its own settings and its task list).
+- `retrieval/`: chunking, ingest and hybrid search moved out of `kg/` (which is GraphRAG only now).
+- Prompt library: `prompts/<name>/v1.md` with front matter (version, task, author, target model, changelog),
+  active versions in `config/prompts.yaml`, provider variants `v1.<provider>.md`; every `UsageRecord` lists the
+  prompt versions it was produced with (`prompts: ["matching@v1"]`).
+- Offer text is wrapped in `<untrusted_offer>`; closing/opening tags inside the content are neutralised.
+- `models.yaml`: `context_budget_tokens` per task, `guardrail_check` task, `fast` profile, `vllm` and `azure`
+  (Foundry, OpenAI v1 endpoint) providers; providers may declare `api_key_optional`.
+- Checkpoints written before the move still load (serializer allows both module paths).

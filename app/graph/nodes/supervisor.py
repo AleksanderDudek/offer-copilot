@@ -14,10 +14,10 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langgraph.graph import END
 from langgraph.runtime import Runtime
 
+from agentkit.llm import get_structured
+from agentkit.prompts import load_prompt
 from app.graph.nodes.common import UserFacingError, llm_args, traced
-from app.graph.prompts import load_prompt
 from app.graph.state import GraphContext, OfferState
-from app.llm import get_structured
 from app.models.schemas import SupervisorDecision
 
 URL_RE = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)

@@ -1,0 +1,13 @@
+# Active prompt versions (prompts/<name>/<version>.md). A prompt not listed here uses its highest version.
+# Changing a version here (or adding prompts/<name>/v2.md) is a prompt change: the eval-gate runs on the PR.
+active:
+  community_summary: v1
+  entity_resolution: v1
+  judge: v1
+  kg_extraction: v1
+  matching: v1
+  matching_research: v1
+  offer_extraction: v1
+  review: v1
+  supervisor: v1
+  writing: v1

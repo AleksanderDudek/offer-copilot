@@ -10,10 +10,10 @@ import argparse
 import asyncio
 import json
 
+from agentkit.llm.embeddings import get_embedder
+from agentkit.tracing import setup_logging
 from app.config import get_settings
 from app.db import apply_migrations, create_pool
-from app.llm.embeddings import get_embedder
-from app.observability import setup_logging
 from kg.build import build_graph
 
 

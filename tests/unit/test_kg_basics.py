@@ -3,11 +3,11 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from agentkit.llm.embeddings import HashEmbedder, cosine
 from app.config import ROOT
-from app.llm.embeddings import HashEmbedder, cosine
-from kg.chunking import chunk_doc, load_doc, load_profile
-from kg.retrieval import rrf, tsquery_for
 from kg.taxonomy import Taxonomy, TaxonomyEntry, load_taxonomy
+from retrieval.chunking import chunk_doc, load_doc, load_profile
+from retrieval.hybrid import rrf, tsquery_for
 
 EXAMPLE = ROOT / "data" / "profile.example"
 TAXONOMY = ROOT / "data" / "taxonomy" / "skills.yaml"

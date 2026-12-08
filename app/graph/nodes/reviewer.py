@@ -8,12 +8,12 @@ from typing import Any
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langgraph.runtime import Runtime
 
+from agentkit.llm import get_structured
+from agentkit.prompts import load_prompt
 from app.graph.evidence import EvidenceRegistry
 from app.graph.nodes.common import llm_args, traced
 from app.graph.nodes.writer import LANG_NAME, match_block
-from app.graph.prompts import load_prompt
 from app.graph.state import GraphContext, OfferState
-from app.llm import get_structured
 from app.models.schemas import Draft, MatchReport, Review, ReviewAssessment, ReviewIssue
 
 MAX_MESSAGE_WORDS = 120

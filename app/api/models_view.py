@@ -5,9 +5,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from app.llm.capabilities import validate_models_config
-from app.llm.config import ConfigError, get_models_config
-from app.llm.registry import resolve_profile
+from agentkit.llm.capabilities import validate_models_config
+from agentkit.llm.config import ConfigError, get_models_config
+from agentkit.llm.registry import resolve_profile
 
 
 def models_view(profile: str | None = None, overrides: Mapping[str, str] | None = None) -> dict[str, Any]:

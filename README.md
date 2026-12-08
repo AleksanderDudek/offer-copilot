@@ -83,7 +83,7 @@ uv run uvicorn app.main:app_factory --factory --reload
 uv run python scripts/run_offer.py https://justjoin.it/job-offer/... [--profile local] [--approve]
 ```
 
-Quality gates: `uv run ruff check . && uv run ruff format --check . && uv run mypy app kg mcp_servers && uv run pytest`
+Quality gates: `uv run ruff check . && uv run ruff format --check . && uv run mypy agentkit app kg retrieval mcp_servers && uv run pytest`
 (unit tests need no keys; integration tests use the compose Postgres and spawn the real MCP servers).
 
 ## Your profile

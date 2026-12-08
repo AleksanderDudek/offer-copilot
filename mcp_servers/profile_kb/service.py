@@ -7,10 +7,10 @@ from typing import Any
 from psycopg_pool import AsyncConnectionPool
 from pydantic import BaseModel, Field
 
-from app.llm.embeddings import Embedder
+from agentkit.llm.embeddings import Embedder
 from kg import graph_retrieval as gr
 from kg.repository import KGRepository, ProfileRepository
-from kg.retrieval import hybrid_search
+from retrieval.hybrid import hybrid_search
 
 
 class ChunkOut(BaseModel):

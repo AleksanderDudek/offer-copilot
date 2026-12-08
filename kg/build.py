@@ -18,11 +18,11 @@ from typing import Any, Literal
 from langchain_core.messages import HumanMessage, SystemMessage
 from psycopg_pool import AsyncConnectionPool
 
-from app.graph.prompts import load_prompt
-from app.llm.embeddings import Embedder
-from app.llm.structured import get_structured, get_text
+from agentkit.llm.embeddings import Embedder
+from agentkit.llm.structured import get_structured, get_text
+from agentkit.prompts import load_prompt
+from agentkit.tracing import safe_extra
 from app.models.schemas import UsageRecord
-from app.observability import safe_extra
 from kg import communities as comm
 from kg.extract import ChunkInput, Extractor, LLMExtractor, RuleExtractor
 from kg.repository import KGRepository, ProfileRepository

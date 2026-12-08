@@ -22,10 +22,10 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Literal
 
-from app.llm.embeddings import Embedder, cosine
-from kg.chunking import NAMESPACE
+from agentkit.llm.embeddings import Embedder, cosine
 from kg.schema import SKILL_TYPES, ExtractionResult, relation_allowed
 from kg.taxonomy import Taxonomy, norm
+from retrieval.chunking import NAMESPACE
 
 log = logging.getLogger(__name__)
 

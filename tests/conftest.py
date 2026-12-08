@@ -12,9 +12,9 @@ import psycopg
 import pytest
 from psycopg_pool import AsyncConnectionPool
 
+from agentkit.llm.config import ModelsConfig, load_models_config, set_models_config
+from agentkit.llm.fake import FakeChatModel, clear_fakes, register_fake
 from app.db import apply_migrations, create_pool
-from app.llm.config import ModelsConfig, load_models_config, set_models_config
-from app.llm.fake import FakeChatModel, clear_fakes, register_fake
 
 DEFAULT_ADMIN_URL = "postgresql://copilot:copilot@localhost:5433/postgres"
 

@@ -1,6 +1,6 @@
 from fastapi.testclient import TestClient
 
-from app.llm.config import ModelsConfig
+from agentkit.llm.config import ModelsConfig
 from app.main import create_app
 
 

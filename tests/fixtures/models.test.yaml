@@ -17,6 +17,7 @@ tasks:
   kg_extraction:     { model: "fake:primary", requires: [structured_output] }
   entity_resolution: { model: "fake:primary", requires: [structured_output] }
   community_summary: { model: "fake:primary", requires: [] }
+  guardrail_check:   { model: "fake:primary", requires: [structured_output] }
   judge:             { model: "fake:backup",  requires: [structured_output] }
 embeddings:
   model: "hash:64"

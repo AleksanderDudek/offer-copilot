@@ -13,7 +13,7 @@ from typing import Any
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
-from kg.chunking import Chunk, Doc
+from retrieval.chunking import Chunk, Doc
 
 Pool = AsyncConnectionPool[Any]
 

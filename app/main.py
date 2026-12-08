@@ -16,17 +16,17 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 
+from agentkit.llm.capabilities import assert_valid
+from agentkit.llm.config import get_models_config
+from agentkit.llm.registry import resolve_profile
+from agentkit.tracing import safe_extra, setup_logging
 from app.api.routes import STATIC, router
 from app.api.runs import RunManager
 from app.config import Settings, get_settings
 from app.db import apply_migrations, create_pool
 from app.graph.builder import build_graph
 from app.graph.checkpoint import make_serde
-from app.llm.capabilities import assert_valid
-from app.llm.config import get_models_config
-from app.llm.registry import resolve_profile
 from app.mcp_client import MCPToolGateway, ToolGateway, connections_from_settings
-from app.observability import safe_extra, setup_logging
 
 log = logging.getLogger(__name__)
 

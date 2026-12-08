@@ -13,8 +13,8 @@ from typing import Any, ParamSpec, TypeVar
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 
+from agentkit.tracing import safe_extra, setup_logging
 from app.config import get_settings
-from app.observability import safe_extra, setup_logging
 
 P = ParamSpec("P")
 R = TypeVar("R")

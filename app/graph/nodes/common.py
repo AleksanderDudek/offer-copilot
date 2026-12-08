@@ -10,8 +10,8 @@ from typing import Any, Protocol
 
 from langgraph.runtime import Runtime
 
+from agentkit.tracing import emit, node_scope
 from app.graph.state import GraphContext, OfferState
-from app.observability import emit, node_scope
 
 log = logging.getLogger(__name__)
 

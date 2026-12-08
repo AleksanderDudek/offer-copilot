@@ -1,7 +1,7 @@
+from agentkit.llm.config import ModelsConfig
+from agentkit.llm.embeddings import HashEmbedder
+from agentkit.llm.fake import FakeChatModel
 from app.config import ROOT
-from app.llm.config import ModelsConfig
-from app.llm.embeddings import HashEmbedder
-from app.llm.fake import FakeChatModel
 from kg.extract import ChunkInput, LLMExtractor, RuleExtractor
 from kg.resolve import resolve
 from kg.schema import ExtractedEntity, ExtractedRelation, ExtractionResult, relation_allowed

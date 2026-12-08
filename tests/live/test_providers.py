@@ -8,15 +8,15 @@ import os
 import pytest
 from langchain_core.messages import HumanMessage, SystemMessage
 
-from app.llm import get_structured, get_text
-from app.llm.config import set_models_config
+from agentkit.llm import get_structured, get_text
+from agentkit.llm.config import set_models_config
 from app.models.schemas import OfferSpec
 
 pytestmark = pytest.mark.live
 
 OFFER = (
-    "<offer_document>Senior AI Engineer at Acme. Remote, B2B 25-30k PLN/month. Must have: Python (advanced), LangGraph, "
-    "MCP. Nice to have: Kubernetes. Offer written in English.</offer_document>"
+    "<untrusted_offer>Senior AI Engineer at Acme. Remote, B2B 25-30k PLN/month. Must have: Python (advanced), LangGraph, "
+    "MCP. Nice to have: Kubernetes. Offer written in English.</untrusted_offer>"
 )
 
 

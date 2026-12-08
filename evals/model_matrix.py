@@ -20,10 +20,10 @@ import asyncio
 import statistics
 from typing import Any
 
-from app.llm.capabilities import errors, validate_models_config
-from app.llm.config import get_models_config
-from app.llm.registry import resolve_profile
-from app.observability import setup_logging
+from agentkit.llm.capabilities import errors, validate_models_config
+from agentkit.llm.config import get_models_config
+from agentkit.llm.registry import resolve_profile
+from agentkit.tracing import setup_logging
 from evals.common import CaseResult, Runner, load_golden, p95, save
 
 METRIC = {

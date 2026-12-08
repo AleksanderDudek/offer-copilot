@@ -17,8 +17,8 @@ from typing import Any, Protocol
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
-from app.graph.prompts import load_prompt
-from app.llm.structured import get_structured
+from agentkit.llm.structured import get_structured
+from agentkit.prompts import load_prompt
 from app.models.schemas import UsageRecord
 from kg.schema import ExtractedEntity, ExtractedRelation, ExtractionResult
 from kg.taxonomy import Taxonomy

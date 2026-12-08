@@ -9,7 +9,23 @@ from typing import Literal
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from agentkit.settings import AgentkitSettings, declare_tasks, set_settings_provider
+
 ROOT = Path(__file__).resolve().parent.parent
+
+# Every task the application code calls; `models.yaml` must configure each of them.
+APP_TASKS: tuple[str, ...] = (
+    "supervisor",
+    "offer_extraction",
+    "matching",
+    "writing",
+    "review",
+    "kg_extraction",
+    "entity_resolution",
+    "community_summary",
+    "guardrail_check",
+    "judge",
+)
 
 
 class Settings(BaseSettings):
@@ -25,6 +41,8 @@ class Settings(BaseSettings):
 
     models_config_path: Path = ROOT / "config" / "models.yaml"
     model_profile: str | None = None
+    prompts_dir: Path = ROOT / "prompts"
+    prompts_config_path: Path = ROOT / "config" / "prompts.yaml"
 
     # Overrides `embeddings.model` from models.yaml (tests and CI use "hash:256": offline, deterministic).
     embeddings_model: str | None = None
@@ -72,3 +90,21 @@ class Settings(BaseSettings):
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
     return Settings()
+
+
+def _agentkit_settings() -> AgentkitSettings:
+    s = get_settings()
+    return AgentkitSettings(
+        root=ROOT,
+        models_config_path=s.models_config_path,
+        prompts_dir=s.prompts_dir,
+        prompts_config_path=s.prompts_config_path,
+        model_profile=s.model_profile,
+        embeddings_model=s.embeddings_model,
+        fastembed_cache_dir=s.fastembed_cache_dir,
+    )
+
+
+# agentkit reads its settings from this application's settings, so both always agree.
+set_settings_provider(_agentkit_settings)
+declare_tasks(APP_TASKS)

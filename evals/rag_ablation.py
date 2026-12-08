@@ -20,7 +20,7 @@ import json
 import re
 from typing import Any
 
-from app.observability import setup_logging
+from agentkit.tracing import setup_logging
 from evals.common import Runner, aggregate, load_golden, result_dicts, save, taxonomy
 from evals.run_evals import models_label
 

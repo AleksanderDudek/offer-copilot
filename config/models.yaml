@@ -10,6 +10,11 @@ providers:
   google:     { api_key_env: GOOGLE_API_KEY }
   openrouter: { api_key_env: OPENROUTER_API_KEY, base_url: "https://openrouter.ai/api/v1", via: openai }
   ollama:     { base_url: "http://localhost:11434", base_url_env: OLLAMA_BASE_URL }
+  # Self-hosted inference speaking the OpenAI protocol (vLLM, TGI, LM Studio ...).
+  vllm:       { base_url: "http://localhost:8001/v1", base_url_env: VLLM_BASE_URL, api_key_env: VLLM_API_KEY, via: openai }
+  # Azure AI Foundry through its OpenAI-compatible v1 endpoint: https://<resource>.openai.azure.com/openai/v1/
+  # Model ids are deployment names: "azure:<deployment>".
+  azure:      { base_url_env: AZURE_AI_ENDPOINT, api_key_env: AZURE_AI_API_KEY, via: openai }
   fake:       {}   # deterministic scripted models for unit tests (no network, no key)
 
 # Catalog: capabilities + prices in USD per 1M tokens.
@@ -30,20 +35,25 @@ models:
   # "openai:<model>":               { caps: [tools, structured_output, effort], price_in: 0, price_out: 0 }
   # "google:<model>":               { caps: [tools, structured_output, temperature], price_in: 0, price_out: 0 }
   # "openrouter:<vendor/model>":    { caps: [tools, structured_output, temperature], price_in: 0, price_out: 0 }
+  # "vllm:<served-model-name>":    { caps: [tools, structured_output, temperature], price_in: 0, price_out: 0 }
+  # "azure:<deployment>":          { caps: [tools, structured_output], price_in: 0, price_out: 0 }
   # Test doubles (provider "fake"):
   "fake:*":                      { caps: [tools, structured_output, temperature], price_in: 1.00, price_out: 2.00 }
 
 # temperature is sent only to models with the `temperature` capability; effort only to models with `effort`.
 # max_tokens includes adaptive-thinking tokens on Claude 5.5, so it is set with headroom.
+# context_budget_tokens caps the prompt a task builds (evidence is selected and trimmed to fit; agentkit.context).
 tasks:
-  supervisor:        { model: "anthropic:claude-haiku-5-5",  requires: [structured_output],        effort: low,    temperature: 0,   max_tokens: 2000,  timeout_s: 30,  fallbacks: ["anthropic:claude-sonnet-5-5"] }
-  offer_extraction:  { model: "anthropic:claude-sonnet-5-5", requires: [structured_output],        effort: low,    temperature: 0,   max_tokens: 12000, timeout_s: 120, fallbacks: ["anthropic:claude-haiku-5-5"] }
-  matching:          { model: "anthropic:claude-sonnet-5-5", requires: [tools, structured_output], effort: medium, temperature: 0,   max_tokens: 16000, timeout_s: 180, fallbacks: ["anthropic:claude-opus-5-5"] }
-  writing:           { model: "anthropic:claude-sonnet-5-5", requires: [],                         effort: medium, temperature: 0.4, max_tokens: 12000, timeout_s: 180, fallbacks: ["anthropic:claude-opus-5-5"] }
-  review:            { model: "anthropic:claude-haiku-5-5",  requires: [structured_output],        effort: medium, temperature: 0,   max_tokens: 8000,  timeout_s: 90,  fallbacks: ["anthropic:claude-sonnet-5-5"] }
+  supervisor:        { model: "anthropic:claude-haiku-5-5",  requires: [structured_output],        effort: low,    temperature: 0,   max_tokens: 2000,  timeout_s: 30, context_budget_tokens: 8000,  fallbacks: ["anthropic:claude-sonnet-5-5"] }
+  offer_extraction:  { model: "anthropic:claude-sonnet-5-5", requires: [structured_output],        effort: low,    temperature: 0,   max_tokens: 12000, timeout_s: 120, context_budget_tokens: 30000, fallbacks: ["anthropic:claude-haiku-5-5"] }
+  matching:          { model: "anthropic:claude-sonnet-5-5", requires: [tools, structured_output], effort: medium, temperature: 0,   max_tokens: 16000, timeout_s: 180, context_budget_tokens: 40000, fallbacks: ["anthropic:claude-opus-5-5"] }
+  writing:           { model: "anthropic:claude-sonnet-5-5", requires: [],                         effort: medium, temperature: 0.4, max_tokens: 12000, timeout_s: 180, context_budget_tokens: 30000, fallbacks: ["anthropic:claude-opus-5-5"] }
+  review:            { model: "anthropic:claude-haiku-5-5",  requires: [structured_output],        effort: medium, temperature: 0,   max_tokens: 8000,  timeout_s: 90, context_budget_tokens: 30000,  fallbacks: ["anthropic:claude-sonnet-5-5"] }
   kg_extraction:     { model: "anthropic:claude-haiku-5-5",  requires: [structured_output],        effort: low,    temperature: 0,   max_tokens: 8000,  timeout_s: 90,  fallbacks: ["anthropic:claude-sonnet-5-5"] }
   entity_resolution: { model: "anthropic:claude-haiku-5-5",  requires: [structured_output],        effort: low,    temperature: 0,   max_tokens: 2000,  timeout_s: 60 }
   community_summary: { model: "anthropic:claude-haiku-5-5",  requires: [],                         effort: low,    temperature: 0.2, max_tokens: 2000,  timeout_s: 60 }
+  # Second opinion on offer text the injection heuristics flagged (never called for clean input).
+  guardrail_check:   { model: "anthropic:claude-haiku-5-5",  requires: [structured_output],        effort: low,    temperature: 0,   max_tokens: 2000,  timeout_s: 30, fallbacks: ["anthropic:claude-sonnet-5-5"] }
   # The judge grades the writer's output, so it is deliberately a different (stronger) model than `writing`.
   judge:             { model: "anthropic:claude-opus-5-5",   requires: [structured_output],        effort: medium, temperature: 0,   max_tokens: 8000,  timeout_s: 180 }
 
@@ -64,6 +74,12 @@ profiles:
       matching: { model: "anthropic:claude-opus-5-5", fallbacks: ["anthropic:claude-sonnet-5-5"] }
       writing:  { model: "anthropic:claude-opus-5-5", fallbacks: ["anthropic:claude-sonnet-5-5"] }
       review:   { model: "anthropic:claude-sonnet-5-5" }
+  # Lowest latency (spec 10.1): Haiku for extraction and review too.
+  fast:
+    tasks:
+      offer_extraction: { model: "anthropic:claude-haiku-5-5", fallbacks: ["anthropic:claude-sonnet-5-5"] }
+      matching:         { model: "anthropic:claude-haiku-5-5", effort: low, fallbacks: ["anthropic:claude-sonnet-5-5"] }
+      review:           { model: "anthropic:claude-haiku-5-5", effort: low }
   # Fully offline: every task on a local Ollama model, no cloud fallbacks.
   local:
     all_tasks: { model: "ollama:qwen3.5:2b", fallbacks: [] }

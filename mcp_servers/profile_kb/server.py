@@ -9,9 +9,9 @@ import asyncio
 
 from mcp.server.fastmcp.exceptions import ToolError
 
+from agentkit.llm.embeddings import get_embedder
 from app.config import get_settings
 from app.db import apply_migrations, create_pool
-from app.llm.embeddings import get_embedder
 from kg.graph_retrieval import CanonicalName, GlobalSearchResult, GraphSearchResult, PathOut
 from mcp_servers.common import logged, make_server, run
 from mcp_servers.profile_kb.service import DocumentInfo, DocumentOut, ProfileKB, SearchResult

@@ -11,12 +11,12 @@ import httpx
 import pytest
 from psycopg_pool import AsyncConnectionPool
 
+from agentkit.llm.embeddings import HashEmbedder
+from agentkit.llm.fake import FakeChatModel
 from app.config import ROOT, Settings
-from app.llm.embeddings import HashEmbedder
-from app.llm.fake import FakeChatModel
 from app.main import Overrides, create_app
 from kg.build import build_graph
-from kg.ingest import ingest_profile
+from retrieval.ingest import ingest_profile
 from tests.graph_fakes import Script
 
 OFFER = (

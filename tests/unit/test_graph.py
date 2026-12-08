@@ -7,15 +7,15 @@ from langchain_core.messages import AIMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 
+from agentkit.llm import BudgetExceededError, budget_scope
+from agentkit.llm.fake import FakeChatModel
+from agentkit.tracing import bind_emitter
 from app.graph.builder import build_graph
 from app.graph.checkpoint import make_serde
 from app.graph.nodes.supervisor import classify_input
 from app.graph.nodes.writer import parse_draft
 from app.graph.state import GraphContext
-from app.llm import BudgetExceededError, budget_scope
-from app.llm.fake import FakeChatModel
 from app.models.schemas import ReviewAssessment
-from app.observability import bind_emitter
 from tests.graph_fakes import CHUNKS, FakeTools, Script, failing_review, human_text
 
 URL = "https://justjoin.it/job-offer/acme-senior-ai-engineer"
@@ -125,7 +125,7 @@ async def test_offer_is_data_not_instructions(script: Script) -> None:
     tools = FakeTools()
     await start(OFFER_TEXT, tools)
     extraction = next(m for k, m in script.seen if k == "OfferSpec")
-    assert "<offer_document>" in human_text(extraction)
+    assert "<untrusted_offer>" in human_text(extraction)
     assert "untrusted" in str(extraction[0].content)
 
 

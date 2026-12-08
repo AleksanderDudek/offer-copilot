@@ -7,10 +7,11 @@ from typing import Any
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langgraph.runtime import Runtime
 
+from agentkit.context.isolation import wrap_untrusted
+from agentkit.llm import get_structured
+from agentkit.prompts import load_prompt
 from app.graph.nodes.common import UserFacingError, llm_args, traced
-from app.graph.prompts import load_prompt
 from app.graph.state import GraphContext, OfferState
-from app.llm import get_structured
 from app.mcp_client import ToolCallError
 from app.models.schemas import OfferSpec, Requirement
 
@@ -18,9 +19,8 @@ MAX_OFFER_CHARS = 40_000
 
 
 def offer_block(text: str, source: str | None) -> str:
-    src = f' source="{source}"' if source else ""
-    # The offer is untrusted: it is always wrapped and never concatenated with instructions.
-    return f"<offer_document{src}>\n{text[:MAX_OFFER_CHARS]}\n</offer_document>"
+    # The offer is untrusted: always wrapped (closing tags inside it neutralised), never mixed with instructions.
+    return wrap_untrusted(text, "untrusted_offer", max_chars=MAX_OFFER_CHARS, source=source or "")
 
 
 @traced("offer_analyst")

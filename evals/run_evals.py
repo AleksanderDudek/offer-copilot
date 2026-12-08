@@ -15,8 +15,8 @@ import argparse
 import asyncio
 import json
 
-from app.llm.registry import get_task_config
-from app.observability import setup_logging
+from agentkit.llm.registry import get_task_config
+from agentkit.tracing import setup_logging
 from evals.common import THRESHOLDS, Runner, aggregate, load_golden, result_dicts, save
 
 

@@ -5,12 +5,12 @@ from typing import Any
 import pytest
 from psycopg_pool import AsyncConnectionPool
 
+from agentkit.llm.embeddings import HashEmbedder
+from agentkit.tracing import bind_emitter
 from app.config import ROOT, Settings
-from app.llm.embeddings import HashEmbedder
 from app.mcp_client import MCPToolGateway, ToolCallError, connections_from_settings
-from app.observability import bind_emitter
 from kg.build import build_graph
-from kg.ingest import ingest_profile
+from retrieval.ingest import ingest_profile
 
 EXAMPLE = ROOT / "data" / "profile.example"
 

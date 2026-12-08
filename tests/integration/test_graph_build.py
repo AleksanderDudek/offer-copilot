@@ -2,13 +2,13 @@ from typing import Any
 
 from psycopg_pool import AsyncConnectionPool
 
+from agentkit.llm.config import ModelsConfig
+from agentkit.llm.embeddings import HashEmbedder
+from agentkit.llm.fake import FakeChatModel
 from app.config import ROOT
-from app.llm.config import ModelsConfig
-from app.llm.embeddings import HashEmbedder
-from app.llm.fake import FakeChatModel
 from kg.build import build_graph
-from kg.ingest import ingest_profile
 from kg.repository import KGRepository
+from retrieval.ingest import ingest_profile
 
 EXAMPLE = ROOT / "data" / "profile.example"
 TAX = ROOT / "data" / "taxonomy" / "skills.yaml"

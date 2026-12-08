@@ -8,7 +8,7 @@ import zipfile
 from typing import Any
 
 import pytest
-from starlette.requests import Request
+from starlette.requests import HTTPConnection, Request
 
 from app.api.auth import (
     ApiKeyAuthenticator,
@@ -16,6 +16,7 @@ from app.api.auth import (
     LocalAuthenticator,
     host_name,
     parse_api_keys,
+    presented_key,
 )
 from app.api.ratelimit import MemoryLimiter, RedisLimiter
 from app.services.errors import InvalidInputError, PayloadTooLargeError, UnsupportedMediaError
@@ -289,3 +290,34 @@ def test_admin_token_must_be_long() -> None:
     assert Settings(_env_file=None, admin_token="").admin_token is None
     token = Settings(_env_file=None, admin_token="x" * 16).admin_token
     assert token is not None and token.get_secret_value() == "x" * 16
+
+
+# -- WebSocket handshakes (GraphQL subscriptions, specs/010 AC5) -------------------------------------------
+
+
+def websocket(headers: dict[str, str] | None = None, client: str = "127.0.0.1") -> HTTPConnection:
+    raw = [(b"host", b"localhost:8000")] + [
+        (k.lower().encode(), v.encode()) for k, v in (headers or {}).items()
+    ]
+    return HTTPConnection({"type": "websocket", "path": "/graphql", "headers": raw, "client": (client, 5000)})
+
+
+def test_local_mode_refuses_cross_site_websockets() -> None:
+    auth = LOCAL
+    # a page on another site opening ws://localhost:8000/graphql to read a run's live draft
+    with pytest.raises(AuthError) as err:
+        auth.authenticate(websocket({"Origin": "https://evil.example"}))
+    assert err.value.status == 403 and "cross-site" in err.value.message
+    assert auth.authenticate(websocket({"Origin": "http://localhost:8000"})).id == "local"
+    assert auth.authenticate(websocket()).id == "local"  # not a browser: no Origin
+
+
+def test_presented_key_and_check_key() -> None:
+    assert presented_key({"Authorization": f"Bearer {KEY}"}) == KEY
+    assert presented_key({"x-api-key": f" {KEY} "}) == KEY
+    assert presented_key({"authorization": "Basic abc"}) == ""
+    auth = ApiKeyAuthenticator({"ci": KEY})
+    assert auth.check_key(KEY).id == "key:ci"
+    for bad in ("", KEY[:-1]):
+        with pytest.raises(AuthError):
+            auth.check_key(bad)

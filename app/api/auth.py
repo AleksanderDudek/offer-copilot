@@ -8,8 +8,9 @@ from __future__ import annotations
 
 import hmac
 import ipaddress
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 from urllib.parse import urlsplit
 
 from starlette.requests import HTTPConnection
@@ -63,8 +64,10 @@ class ApiKeyAuthenticator:
         self._keys = [(kid, key.encode()) for kid, key in keys.items()]
 
     def authenticate(self, conn: HTTPConnection) -> Principal:
-        auth = conn.headers.get("authorization", "")
-        presented = auth[7:].strip() if auth[:7].lower() == "bearer " else conn.headers.get("x-api-key", "")
+        return self.check_key(presented_key(conn.headers))
+
+    def check_key(self, presented: str) -> Principal:
+        """``presented`` from a header, or from a GraphQL WebSocket ``connection_init`` payload."""
         if not presented:
             raise AuthError(
                 401,
@@ -79,6 +82,13 @@ class ApiKeyAuthenticator:
         if match is None:
             raise AuthError(401, "invalid API key", {"WWW-Authenticate": 'Bearer realm="offer-copilot"'})
         return Principal(f"key:{match}", "api_key")
+
+
+def presented_key(headers: Mapping[str, Any]) -> str:
+    """The key in ``Authorization: Bearer <key>`` or ``X-API-Key: <key>`` (any case of the names), or ''."""
+    lowered = {str(k).lower(): str(v) for k, v in headers.items()}
+    auth = lowered.get("authorization", "")
+    return auth[7:].strip() if auth[:7].lower() == "bearer " else lowered.get("x-api-key", "").strip()
 
 
 def host_name(host_header: str) -> str:
@@ -153,7 +163,9 @@ class LocalAuthenticator:
                 f"unexpected Host {host!r}: local mode answers only {', '.join(sorted(self.hosts))} "
                 "(DNS-rebinding protection); add the name to LOCAL_HOSTS or set API_KEYS",
             )
-        if conn.scope.get("method", "GET") not in SAFE_METHODS:
+        # A WebSocket handshake is a GET, but it opens a two-way channel a page on another site could use to read
+        # a run's events (cross-site WebSocket hijacking): it needs the same-origin check like a change does.
+        if conn.scope["type"] == "websocket" or conn.scope.get("method", "GET") not in SAFE_METHODS:
             self._check_same_origin(conn)
         return Principal("local", "local")
 

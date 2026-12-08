@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import secrets
+from collections.abc import Callable
 from typing import Annotated
 
 from fastapi import Depends, Header, HTTPException, Request
+from starlette.requests import HTTPConnection
 
 from app.api.auth import Authenticator, AuthError, Principal
 from app.api.ratelimit import Limiter
@@ -76,8 +78,8 @@ AUTH_FAILURES_PER_MINUTE = 20  # wrong API keys per client address
 ADMIN_FAILURES_PER_MINUTE = 5  # wrong admin tokens per client address
 
 
-def _client_ip(request: Request) -> str:
-    return request.client.host if request.client else "unknown"
+def _client_ip(conn: HTTPConnection) -> str:
+    return conn.client.host if conn.client else "unknown"
 
 
 async def _too_many_failures(limiter: Limiter, key: str, limit: int) -> None:
@@ -90,21 +92,31 @@ async def _too_many_failures(limiter: Limiter, key: str, limit: int) -> None:
         )
 
 
-async def guard(request: Request) -> Principal:
-    """Every protected route: who is calling (401/403 via ``AuthError``), then the per-principal limit (429).
-    Async on purpose: the principal set here must be visible to the endpoint (same context, no thread pool)."""
-    authenticator: Authenticator = request.app.state.authenticator
-    settings: Settings = request.app.state.settings
-    limiter: Limiter = request.app.state.limiter
-    fail_key = f"authfail:{_client_ip(request)}"
+async def check_access(
+    conn: HTTPConnection, write: bool, authenticate: Callable[[], Principal] | None = None
+) -> Principal:
+    """Who is calling (401/403 via ``AuthError``), then the per-principal limit (429); sets ``current_principal``.
+    Shared by REST (``guard``) and GraphQL (HTTP and WebSocket). ``authenticate`` replaces the authenticator's own
+    check (a key from a WebSocket ``connection_init`` payload); failed attempts are counted either way."""
+    authenticator: Authenticator = conn.app.state.authenticator
+    limiter: Limiter = conn.app.state.limiter
+    fail_key = f"authfail:{_client_ip(conn)}"
     await _too_many_failures(limiter, fail_key, AUTH_FAILURES_PER_MINUTE)
     try:
-        principal = authenticator.authenticate(request)
+        principal = authenticate() if authenticate else authenticator.authenticate(conn)
     except AuthError as exc:
         if exc.status == 401:
             await limiter.hit(fail_key, AUTH_FAILURES_PER_MINUTE)
         raise
-    write = request.method not in SAFE_METHODS
+    await charge(conn, principal, write)
+    current_principal.set(principal.id)
+    return principal
+
+
+async def charge(conn: HTTPConnection, principal: Principal, write: bool) -> None:
+    """Count one request against the principal's read or write budget (429 when it is spent)."""
+    settings: Settings = conn.app.state.settings
+    limiter: Limiter = conn.app.state.limiter
     limit = settings.rate_limit_writes_per_minute if write else settings.rate_limit_reads_per_minute
     verdict = await limiter.hit(f"{'write' if write else 'read'}:{principal.id}", limit)
     if not verdict.allowed:
@@ -113,8 +125,12 @@ async def guard(request: Request) -> Principal:
             f"too many {'changes' if write else 'requests'}: {limit} per minute; try again in {verdict.retry_after_s} s",
             headers={"Retry-After": str(verdict.retry_after_s), "X-RateLimit-Limit": str(limit)},
         )
-    current_principal.set(principal.id)
-    return principal
+
+
+async def guard(request: Request) -> Principal:
+    """Every protected REST route. Async on purpose: the principal set here must be visible to the endpoint (same
+    context, no thread pool)."""
+    return await check_access(request, write=request.method not in SAFE_METHODS)
 
 
 Guard = Depends(guard)

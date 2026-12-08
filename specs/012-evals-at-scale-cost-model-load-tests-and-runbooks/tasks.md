@@ -22,7 +22,7 @@ One task at a time: test first, then code, then tick the box and commit.
   bounded, no web build needed), `tests/unit/test_loadtest_scripts.py` (every scenario declares the AC7
   thresholds; `run.sh` passes the key by environment only); the fix (MCP result validators compiled once per schema):
   `tests/unit/test_mcp_validation.py` (same outcome and message as the SDK in every case, one compile per schema)
-- [ ] **T5** — runbooks + drift test · AC8 · test: `tests/unit/test_runbooks.py`
+- [x] **T5** — runbooks + drift test · AC8 · test: `tests/unit/test_runbooks.py`
 - [ ] **T6** — nightly workflow + test; re-run the keyless evals and the golden set (local profile, twice) and
   refresh `evals/report.md` · AC9 · test: `tests/unit/test_workflows.py` (schedule, keyed-step guard, spend cap
   default on a scheduled run, rules extractor, no private results in artifacts)

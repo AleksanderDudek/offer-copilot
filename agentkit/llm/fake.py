@@ -12,13 +12,14 @@ converted to LangChain messages, so one responder scripts both stacks.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Sequence
+import re
+from collections.abc import Callable, Iterator, Sequence
 from typing import TYPE_CHECKING, Any
 
 from langchain_core.callbacks import CallbackManagerForLLMRun
 from langchain_core.language_models import BaseChatModel, LanguageModelInput
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
-from langchain_core.outputs import ChatGeneration, ChatResult
+from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage, HumanMessage, SystemMessage
+from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
 from langchain_core.runnables import Runnable, RunnableLambda
 from pydantic import BaseModel, Field, ValidationError
 
@@ -37,6 +38,10 @@ class FakeChatModel(BaseChatModel):
     usage: dict[str, Any] = Field(default_factory=lambda: dict(DEFAULT_USAGE))
     calls: list[dict[str, Any]] = Field(default_factory=list)
     bound_tools: list[Any] | None = None
+    stream_usage: bool = True  # False: a streamed answer carries no token counts (some providers)
+    fail_mid_stream: list[BaseException] = Field(
+        default_factory=list
+    )  # raised after the first streamed chunk
 
     @property
     def _llm_type(self) -> str:
@@ -79,6 +84,23 @@ class FakeChatModel(BaseChatModel):
         **kwargs: Any,
     ) -> ChatResult:
         return ChatResult(generations=[ChatGeneration(message=self.respond(messages))])
+
+    def _stream(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: CallbackManagerForLLMRun | None = None,
+        **kwargs: Any,
+    ) -> Iterator[ChatGenerationChunk]:
+        """The scripted answer word by word (whitespace kept); usage rides on the last chunk, as providers do."""
+        msg = self.respond(messages)
+        pieces = re.findall(r"\S+\s*|\s+", msg.text) or [""]
+        for i, piece in enumerate(pieces):
+            if i == 1 and self.fail_mid_stream:
+                raise self.fail_mid_stream.pop(0)
+            last = i == len(pieces) - 1
+            usage: Any = msg.usage_metadata if last and self.stream_usage else None
+            yield ChatGenerationChunk(message=AIMessageChunk(content=piece, usage_metadata=usage))
 
     # -- tool / structured output support ------------------------------------------------------
 

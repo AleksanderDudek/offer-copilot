@@ -53,7 +53,9 @@ def chat_model_kwargs(lc_provider: str, task: TaskConfig, spec: ModelSpec) -> di
         if effort:
             kw["effort"] = effort
     elif lc_provider == "openai":
-        kw.update(timeout=task.timeout_s, max_retries=task.max_retries)
+        # stream_usage: token counts in streamed answers. ChatOpenAI turns it on only for api.openai.com; vLLM,
+        # OpenRouter and Azure (all "via: openai") support it too, and without it a stream reports no usage.
+        kw.update(timeout=task.timeout_s, max_retries=task.max_retries, stream_usage=True)
         if task.max_tokens:
             kw["max_tokens"] = task.max_tokens
         if effort:

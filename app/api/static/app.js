@@ -134,7 +134,7 @@ function banner(kind, ...kids) { fill($("#banner"), kind ? h("div", { class: `ba
 
 // ---------- runs ----------
 function resetRun() {
-  ui.seq = 0; ui.steps = {}; setCost(0); renderSteps(); banner(); fill($("#log"));
+  ui.seq = 0; ui.steps = {}; ui.liveKey = null; ui.liveText = ""; setCost(0); renderSteps(); banner(); fill($("#log"));
   for (const id of ["#offerCard", "#matchCard", "#draftCard"]) $(id).classList.add("hidden");
   $("#emptyState").classList.add("hidden");
 }
@@ -173,15 +173,32 @@ function applyEvent(type, d, live) {
     logLine("l-err", `! ${d.model} failed → trying the fallback (${String(d.error).slice(0, 90)})`);
   } else if (type === "awaiting_approval") {
     ui.steps.human_approval = { ...(ui.steps.human_approval || {}), state: "waiting" };
+  } else if (type === "draft_delta") {
+    showLiveDraft(d);
+    return;
   }
   renderSteps();
+}
+// The draft while the writer writes (live-only events): text of an older revision or attempt is dropped.
+function showLiveDraft(d) {
+  const key = `${d.revision}:${d.attempt}`;
+  if (ui.liveKey !== key) { ui.liveKey = key; ui.liveText = ""; }
+  ui.liveText += d.text;
+  const t = ui.liveText;
+  const cv = t.replace(/^[\s\S]*?<cv>\s*/i, "").split(/<\/cv>|<message>/i)[0];
+  const msg = (t.match(/<message>\s*([\s\S]*?)(?:<\/message>|$)/i) || [])[1] || "";
+  $("#draftCard").classList.remove("hidden");
+  $("#draftMeta").textContent = `· version ${d.revision + 1} · writing…`;
+  $("#cvEdit").value = cv; $("#msgEdit").value = msg;
+  $("#cvEdit").readOnly = $("#msgEdit").readOnly = true;
+  updatePreview(); updateWc();
 }
 function openStream(after) {
   ui.es?.close();
   const es = new EventSource(`/runs/${ui.runId}/events?after=${after}`);
   ui.es = es;
   const rest = ["awaiting_triage", "awaiting_approval", "done", "error"];  // the server ends the stream after these
-  for (const type of ["node_started", "node_finished", "tool_called", "llm_called", "llm_fallback", ...rest]) {
+  for (const type of ["node_started", "node_finished", "tool_called", "llm_called", "llm_fallback", "draft_delta", ...rest]) {
     es.addEventListener(type, (ev) => {
       const d = JSON.parse(ev.data);
       applyEvent(type, d, true);

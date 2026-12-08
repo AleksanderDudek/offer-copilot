@@ -7,6 +7,7 @@ from agentkit.tracing.events import (
     current_run_id,
     current_trace_id,
     emit,
+    has_emitter,
     node_scope,
     trace_id_scope,
 )
@@ -38,6 +39,7 @@ __all__ = [
     "current_trace_id",
     "emit",
     "extracted_context",
+    "has_emitter",
     "inject_context",
     "node_scope",
     "record_generation",

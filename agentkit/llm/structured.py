@@ -36,6 +36,7 @@ from agentkit.llm.registry import (
     UnsupportedProviderError,
     get_candidates,
 )
+from agentkit.llm.streaming import DeltaBuffer, OnDelta, stream_message
 from agentkit.llm.usage import TokenCounts, ensure_budget, record_usage
 from agentkit.prompts import capture_prompts
 from agentkit.tracing import emit
@@ -339,18 +340,32 @@ class TextTask:
         self.overrides = overrides
         self.profile = profile
 
-    async def ainvoke(self, messages: MessagesArg) -> CallResult[str]:
+    async def ainvoke(self, messages: MessagesArg, on_delta: OnDelta | None = None) -> CallResult[str]:
+        """``on_delta(text, attempt)`` streams the answer while it is written (restored, whitespace-aligned,
+        coalesced; see ``agentkit.llm.streaming``). The result is the same as without it."""
         cands = get_candidates(self.task, self.overrides, self.profile)
-        return await _run_candidates(self.task, cands, lambda c: self._attempt(c, messages))
+        return await _run_candidates(self.task, cands, lambda c: self._attempt(c, messages, on_delta))
 
-    async def _attempt(self, cand: Candidate, messages: MessagesArg) -> tuple[str, list[BaseMessage]]:
+    async def _attempt(
+        self, cand: Candidate, messages: MessagesArg, on_delta: OnDelta | None = None
+    ) -> tuple[str, list[BaseMessage] | TokenCounts]:
         msgs, r = _messages_for(cand, messages)
-        raw = await cand.build().ainvoke(msgs)
+        if on_delta is None:
+            raw: AIMessage = await cand.build().ainvoke(msgs)
+        else:
+            restore = (lambda text: r.restore(text, self.task)) if r else (lambda text: text)
+            raw = await stream_message(cand.build(), msgs, DeltaBuffer(on_delta, cand.index, restore))
         paid: list[BaseMessage] = [raw]
         _check(raw, paid)
         if not raw.text.strip():
             raise LLMOutputError("empty response", paid)
-        return restore_value(raw.text, r, self.task), paid
+        value = restore_value(raw.text, r, self.task)
+        counts = TokenCounts.of_messages(paid)
+        if on_delta is not None and counts.empty:
+            # a stream that carried no usage: charge an estimate rather than nothing
+            log.warning("streamed response had no token counts; estimating", extra={"model": cand.model_id})
+            return value, TokenCounts.estimate(msgs, raw.text)
+        return value, paid
 
 
 def get_text(

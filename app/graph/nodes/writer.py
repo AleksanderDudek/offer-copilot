@@ -11,6 +11,7 @@ from langgraph.runtime import Runtime
 from agentkit.context import fit_text, remaining, wrap_untrusted
 from agentkit.llm import context_budget, get_text
 from agentkit.prompts import load_prompt
+from agentkit.tracing import emit, has_emitter
 from app.graph.evidence import EvidenceRegistry
 from app.graph.nodes.common import llm_args, traced
 from app.graph.state import GraphContext, OfferState
@@ -107,11 +108,15 @@ async def writer(state: OfferState, runtime: Runtime[GraphContext]) -> dict[str,
     )
     parts.insert(3, f"<evidence>\n{evidence}\n</evidence>")
 
+    def live(text: str, attempt: int) -> None:  # the draft as it is written (ephemeral: never stored)
+        emit("draft_delta", {"revision": revision, "attempt": attempt, "text": text})
+
     res = await get_text("writing", **llm_args(state)).ainvoke(
         lambda provider: [
             SystemMessage(content=load_prompt("writing", provider)),
             HumanMessage(content="\n\n".join(parts)),
-        ]
+        ],
+        on_delta=live if has_emitter() else None,
     )
     cv, message = parse_draft(res.value)
     draft = Draft(cv_markdown=cv, recruiter_message=message, language=offer.language, revision=revision)

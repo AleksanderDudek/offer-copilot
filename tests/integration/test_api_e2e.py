@@ -59,7 +59,7 @@ async def test_full_flow_over_http(client: httpx.AsyncClient) -> None:
     assert all(d["cost_usd"] > 0 and d["provider"] == "fake" for d in llm)
     assert {d["task"] for d in llm} == {"offer_extraction", "matching", "writing", "review"}
     assert any(d["tool"] == "graph_search" for t, d in events if t == "tool_called")
-    seqs = [d["seq"] for _, d in events]
+    seqs = [d["seq"] for t, d in events if t != "draft_delta"]  # draft_delta is live-only: no seq
     assert seqs == sorted(seqs) and len(set(seqs)) == len(seqs)
 
     run = (await client.get(f"/runs/{run_id}")).json()
@@ -229,3 +229,44 @@ async def test_run_is_one_trace_per_drive(client: httpx.AsyncClient) -> None:
         ("human_decision", "approve", trace_id),
         ("approved", 1, trace_id),
     ]
+
+
+async def test_draft_streams_live(client: httpx.AsyncClient, fakes: dict[str, FakeChatModel]) -> None:
+    """specs/009 AC1: draft_delta arrives while the writer writes; live-only (no id, not stored, not replayed)."""
+    import threading
+
+    from tests.api_harness import wait_for
+    from tests.graph_fakes import GOOD_DRAFT
+
+    script: Script = fakes["primary"].responder
+    gate = threading.Event()  # the writer's model waits (in its worker thread) until a listener is attached
+    script.drafts.append(lambda messages: (gate.wait(10), GOOD_DRAFT)[1])
+    run_id = (await client.post("/runs", json={"input": OFFER})).json()["run_id"]
+    reader = asyncio.create_task(client.get(f"/runs/{run_id}/events"))
+    runs = client.app.state.runs  # type: ignore[attr-defined]
+
+    async def listening() -> bool:
+        live = runs._live.get(run_id)
+        return bool(live and live.subscribers)
+
+    await wait_for(listening)
+    gate.set()
+    raw = (await reader).text
+    events = parse_sse(raw)
+    deltas = [d for t, d in events if t == "draft_delta"]
+    assert deltas and "".join(d["text"] for d in deltas) == GOOD_DRAFT
+    assert all(d["node"] == "writer" and d["revision"] == 0 and d["attempt"] == 0 for d in deltas)
+    assert all("seq" not in d for d in deltas)
+    for block in raw.split("\n\n"):
+        if "event: draft_delta" in block:
+            assert not any(line.startswith("id:") for line in block.splitlines())
+    finished = next(d for t, d in events if t == "node_finished" and d["node"] == "writer")
+    assert finished["seq"] > 0  # stored events keep their ids
+
+    replay = parse_sse((await client.get(f"/runs/{run_id}/events?after=0")).text)
+    assert "draft_delta" not in {t for t, _ in replay} and replay[-1][0] == "awaiting_approval"
+    async with runs.pool.connection() as conn:
+        cur = await conn.execute(
+            "SELECT count(*) AS n FROM run_events WHERE run_id = %s AND type = 'draft_delta'", (run_id,)
+        )
+        assert (await cur.fetchone())["n"] == 0

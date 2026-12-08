@@ -64,6 +64,9 @@ def ensure_budget() -> None:
         budget.ensure_available()
 
 
+CHARS_PER_TOKEN = 4
+
+
 @dataclass(frozen=True)
 class TokenCounts:
     """Token usage of one logical call. ``input`` includes cached tokens (LangChain and Pydantic AI agree)."""
@@ -72,6 +75,7 @@ class TokenCounts:
     output: int = 0
     cache_read: int = 0
     cache_write: int = 0
+    estimated: bool = False
 
     def __add__(self, other: TokenCounts) -> TokenCounts:
         return TokenCounts(
@@ -79,7 +83,18 @@ class TokenCounts:
             self.output + other.output,
             self.cache_read + other.cache_read,
             self.cache_write + other.cache_write,
+            self.estimated or other.estimated,
         )
+
+    @classmethod
+    def estimate(cls, messages: Iterable[BaseMessage], output_text: str) -> TokenCounts:
+        """Rough counts for a response that carried none (4 characters ≈ 1 token, rounded up)."""
+        chars_in = sum(len(m.text) for m in messages)
+        return cls(-(-chars_in // CHARS_PER_TOKEN), -(-len(output_text) // CHARS_PER_TOKEN), estimated=True)
+
+    @property
+    def empty(self) -> bool:
+        return not (self.input or self.output)
 
     @classmethod
     def of_messages(cls, messages: Iterable[BaseMessage | None]) -> TokenCounts:
@@ -152,6 +167,7 @@ def record_usage(
         errors=errors or [],
         prompts=prompts or [],
         ok=ok,
+        estimated=c.estimated,
         trace_id=current_trace_id(),
     )
     budget = _budget.get()

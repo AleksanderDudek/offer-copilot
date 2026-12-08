@@ -25,6 +25,11 @@ class UsageRecord(BaseModel):
     ok: bool = Field(
         default=True, description="False for a paid attempt that was discarded (refusal, bad output)."
     )
+    estimated: bool = Field(
+        default=False,
+        description="True when the provider reported no token counts (a stream without usage): counts are "
+        "estimated from the text (4 characters ≈ 1 token) so the budget is still charged.",
+    )
     errors: list[str] = Field(default_factory=list, description="Errors from models tried before this one.")
     prompts: list[str] = Field(default_factory=list, description="Prompt versions sent (name@version).")
     trace_id: str | None = Field(default=None, description="Trace this call belongs to, when tracing is on.")

@@ -42,6 +42,8 @@ from app.services.uploads import UploadService
 log = logging.getLogger(__name__)
 
 REST_EVENTS = frozenset({"awaiting_triage", "awaiting_approval", "done", "error"})
+# Live-only events: no seq, not stored, not replayed (a client that connects later gets the finished result).
+EPHEMERAL_EVENTS = frozenset({"draft_delta"})
 RunStatus = Literal["running", "awaiting_triage", "awaiting_approval", "done", "rejected", "stopped", "error"]
 # Which resume actions fit which pause (quick check: triage; every run: approval).
 PAUSE_ACTIONS = {"awaiting_triage": ("draft", "stop"), "awaiting_approval": ("approve", "reject", "revise")}
@@ -479,6 +481,11 @@ class RunManager:
 
     def emit(self, run_id: str, event_type: str, data: dict[str, Any]) -> None:
         live = self._live.setdefault(run_id, _Live())
+        if event_type in EPHEMERAL_EVENTS:
+            ts = datetime.now(UTC).isoformat(timespec="milliseconds")
+            for q in list(live.subscribers):
+                q.put_nowait({"seq": None, "type": event_type, "ts": ts, "data": data})
+            return
         live.seq += 1
         event = {
             "seq": live.seq,
@@ -538,6 +545,9 @@ class RunManager:
                     event = await asyncio.wait_for(queue.get(), timeout=15)
                 except TimeoutError:
                     yield {"type": "ping"}
+                    continue
+                if event["seq"] is None:  # ephemeral: passed through, the replay cursor stays put
+                    yield event
                     continue
                 if event["seq"] <= seen:
                     continue

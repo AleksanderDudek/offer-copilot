@@ -63,7 +63,8 @@ async def run_events(
     last_event_id: Annotated[str | None, Header()] = None,
 ) -> StreamingResponse:
     """Server-sent events. Replays events after ``after`` (or ``Last-Event-ID``), then follows the run until it
-    comes to rest (awaiting approval / done / error). Open a new stream after resuming."""
+    comes to rest (awaiting triage or approval / done / error). Open a new stream after resuming. ``draft_delta``
+    (the draft as the writer produces it) is live-only: it has no id and is not replayed."""
     start = int(last_event_id) if last_event_id and last_event_id.isdigit() else after
     await runs.get_row(run_id)  # 404 before the stream starts
 
@@ -75,10 +76,16 @@ async def run_events(
             if event["type"] == "ping":
                 yield ": ping\n\n"
                 continue
-            data = json.dumps(
-                {"seq": event["seq"], "ts": event["ts"], **event["data"]}, ensure_ascii=False, default=str
+            seq = event["seq"]
+            body = (
+                {"seq": seq, "ts": event["ts"], **event["data"]}
+                if seq is not None
+                else {"ts": event["ts"], **event["data"]}
             )
-            yield f"id: {event['seq']}\nevent: {event['type']}\ndata: {data}\n\n"
+            data = json.dumps(body, ensure_ascii=False, default=str)
+            # live-only events (draft_delta) have no id: Last-Event-ID stays on the last stored event
+            head = f"id: {seq}\n" if seq is not None else ""
+            yield f"{head}event: {event['type']}\ndata: {data}\n\n"
 
     return StreamingResponse(
         stream(),

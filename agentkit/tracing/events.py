@@ -59,6 +59,11 @@ def current_node() -> str | None:
     return _node.get()
 
 
+def has_emitter() -> bool:
+    """Someone is listening (e.g. the API's run manager): worth producing live-only events such as a stream."""
+    return _emitter.get() is not None
+
+
 _trace_id: ContextVar[str | None] = ContextVar("trace_id", default=None)
 
 

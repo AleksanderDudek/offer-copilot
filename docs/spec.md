@@ -422,7 +422,7 @@ Golden set: oferty z v1 + syntetyczne odpowiedniki 7 ofert z No Fluff Jobs (deep
 - `model-card.md`: cel systemu, modele, dane, ograniczenia, metryki.
 - `risk-register.md`: ryzyka (halucynacje, wyciek PII, bias), mitygacje, właściciel.
 - `ai-act-assessment.md`: klasyfikacja ryzyka systemu wg AI Act (system wspierający kandydata; uwaga: systemy rekrutacyjne używane **przez pracodawców** są w AI Act wymienione jako wysokiego ryzyka — opisz, dlaczego ten przypadek jest inny i jakie obowiązki przejrzystości mimo to stosujesz). *Zweryfikuj aktualny stan przepisów przed opisaniem.*
-- `data-retention.md`: co i jak długo przechowujemy, usuwanie na żądanie (`DELETE /profile`, `DELETE /runs/{id}`), automatyczne czyszczenie starych przebiegów (`RUN_RETENTION_DAYS`).
+- `data-retention.md`: co i jak długo przechowujemy, usuwanie na żądanie (`DELETE /profile`, `DELETE /runs/{id}`), automatyczne czyszczenie starych przebiegów (`RETENTION_DAYS`, `AUDIT_RETENTION_DAYS`).
 - Audit log wszystkich zapisów i decyzji człowieka.
 
 ---
@@ -541,7 +541,7 @@ Każdy etap: `specs/NNN-*` → implementacja → testy → (od etapu 10) eval-ga
 | 10 | Prawdziwe modele, prompt library, guardrails, eval-gate w CI | przebieg kończy się `awaiting_approval`; eval-gate działa na PR | ✅ v3 (`app/guardrails/`: injection + PII + kontakty w wyjściu; `injection_eval.py`; `evals/gate.py` + `eval-gate.yml`; `specs/005`) |
 | 11 | FastAPI (auth, rate limit, SSE, uploads, resume, metrics, tryb szybkiej oceny, profil) + GraphQL + Redis + równoległe dopasowanie | e2e po REST i GraphQL; testy kontraktowe zgodności | REST + SSE + resume ✅; v3 część 1 ✅ (auth, rate limit, uploads, profil, usuwanie + retencja; `specs/007`); część 2 ✅ (szybka ocena, szacunek kosztu, metryki + SLO/alerty; `specs/008`); część 3 ✅ (draft na żywo, cache w serwerach MCP, równoległe dopasowanie, limity współbieżności; `specs/009`); część 4 ✅ (GraphQL: zapytania, mutacje, subskrypcja `runEvents`, DataLoadery, test kontraktowy REST ≡ GraphQL; `specs/010`) |
 | 12 | Frontend Next.js (z UX z 9.4) | Playwright: start → akceptacja → wpis w trackerze | ✅ v3 (eksport statyczny serwowany przez API, klient z OpenAPI, strony: nowy przebieg, przebieg, historia, tracker, profil, dashboard; Playwright na fake providerze + axe; `specs/011`) |
-| 13 | Pełne ewaluacje, ablacje, macierz modeli, injection set, model kosztowy, testy obciążeniowe, runbooki | raporty w `evals/`, `docs/cost-model.md`, `docs/reports/load-test.md`; SLO spełnione lub opisane | golden + ablacja + macierz ✅ |
+| 13 | Pełne ewaluacje, ablacje, macierz modeli, injection set, model kosztowy, testy obciążeniowe, runbooki | raporty w `evals/`, `docs/cost-model.md`, `docs/reports/load-test.md`; SLO spełnione lub opisane | ✅ v3 (golden 14 ofert + prywatne przypadki, smoke na PR, nocne ewaluacje; model kosztowy z cache i progiem opłacalności GPU; k6 + raport obciążeniowy, SLO spełnione, walidatory MCP kompilowane raz (+34%), finding F1: jedna replika API na bazę; runbooki z testem sygnałów; `specs/012`) |
 | 14 | Governance i security docs (OWASP, model card, ryzyka, AI Act, retencja) | dokumenty kompletne, każde ryzyko ma test lub mitygację | — |
 | 15 | Helm + kind + Terraform (jeden dostawca) + deploy na staging w CI | `make k8s-up` działa; `terraform plan` czysty | Dockerfile + compose ✅ |
 | 16 | Adaptery Azure (Foundry, AI Search, Document Intelligence, Blob) | testy kontraktowe obu implementacji | — |

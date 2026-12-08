@@ -182,3 +182,10 @@ Newest last. Each entry: what, why.
     than the load test's one-day budget, so the gateway installs a backport on each session instead: same checks and
     messages (a parity test runs both against every outcome), and a test that fails when the SDK hook changes, so
     the backport is removed with the upgrade. Results are still validated: skipping validation was not an option.
+59. **The nightly golden set is a report; the PR smoke subset is the gate** (`.github/workflows/evals.yml`,
+    `eval-gate.yml`). A night on real models costs a few dollars and varies with the provider, so a missed threshold
+    shows on the step (`continue-on-error`) and in the uploaded report instead of failing the workflow; what blocks a
+    merge is the three-case `cheap` run every PR makes against `golden-smoke.json`. A scheduled run has no inputs, so
+    each input's default is restated in the workflow's `env:` (the `cheap` profile, a $3 cap); the golden job runs
+    only when the `ANTHROPIC_API_KEY` secret exists and says so with a warning when it does not; checkouts keep no
+    credentials and results are artifacts, never commits.

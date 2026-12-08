@@ -459,3 +459,45 @@ Stages follow `docs/spec.md` §12. Decisions that go beyond the spec are in `doc
     web export is root-owned; `.dockerignore` excludes `.env` files at any depth.
   - `tests/integration/test_ui_contract.py` reads `web/src/lib/types.ts` and checks that the API sends every field
     the UI declares; `Markdown.test.tsx` checks that HTML, script links and images never render.
+
+## v3 · stage 13 — evals at scale, cost model, load tests, runbooks (`specs/012-evals-at-scale-cost-model-load-tests-and-runbooks`)
+- **Golden set of 14 offers:** the v1 offers plus one synthetic counterpart of each target offer in `docs/spec.md`
+  §11 (`style_of`, one case each). `run_evals.py --private` runs only your real offers from
+  `evals/golden/private/` (git-ignored, labelled against your real profile, results in `evals/results/private/`,
+  never a baseline, never in `evals/report.md`).
+- **Eval gate:** `evals/baseline/golden.json` requires all 14 cases; a PR runs the three-case smoke subset on the
+  `cheap` profile against `golden-smoke.json`.
+- **First 14-case run** (local profile, a 2B model for every task, judge included; `evals/report.md`): extraction
+  F1 0.82, below the 0.85 threshold because two synthetic offers got no requirements extracted at all (the other
+  eleven average 0.97); status accuracy 81 %, grounding 96 %, coverage 86 %; one case timed out in review. The
+  cloud profiles are measured by the nightly workflow with a key.
+- **Nightly evals** (`.github/workflows/evals.yml`, also by hand): the keyless evaluations (retrieval ablation,
+  injection heuristics, chunking) always; the full golden set on real models only with the `ANTHROPIC_API_KEY`
+  secret (a visible warning without it), with a spend cap and the `cheap` profile on a scheduled run, as a report
+  that does not fail the night; a k6 load smoke. Results are artifacts; CI never commits them.
+- **Cost model:** `scripts/cost_model.py` prices measured usage (the newest full golden result, preferring a cloud
+  profile; or the `llm_called` events with their cache tokens; or the priors, named as such) for every model
+  profile, with prompt caching and against a self-hosted GPU (GPU-seconds per run, GPUs for a volume, break-even).
+  `--write` refreshes the tables in [`docs/cost-model.md`](docs/cost-model.md).
+- **Fake provider latency:** `latency_s` waits without blocking the event loop on every path (plain, streamed,
+  structured, Pydantic AI); `max_calls` bounds the call log for a long-running server.
+- **Load tests:** `scripts/e2e_server.py --load` serves the real API behind a key on fake models with a set latency;
+  `loadtest/` holds k6 scenarios (parallel runs to approval and resume, GraphQL reads, SSE replays) with the SLO
+  thresholds, run from a digest-pinned `grafana/k6` image. [`docs/reports/load-test.md`](docs/reports/load-test.md):
+  the 8 model slots bind first (about 0.8 runs/s at 2 s a call, every SLO holds); with them lifted one process was
+  CPU-bound in mcp 1.30 checking each tool's output schema against the metaschema on every call.
+  `agentkit/mcp/validation.py` backports mcp 2's compiled-validator cache (parity-tested against the SDK):
+  11.7 → 15.6 runs/s. Finding F1: run one API replica per database until live events fan out across replicas.
+- **Runbooks** ([`docs/runbooks/`](docs/runbooks/README.md)): a slow run, provider errors, MCP errors, a backlog of
+  runs, from the symptom to the signal and the fix; `tests/unit/test_runbooks.py` checks that every named alert,
+  metric, event, log line, config key, setting, API field and task key still exists.
+- **After review** (code and security reviews):
+  - The load server turns admin endpoints off; the throw-away database guard refuses `hostaddr=` / `service=`,
+    drops `PGHOST`, `PGHOSTADDR`, `PGSERVICE`, `PGSERVICEFILE` and checks that libpq reached this machine before
+    `DROP`; `REDIS_URL`, `CACHE_BACKEND` and `MODEL_PROFILE` are pinned so a `.env` cannot bring shared Redis back.
+  - k6 runs without the usage report; `run.sh` deletes a summary and fails if the API key shows up in it. Every
+    scenario also needs over 99 % of checks to pass (a GraphQL error comes back with HTTP 200).
+  - Runbook commands keep the key and the database password off command lines.
+  - The cost model skips a golden result that recorded no usage instead of pricing every profile at $0.
+  - Nightly: checkouts keep no credentials; a missed golden threshold shows on the step without stopping the
+    optional pipeline ablation.

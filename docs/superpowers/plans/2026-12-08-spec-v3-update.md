@@ -138,7 +138,7 @@ Each phase: write `specs/NNN-*/` → tests first → implementation → gates �
 - [x] Static export into the image (multi-stage Dockerfile); Playwright e2e against the API on the fake provider. (spec 011)
 
 ### P10 — evals, load, ops docs (v3 stage 13)
-- [ ] Golden set + 9 synthetic offers; `scripts/cost_model.py` + `docs/cost-model.md`; k6 scenarios + `docs/reports/load-test.md`; `docs/runbooks/*`; `config/slo.yaml`; re-run retrieval ablation; nightly workflow.
+- [x] Golden set + 9 synthetic offers; `scripts/cost_model.py` + `docs/cost-model.md`; k6 scenarios + `docs/reports/load-test.md`; `docs/runbooks/*`; `config/slo.yaml`; re-run retrieval ablation; nightly workflow. (spec 012)
 
 ### P11 — security & governance docs (v3 stage 14)
 - [ ] `docs/security/owasp-llm.md` (risk → mechanism → test), `docs/governance/{model-card,risk-register,ai-act-assessment,data-retention}.md` (AI Act status verified on the web).

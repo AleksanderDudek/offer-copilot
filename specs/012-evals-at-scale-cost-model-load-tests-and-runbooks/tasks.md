@@ -27,7 +27,7 @@ One task at a time: test first, then code, then tick the box and commit.
   refresh `evals/report.md` · AC9 · test: `tests/unit/test_workflows.py` (schedule, keyed-step guard, spend cap
   default on a scheduled run, rules extractor, no private results in artifacts) · golden runs:
   `20261208T193054Z` (the second run on a loaded machine follows in its own commit)
-- [ ] **T7** — docs: CHANGELOG (stage 13), README (evals, cost, load, runbooks), docs/spec.md table, DECISIONS,
+- [x] **T7** — docs: CHANGELOG (stage 13), README (evals, cost, load, runbooks), docs/spec.md table, DECISIONS,
   plan P10 ticked
 
 ## Verification

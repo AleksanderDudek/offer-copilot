@@ -173,12 +173,28 @@ tasks:
 
 | Script | Measures |
 |---|---|
-| `evals/run_evals.py` | Golden set (6 offers, EN/PL): extraction precision/recall, status accuracy (incl. transferable), LLM-judge grounding, coverage, cost/run, p95 latency. Exits non-zero below the spec's thresholds. |
+| `evals/run_evals.py` | Golden set (14 offers, EN/PL: the v1 offers plus one synthetic counterpart of each target offer in `docs/spec.md` §11): extraction precision/recall, status accuracy (incl. transferable), LLM-judge grounding, coverage, cost/run, p95 latency. Exits non-zero below the spec's thresholds. `--private` runs only your real offers from `evals/golden/private/` (git-ignored, labelled against your real profile; results stay in `evals/results/private/`). |
 | `evals/rag_ablation.py` | GraphRAG vs plain hybrid RAG — retrieval-only (free, no LLM) or the full pipeline. |
 | `evals/model_matrix.py` | One task across several models. |
+| `evals/gate.py` | The newest results against `evals/baseline/*.json`. A PR runs the three-case smoke subset on the `cheap` profile (`golden-smoke.json`); the full set runs nightly (`.github/workflows/evals.yml`, with the keyless evals and a load smoke). |
 
 Results accumulate in `evals/results/*.json`; [`evals/report.md`](evals/report.md) is regenerated each time.
 Current state: see [Status](#status).
+
+## Cost, load and operations
+
+- **Cost model** — [`docs/cost-model.md`](docs/cost-model.md): cost per run and per 1 000 runs for every model
+  profile, with prompt caching and against a self-hosted GPU, from measured usage
+  (`uv run python scripts/cost_model.py --help`).
+- **Load tests** — [`docs/reports/load-test.md`](docs/reports/load-test.md): k6 scenarios in `loadtest/` (parallel
+  runs, GraphQL reads, SSE replays) against the real API on fake models with a set latency:
+  `LOAD_API_KEY=... uv run python scripts/e2e_server.py --load`, then `loadtest/run.sh runs 10 60s`. One API
+  process carries about 0.8 runs/s with 2 s model calls (the 8 model slots bind first), and every SLO holds in that
+  production-like pass; with 0.2 s calls and the slots lifted it tops out at about 15 runs/s on one core. Run one API
+  replica per database for now (finding F1 in the report).
+- **Runbooks** — [`docs/runbooks/`](docs/runbooks/README.md): a slow run, provider errors, MCP errors, a backlog of
+  runs; from the symptom to the signal (alert, metric, event, log line) and the fix. A test keeps every named
+  signal in step with the code.
 
 ## API
 

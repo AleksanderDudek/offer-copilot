@@ -1,6 +1,6 @@
 # 012 — Evals at scale, cost model, load tests and runbooks: requirements
 
-**Status:** accepted  ·  **Spec section:** docs/spec.md §6.4, §10.1, §11, stage 13  ·  **Owner:** Offer Copilot
+**Status:** implemented  ·  **Spec section:** docs/spec.md §6.4, §10.1, §11, stage 13  ·  **Owner:** Offer Copilot
 
 ## Problem
 The golden set has six offers, so one noisy case moves an aggregate by 15 points and the requirement themes of the

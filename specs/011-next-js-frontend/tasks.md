@@ -6,7 +6,7 @@
   (tests: `tests/unit/test_web_serving.py`)
 - [x] **T3** — pages: home (health hints, form, estimate), run (timeline, match, live draft, editor, triage,
   decisions, result, print), history, tracker, profile, dashboard, key dialog · AC1–AC9
-- [ ] **T4** — `scripts/e2e_server.py`, Playwright tests (critical path, quick check, axe) · AC5, AC9, AC10
+- [x] **T4** — `scripts/e2e_server.py`, Playwright tests (critical path, quick check, axe) · AC5, AC9, AC10
   (tests: `web/e2e/*.spec.ts`)
 - [ ] **T5** — Dockerfile build stage, CI job (lint, typecheck, unit, build, API types check, e2e), README,
   CHANGELOG, ADR 0009 links, spec table, plan

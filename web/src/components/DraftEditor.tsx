@@ -91,7 +91,7 @@ export function DraftEditor({
           <span className="label" id="cv-preview-label">
             Preview
           </span>
-          <div className="preview print-cv" aria-labelledby="cv-preview-label">
+          <div className="preview print-cv" role="region" aria-labelledby="cv-preview-label" tabIndex={0}>
             <Markdown text={cv} />
           </div>
         </div>

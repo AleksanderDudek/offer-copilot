@@ -8,7 +8,8 @@ from typing import Any
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langgraph.runtime import Runtime
 
-from agentkit.llm import get_structured
+from agentkit.context import remaining
+from agentkit.llm import context_budget, get_structured
 from agentkit.prompts import load_prompt
 from app.graph.evidence import EvidenceRegistry
 from app.graph.nodes.common import llm_args, traced
@@ -144,20 +145,23 @@ async def reviewer(state: OfferState, runtime: Runtime[GraphContext]) -> dict[st
     rounds = state.get("review_rounds", 0) + 1
     issues, coverage = deterministic_review(draft, match)
     reg = EvidenceRegistry(state.get("evidence", []))
+    fixed = [
+        f"Required language: {LANG_NAME[draft.language]}",
+        f"<match_report>\n{match_block(match, reg)}\n</match_report>",
+        f"<base_cv>\n{state.get('profile_cv') or ''}\n</base_cv>",
+        f"<draft>\n<cv>\n{draft.cv_markdown}\n</cv>\n<message>\n{draft.recruiter_message}\n</message>\n</draft>",
+    ]
+    evidence = reg.render(
+        max_chars=1200,
+        limit=30,
+        budget_tokens=remaining(context_budget("review", **llm_args(state)), load_prompt("review"), *fixed),
+        prefer=[c for r in match.requirements for c in r.evidence_chunk_ids],
+    )
+    content = "\n\n".join([*fixed[:3], f"<evidence>\n{evidence}\n</evidence>", fixed[3]])
     res = await get_structured("review", ReviewAssessment, **llm_args(state)).ainvoke(
         lambda provider: [
             SystemMessage(content=load_prompt("review", provider)),
-            HumanMessage(
-                content="\n\n".join(
-                    [
-                        f"Required language: {LANG_NAME[draft.language]}",
-                        f"<match_report>\n{match_block(match, reg)}\n</match_report>",
-                        f"<base_cv>\n{state.get('profile_cv') or ''}\n</base_cv>",
-                        f"<evidence>\n{reg.render(max_chars=1200, limit=30)}\n</evidence>",
-                        f"<draft>\n<cv>\n{draft.cv_markdown}\n</cv>\n<message>\n{draft.recruiter_message}\n</message>\n</draft>",
-                    ]
-                )
-            ),
+            HumanMessage(content=content),
         ]
     )
     assessment = res.value

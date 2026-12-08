@@ -252,3 +252,17 @@ Stages follow `docs/spec.md` §12. Decisions that go beyond the spec are in `doc
   rerank (falls back to the fused order on failure); `retrieval/blobs.py`: content-addressed local blob store
   for uploads.
 - New dependencies: `pypdf`, `python-docx`.
+
+## v3 · stage 9 — context budget, Pydantic AI offer analyst (`specs/004-context-and-pydantic-ai`, ADR 0011)
+- `agentkit/context/budget.py`: token estimates, de-duplication, selection within `context_budget_tokens`,
+  edge ordering (best evidence at the start and the end of the block). The matcher, writer and reviewer render
+  evidence within their task budget, with the evidence the match report cites pinned; selections are visible
+  on the node span (`context.evidence.*`).
+- The offer analyst is a Pydantic AI agent: `TaskAgent("offer_extraction", OfferSpec)` with an output validator
+  that sends ungrounded skills back to the model once and drops them if they persist; inverted salary ranges
+  are fixed. Same router, fallbacks, budget and cost accounting as the LangGraph nodes.
+- `agentkit.llm`: `TaskAgent`, `get_pydantic_ai_model(task)` (`FallbackModel` over the task's candidates),
+  `build_pydantic_ai_model` (Anthropic, OpenAI protocol, Ollama; fake → `FunctionModel`), usage from token counts.
+- Checked live on Ollama (qwen3.5:2b, `local` profile): extraction of a golden offer in 13 s. Ollama's OpenAI
+  endpoint ignores Pydantic AI's `thinking` setting, so thinking is turned off with `reasoning_effort: none`.
+- New dependency: `pydantic-ai-slim[anthropic,openai]`.

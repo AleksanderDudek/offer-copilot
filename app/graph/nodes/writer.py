@@ -8,7 +8,8 @@ from typing import Any
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langgraph.runtime import Runtime
 
-from agentkit.llm import get_text
+from agentkit.context import fit_text, remaining
+from agentkit.llm import context_budget, get_text
 from agentkit.prompts import load_prompt
 from app.graph.evidence import EvidenceRegistry
 from app.graph.nodes.common import llm_args, traced
@@ -77,11 +78,12 @@ async def writer(state: OfferState, runtime: Runtime[GraphContext]) -> dict[str,
     previous, review = state.get("draft"), state.get("review")
     revision = previous.revision + 1 if previous else 0
 
+    budget = context_budget("writing", **llm_args(state))
+    cv_for_prompt = fit_text(base_cv, budget // 3) if budget else base_cv
     parts = [
         f"<offer>\n{offer_brief(offer)}\n</offer>",
         f"<match_report>\n{match_block(match, reg)}\n</match_report>",
-        f"<base_cv>\n{base_cv}\n</base_cv>",
-        f"<evidence>\n{reg.render(max_chars=1200, limit=30)}\n</evidence>",
+        f"<base_cv>\n{cv_for_prompt}\n</base_cv>",
     ]
     if previous is not None:
         parts.append(
@@ -96,7 +98,14 @@ async def writer(state: OfferState, runtime: Runtime[GraphContext]) -> dict[str,
     if state.get("human_feedback"):
         parts.append(f"<human_feedback>\n{state.get('human_feedback')}\n</human_feedback>")
     parts.append(f"Write the CV and the message in {LANG_NAME[offer.language]}.")
-    _ = cited  # evidence cited by the match report is rendered first by the registry order
+    # Evidence fills what the fixed parts leave of the budget; what the match report cites is kept first.
+    evidence = reg.render(
+        max_chars=1200,
+        limit=30,
+        budget_tokens=remaining(budget, load_prompt("writing"), *parts),
+        prefer=cited,
+    )
+    parts.insert(3, f"<evidence>\n{evidence}\n</evidence>")
 
     res = await get_text("writing", **llm_args(state)).ainvoke(
         lambda provider: [

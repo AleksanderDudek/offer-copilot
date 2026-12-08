@@ -1,7 +1,8 @@
 """Evidence bookkeeping: chunk ids <-> short labels (E1, E2 ...) shown to models.
 
 Models copy short labels far more reliably than UUIDs; every label a model returns is validated and mapped
-back to a real chunk id, unknown labels are dropped.
+back to a real chunk id, unknown labels are dropped. Rendering with a token budget goes through
+``agentkit.context.select`` (cited evidence pinned, duplicates dropped, best items at the edges).
 """
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ import re
 from collections.abc import Iterable
 from typing import Any
 
+from agentkit.context import ContextItem, Selection, record_selection, select
 from app.models.schemas import Evidence, GraphPath
 
 _LABEL = re.compile(r"^E(\d+)$", re.IGNORECASE)
@@ -88,16 +90,51 @@ class EvidenceRegistry:
     def __len__(self) -> int:
         return len(self._by_chunk)
 
-    def render(self, max_chars: int = 900, limit: int = 40, only: Iterable[str] | None = None) -> str:
+    def selection(
+        self,
+        *,
+        max_chars: int = 900,
+        limit: int = 40,
+        only: Iterable[str] | None = None,
+        budget_tokens: int | None = None,
+        prefer: Iterable[str] = (),
+    ) -> Selection:
+        """Evidence blocks to show, duplicates dropped. Without a budget: registry order, first ``limit``. With a
+        budget: ``prefer`` (e.g. chunks the match report cites) pinned, then by retrieval score, de-duplicated,
+        trimmed to the budget and edge-ordered."""
         wanted = set(only) if only is not None else None
-        lines: list[str] = []
+        pinned = set(prefer)
+        items: list[ContextItem] = []
         for label, chunk_id in self._labels.items():
             if wanted is not None and chunk_id not in wanted:
                 continue
             e = self._by_chunk[chunk_id]
             text = e.text if len(e.text) <= max_chars else e.text[: max_chars - 1] + "…"
             where = " › ".join(x for x in (e.doc_title, e.heading) if x)
-            lines.append(f"[{label}] {where}\n{text}")
-            if len(lines) >= limit:
-                break
-        return "\n\n".join(lines)
+            items.append(
+                ContextItem(
+                    key=label,
+                    text=text,
+                    header=f"[{label}] {where}",
+                    score=e.score,
+                    pinned=chunk_id in pinned,
+                )
+            )
+        if budget_tokens is None and not pinned:
+            return select(items[:limit], None, order="original")
+        items.sort(key=lambda it: (not it.pinned, -it.score))
+        return select(items[:limit], budget_tokens, order="edges")
+
+    def render(
+        self,
+        max_chars: int = 900,
+        limit: int = 40,
+        only: Iterable[str] | None = None,
+        budget_tokens: int | None = None,
+        prefer: Iterable[str] = (),
+    ) -> str:
+        sel = self.selection(
+            max_chars=max_chars, limit=limit, only=only, budget_tokens=budget_tokens, prefer=prefer
+        )
+        record_selection("evidence", sel)
+        return "\n\n".join(i.rendered for i in sel.items)

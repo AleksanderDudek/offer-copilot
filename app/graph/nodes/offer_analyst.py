@@ -1,14 +1,23 @@
-"""Offer analyst: fetch/parse the offer through mcp-offers, extract an OfferSpec, canonicalise skills."""
+"""Offer analyst: fetch/parse the offer through mcp-offers, extract an OfferSpec, canonicalise skills.
+
+Extraction is a Pydantic AI agent (ADR 0011) run on the ``offer_extraction`` models through
+``agentkit.llm.agents.TaskAgent``: same router, fallbacks and cost accounting as the LangGraph nodes. Its output
+validator checks the extraction against the offer text and asks the model to correct itself (``ModelRetry``);
+on the last attempt it keeps only what the offer supports.
+"""
 
 from __future__ import annotations
 
+import re
+from dataclasses import dataclass
 from typing import Any
 
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage
 from langgraph.runtime import Runtime
+from pydantic_ai import ModelRetry, RunContext
 
 from agentkit.context.isolation import wrap_untrusted
-from agentkit.llm import get_structured
+from agentkit.llm.agents import TaskAgent
 from agentkit.prompts import load_prompt
 from app.graph.nodes.common import UserFacingError, llm_args, traced
 from app.graph.state import GraphContext, OfferState
@@ -21,6 +30,64 @@ MAX_OFFER_CHARS = 40_000
 def offer_block(text: str, source: str | None) -> str:
     # The offer is untrusted: always wrapped (closing tags inside it neutralised), never mixed with instructions.
     return wrap_untrusted(text, "untrusted_offer", max_chars=MAX_OFFER_CHARS, source=source or "")
+
+
+_NON_KEY = re.compile(r"[^0-9a-ząćęłńóśźż+#]+")
+_ALIASES = re.compile(r"[/(),;]| or | lub ")
+
+
+def _key(text: str) -> str:
+    return _NON_KEY.sub("", text.casefold())
+
+
+def appears_in(name: str, text_key: str) -> bool:
+    """Whether a skill name (or one of its spelled-out aliases, "Kubernetes (K8s)") occurs in the offer text.
+
+    Compared without spaces and punctuation, so "Node.js" matches "NodeJS" and "CI/CD" matches "CI / CD"."""
+    parts = [p for p in (_key(x) for x in [name, *_ALIASES.split(name)]) if p]
+    return any(p in text_key for p in parts)
+
+
+@dataclass
+class OfferSource:
+    """Agent dependencies: the text the model was shown, normalised once for the grounding check."""
+
+    text: str
+
+    def __post_init__(self) -> None:
+        self.key = _key(self.text)
+
+
+offer_agent: TaskAgent[OfferSource, OfferSpec] = TaskAgent(
+    "offer_extraction", OfferSpec, deps_type=OfferSource, name="offer_analyst", output_retries=1
+)
+
+
+@offer_agent.output_validator
+def grounded_offer(ctx: RunContext[OfferSource], offer: OfferSpec) -> OfferSpec:
+    """Requirements must come from the offer. First time: ask for a correction. Last attempt: drop them."""
+    ungrounded = [
+        r.name for r in [*offer.required_skills, *offer.nice_to_have] if not appears_in(r.name, ctx.deps.key)
+    ]
+    problems = []
+    if ungrounded:
+        problems.append(
+            "These skills do not appear in the offer text: "
+            + ", ".join(ungrounded)
+            + ". List only skills the offer names, in the offer's own words."
+        )
+    if not offer.title.strip():
+        problems.append("The title is empty: use the job title stated in the offer.")
+    if problems and ctx.retry < ctx.max_retries:
+        raise ModelRetry(" ".join(problems))
+    if ungrounded:
+        drop = set(ungrounded)
+        offer.required_skills = [r for r in offer.required_skills if r.name not in drop]
+        offer.nice_to_have = [r for r in offer.nice_to_have if r.name not in drop]
+    for sal in offer.salaries:
+        if sal.min is not None and sal.max is not None and sal.min > sal.max:
+            sal.min, sal.max = sal.max, sal.min
+    return offer
 
 
 @traced("offer_analyst")
@@ -46,11 +113,11 @@ async def offer_analyst(state: OfferState, runtime: Runtime[GraphContext]) -> di
     if len(text.strip()) < 40:
         raise UserFacingError("Could not read any offer text from that page. Paste the offer text instead.")
 
-    res = await get_structured("offer_extraction", OfferSpec, **llm_args(state)).ainvoke(
-        lambda provider: [
-            SystemMessage(content=load_prompt("offer_extraction", provider)),
-            HumanMessage(content=offer_block(text + hints, url)),
-        ]
+    res = await offer_agent.run(
+        offer_block(text + hints, url),
+        deps=OfferSource(text + hints),
+        instructions=lambda provider: load_prompt("offer_extraction", provider),
+        **llm_args(state),
     )
     offer = res.value
     offer.source_url = url  # system-owned field: never trust the model with it

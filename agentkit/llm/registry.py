@@ -3,6 +3,10 @@
 ``get_model(task)`` returns the task's primary model; ``get_runnable(task)`` the primary with
 ``.with_fallbacks`` attached. Graph code uses the higher-level helpers in ``agentkit.llm.structured``,
 which walk the same candidate list explicitly so they can record *which* model answered.
+
+Pydantic AI models come from the same catalog and task settings: ``get_pydantic_ai_model(task)`` (primary,
+with a ``FallbackModel`` over the fallbacks) or, per candidate, ``Candidate.build_pydantic_ai`` used by
+``agentkit.llm.agents.run_agent``. The fake provider maps to Pydantic AI's ``FunctionModel``.
 """
 
 from __future__ import annotations
@@ -10,7 +14,7 @@ from __future__ import annotations
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from langchain.chat_models import init_chat_model
 from langchain_core.language_models import BaseChatModel
@@ -19,12 +23,21 @@ from langchain_core.runnables import Runnable
 from agentkit.llm import fake, provider_features
 from agentkit.llm.config import ConfigError, ModelSpec, TaskConfig, get_models_config, split_model_id
 
+if TYPE_CHECKING:
+    from pydantic import BaseModel
+    from pydantic_ai.models import Model
+
 
 class MissingCredentialsError(RuntimeError):
     """The provider's API key env var is not set."""
 
 
+class UnsupportedProviderError(RuntimeError):
+    """The provider has no integration for this model stack (e.g. Google for Pydantic AI without the extra)."""
+
+
 _cache: dict[tuple[Any, ...], BaseChatModel] = {}
+_pai_cache: dict[tuple[Any, ...], Model] = {}
 
 # Sentinel meaning "use MODEL_PROFILE from the environment".
 DEFAULT_PROFILE = None
@@ -32,6 +45,7 @@ DEFAULT_PROFILE = None
 
 def clear_cache() -> None:
     _cache.clear()
+    _pai_cache.clear()
 
 
 def resolve_profile(profile: str | None) -> str | None:
@@ -66,6 +80,10 @@ class Candidate:
             self._model = build_chat_model(self.model_id, self.task)
         return self._model
 
+    def build_pydantic_ai(self, schema: type[BaseModel] | None = None) -> Model:
+        """Pydantic AI model for this candidate (``schema`` tells a fake which answer to script)."""
+        return build_pydantic_ai_model(self.model_id, self.task, schema=schema)
+
 
 def build_chat_model(model_id: str, task: TaskConfig, env: Mapping[str, str] | None = None) -> BaseChatModel:
     env = os.environ if env is None else env
@@ -86,14 +104,10 @@ def build_chat_model(model_id: str, task: TaskConfig, env: Mapping[str, str] | N
     if key in _cache:
         return _cache[key]
 
-    if pcfg.api_key_env:
-        api_key = env.get(pcfg.api_key_env) or ("EMPTY" if pcfg.api_key_optional else None)
-        if not api_key:
-            raise MissingCredentialsError(f"{pcfg.api_key_env} is not set (needed for {model_id})")
-        arg = provider_features.api_key_arg(lc_provider)
-        if arg:
-            kwargs[arg] = api_key
-    base_url = pcfg.resolved_base_url(env)
+    api_key, base_url = _credentials(provider, model_id, env)
+    arg = provider_features.api_key_arg(lc_provider)
+    if api_key and arg:
+        kwargs[arg] = api_key
     if base_url:
         kwargs["base_url"] = base_url
 
@@ -102,10 +116,100 @@ def build_chat_model(model_id: str, task: TaskConfig, env: Mapping[str, str] | N
     return model
 
 
+def _credentials(provider: str, model_id: str, env: Mapping[str, str]) -> tuple[str | None, str | None]:
+    """(api key, base URL) for a provider; raises :class:`MissingCredentialsError` when a key is required."""
+    pcfg = get_models_config().providers[provider]
+    api_key: str | None = None
+    if pcfg.api_key_env:
+        api_key = env.get(pcfg.api_key_env) or ("EMPTY" if pcfg.api_key_optional else None)
+        if not api_key:
+            raise MissingCredentialsError(f"{pcfg.api_key_env} is not set (needed for {model_id})")
+    return api_key, pcfg.resolved_base_url(env)
+
+
+def build_pydantic_ai_model(
+    model_id: str,
+    task: TaskConfig,
+    env: Mapping[str, str] | None = None,
+    *,
+    schema: type[BaseModel] | None = None,
+) -> Model:
+    """A Pydantic AI ``Model`` for ``model_id`` with the task's settings (timeout, retries, limits, effort)."""
+    env = os.environ if env is None else env
+    cfg = get_models_config()
+    provider, name = split_model_id(model_id)
+    spec = cfg.spec_for(model_id)
+    if spec is None:
+        raise ConfigError(f"model {model_id!r} is not in the catalog")
+    if provider == "fake":
+        return fake.function_model(fake.get_fake(name), schema, model_name=model_id)
+    if provider not in cfg.providers:
+        raise ConfigError(f"unknown provider {provider!r}")
+    kind = provider_features.langchain_provider(provider, cfg.providers[provider])
+    settings: Any = provider_features.pydantic_ai_settings(kind, task, spec)
+    key = (model_id, tuple(sorted((k, repr(v)) for k, v in settings.items())))
+    if key in _pai_cache:
+        return _pai_cache[key]
+    api_key, base_url = _credentials(provider, model_id, env)
+    model: Model
+    if kind == "anthropic":
+        from pydantic_ai.models.anthropic import AnthropicModel
+        from pydantic_ai.providers.anthropic import AnthropicProvider
+
+        model = AnthropicModel(
+            name, provider=AnthropicProvider(api_key=api_key, base_url=base_url), settings=settings
+        )
+    elif kind == "openai":
+        from pydantic_ai.models.openai import OpenAIChatModel
+        from pydantic_ai.providers.openai import OpenAIProvider
+
+        model = OpenAIChatModel(
+            name, provider=OpenAIProvider(api_key=api_key, base_url=base_url), settings=settings
+        )
+    elif kind == "ollama":
+        from pydantic_ai.models.ollama import OllamaModel
+        from pydantic_ai.providers.ollama import OllamaProvider
+
+        url = provider_features.ollama_openai_base_url(base_url or "http://localhost:11434")
+        model = OllamaModel(name, provider=OllamaProvider(base_url=url, api_key=api_key), settings=settings)
+    else:
+        raise UnsupportedProviderError(f"no Pydantic AI integration configured for {provider!r} ({model_id})")
+    _pai_cache[key] = model
+    return model
+
+
+def get_pydantic_ai_model(
+    task: str,
+    overrides: Mapping[str, str] | None = None,
+    profile: str | None = DEFAULT_PROFILE,
+    *,
+    schema: type[BaseModel] | None = None,
+) -> Model:
+    """The task's primary model for Pydantic AI, wrapped in a ``FallbackModel`` over the fallbacks that can be
+    built. ``agentkit.llm.agents.run_agent`` walks the candidates itself instead, to record usage per model."""
+    from pydantic_ai.models.fallback import FallbackModel
+
+    built: list[Model] = []
+    for c in get_candidates(task, overrides, profile):
+        try:
+            built.append(c.build_pydantic_ai(schema))
+        except (MissingCredentialsError, UnsupportedProviderError, LookupError):
+            if c.index == 0:  # like get_runnable: the primary must exist, fallbacks are best effort
+                raise
+    return built[0] if len(built) == 1 else FallbackModel(built[0], *built[1:])
+
+
 def get_task_config(
     task: str, overrides: Mapping[str, str] | None = None, profile: str | None = DEFAULT_PROFILE
 ) -> TaskConfig:
     return get_models_config().task(task, resolve_profile(profile), overrides)
+
+
+def context_budget(
+    task: str, overrides: Mapping[str, str] | None = None, profile: str | None = DEFAULT_PROFILE
+) -> int | None:
+    """``context_budget_tokens`` of the task (estimated prompt tokens; see ``agentkit.context``)."""
+    return get_task_config(task, overrides, profile).context_budget_tokens
 
 
 def get_candidates(

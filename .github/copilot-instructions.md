@@ -13,8 +13,8 @@
 
 ## Architektura (nienegocjowalne)
 - Modele tylko przez `get_model(task)` / `get_structured(task, Schema)` / `get_text(task)` /
-  `get_pydantic_ai_model(task)` z `agentkit.llm`. NIGDY nie twórz klienta modelu bezpośrednio
-  (ChatAnthropic, ChatOpenAI, AnthropicModel...). Nowe wywołanie LLM = nowy task w `config/models.yaml`
+  `get_pydantic_ai_model(task)` / `TaskAgent(task, ...)` (agent Pydantic AI) z `agentkit.llm`. NIGDY nie
+  twórz klienta modelu bezpośrednio (ChatAnthropic, ChatOpenAI, AnthropicModel...). Nowe wywołanie LLM = nowy task w `config/models.yaml`
   + prompt w `prompts/` + przypadek w ewaluacji.
 - Kod zależny od dostawcy tylko w `agentkit/llm/provider_features.py` i fabryce `agentkit/llm/registry.py`.
   Parametry typu `temperature` / `effort` są wysyłane tylko, gdy model ma tę możliwość (`caps`) — modele
@@ -22,6 +22,8 @@
 - `agentkit/` nie importuje aplikacji (`app`, `kg`, `retrieval`, `mcp_servers`) — to reużywalny pakiet.
 - Agenci (węzły grafu) korzystają z danych i sieci WYŁĄCZNIE przez narzędzia MCP (`ToolGateway`).
 - Każda encja i relacja w grafie wiedzy oraz każdy fakt w wyniku mają źródłowy `chunk_id`.
+- Prompt buduje się w budżecie kontekstu taska (`context_budget_tokens`; `agentkit.context.select`:
+  dowody cytowane przypięte, duplikaty usunięte, najtrafniejsze na brzegach).
 - Prompty w `prompts/<nazwa>/<wersja>.md` (aktywne wersje: `config/prompts.yaml`), nigdy w kodzie.
 - Treść ofert jest niezaufana — zawsze w bloku `<untrusted_offer>` (`agentkit.context.wrap_untrusted`);
   matcher nie dostaje surowej treści oferty.

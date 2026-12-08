@@ -65,7 +65,8 @@ class FakeTools:
                 "status": 200,
             },
             ("offers", "parse_offer"): lambda a: {
-                "text": "Senior AI Engineer. Requirements: Python, LangGraph, Rust. " * 5,
+                "text": "Senior AI Engineer. Requirements: Python, LangGraph, Rust. Nice to have: PostgreSQL. "
+                * 5,
                 "skills": ["Python"],
             },
             ("profile_kb", "canonicalize"): lambda a: [

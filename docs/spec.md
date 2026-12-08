@@ -537,7 +537,7 @@ Każdy etap: `specs/NNN-*` → implementacja → testy → (od etapu 10) eval-ga
 | 6 | GraphRAG: budowa grafu | encje scalone wg taksonomii; każda krawędź ma `evidence_chunk_ids` | ✅ |
 | 7 | GraphRAG: `graph_search`, `explain_path`, `global_search` | „LangGraph” przy profilu z LangChain → `transferable` ze ścieżką | ✅ |
 | 8 | `mcp-offers`, `mcp-tracker`, `mcp-legacy-ats` (+ mock SOAP/SFTP), `docs/mcp-standards.md` | testy kontraktowe narzędzi; import CSV idempotentny | offers + tracker ✅ |
-| 9 | Graf LangGraph na fake LLM + `agentkit/context` + offer_analyst w Pydantic AI | testy routingu, budżetu kontekstu, interoperacyjności | graf ✅ |
+| 9 | Graf LangGraph na fake LLM + `agentkit/context` + offer_analyst w Pydantic AI | testy routingu, budżetu kontekstu, interoperacyjności | ✅ v3 (`agentkit/context` budżet + selekcja, `TaskAgent` Pydantic AI w offer_analyst; `specs/004`) |
 | 10 | Prawdziwe modele, prompt library, guardrails, eval-gate w CI | przebieg kończy się `awaiting_approval`; eval-gate działa na PR | prawdziwe modele ✅ |
 | 11 | FastAPI (auth, rate limit, SSE, uploads, resume, metrics, tryb szybkiej oceny, profil) + GraphQL + Redis + równoległe dopasowanie | e2e po REST i GraphQL; testy kontraktowe zgodności | REST + SSE + resume ✅ |
 | 12 | Frontend Next.js (z UX z 9.4) | Playwright: start → akceptacja → wpis w trackerze | UI statyczne (bez buildu) ✅ → zastąpione |

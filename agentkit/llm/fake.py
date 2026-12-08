@@ -4,20 +4,27 @@ A ``FakeChatModel`` answers through a *responder*: a callable ``(messages, schem
 or a list of replies consumed in order. A reply may be an ``AIMessage``, a Pydantic model, a ``dict``
 (serialised to JSON) or a string. ``fail_with`` raises the listed exceptions on the first calls, which is
 how router fallback is tested without a network.
+
+:func:`function_model` exposes the same fake to Pydantic AI as a ``FunctionModel``: the agent's messages are
+converted to LangChain messages, so one responder scripts both stacks.
 """
 
 from __future__ import annotations
 
 import json
 from collections.abc import Callable, Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from langchain_core.callbacks import CallbackManagerForLLMRun
 from langchain_core.language_models import BaseChatModel, LanguageModelInput
-from langchain_core.messages import AIMessage, BaseMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.runnables import Runnable, RunnableLambda
 from pydantic import BaseModel, Field, ValidationError
+
+if TYPE_CHECKING:
+    from pydantic_ai.messages import ModelMessage
+    from pydantic_ai.models.function import FunctionModel
 
 Responder = Callable[[list[BaseMessage], type[BaseModel] | None, list[Any] | None], Any]
 
@@ -117,3 +124,59 @@ def get_fake(name: str) -> FakeChatModel:
 
 def clear_fakes() -> None:
     _FAKES.clear()
+
+
+def _to_langchain(messages: list[ModelMessage], instructions: str | None) -> list[BaseMessage]:
+    from pydantic_ai.messages import (
+        ModelRequest,
+        ModelResponse,
+        SystemPromptPart,
+        TextPart,
+        ToolCallPart,
+        UserPromptPart,
+    )
+
+    out: list[BaseMessage] = [SystemMessage(content=instructions)] if instructions else []
+    for m in messages:
+        if isinstance(m, ModelRequest):
+            for part in m.parts:
+                if isinstance(part, SystemPromptPart):
+                    out.append(SystemMessage(content=part.content))
+                elif isinstance(part, UserPromptPart):
+                    content = part.content if isinstance(part.content, str) else str(part.content)
+                    out.append(HumanMessage(content=content))
+                elif hasattr(part, "model_response"):  # retry / feedback parts
+                    out.append(HumanMessage(content=str(part.model_response())))
+        elif isinstance(m, ModelResponse):
+            texts = [p.content for p in m.parts if isinstance(p, TextPart)]
+            texts += [p.args_as_json_str() for p in m.parts if isinstance(p, ToolCallPart)]
+            out.append(AIMessage(content="".join(texts)))
+    return out
+
+
+def function_model(
+    fake: FakeChatModel, schema: type[BaseModel] | None, model_name: str = "fake"
+) -> FunctionModel:
+    """A Pydantic AI ``FunctionModel`` answering through ``fake`` (same responder, call log, failures, usage).
+
+    Structured output goes back as a call of the agent's output tool, or as JSON text when the agent uses
+    prompted/native output.
+    """
+    from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
+    from pydantic_ai.models.function import AgentInfo, FunctionModel
+    from pydantic_ai.usage import RequestUsage
+
+    def call(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        reply = fake.respond(_to_langchain(messages, info.instructions), schema)
+        meta: Any = reply.usage_metadata or {}
+        usage = RequestUsage(
+            input_tokens=int(meta.get("input_tokens") or 0), output_tokens=int(meta.get("output_tokens") or 0)
+        )
+        part: Any = (
+            ToolCallPart(info.output_tools[0].name, reply.text)
+            if info.output_tools and schema is not None
+            else TextPart(reply.text)
+        )
+        return ModelResponse(parts=[part], usage=usage, model_name=model_name)
+
+    return FunctionModel(call, model_name=model_name)

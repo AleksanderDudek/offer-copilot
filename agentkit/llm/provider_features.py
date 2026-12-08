@@ -71,6 +71,43 @@ def chat_model_kwargs(lc_provider: str, task: TaskConfig, spec: ModelSpec) -> di
     return kw
 
 
+def pydantic_ai_settings(kind: str, task: TaskConfig, spec: ModelSpec) -> dict[str, Any]:
+    """``ModelSettings`` for a Pydantic AI model (``kind`` as for LangChain: anthropic | openai | ollama).
+
+    Same rules as :func:`chat_model_kwargs`: temperature and effort only when the model has the capability.
+    """
+    s: dict[str, Any] = {"timeout": task.timeout_s, "max_retries": task.max_retries}
+    if task.max_tokens or kind == "anthropic":
+        s["max_tokens"] = task.max_tokens or 8000
+    if "temperature" in spec.caps and task.temperature is not None:
+        s["temperature"] = task.temperature
+    effort = task.effort if "effort" in spec.caps else None
+    openai_effort = {"xhigh": "high", "max": "high"}.get(effort, effort) if effort else None
+    if kind == "anthropic" and effort:
+        s["anthropic_effort"] = effort
+    elif kind == "openai" and openai_effort:
+        s["openai_reasoning_effort"] = openai_effort
+    elif kind == "ollama":
+        # Ollama's OpenAI endpoint ignores the unified `thinking` setting and `think`; `reasoning_effort: none`
+        # turns thinking off (checked on Ollama 0.40: 11 s → 0.1 s for a one-word answer from qwen3.5:2b).
+        s["openai_reasoning_effort"] = openai_effort or "none"
+    return s
+
+
+def pydantic_ai_output_mode(spec: ModelSpec) -> str:
+    """How a Pydantic AI agent should ask for structured output: ``native`` (JSON schema — what Claude 5.5 needs,
+    it does not accept forced tool calls), ``tool`` (an output tool) or ``prompted`` (schema in the prompt)."""
+    if "structured_output" in spec.caps:
+        return "native"
+    return "tool" if "tools" in spec.caps else "prompted"
+
+
+def ollama_openai_base_url(base_url: str) -> str:
+    """Ollama's OpenAI-compatible endpoint (``/v1``) from the native base URL in ``models.yaml``."""
+    base = base_url.rstrip("/")
+    return base if base.endswith("/v1") else f"{base}/v1"
+
+
 def structured_output_method(lc_provider: str) -> str | None:
     """Method for ``with_structured_output``.
 

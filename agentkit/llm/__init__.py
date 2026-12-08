@@ -1,7 +1,14 @@
 """Provider-agnostic model layer. Import from here, never construct model clients elsewhere."""
 
 from agentkit.llm.config import ConfigError, get_models_config, set_models_config
-from agentkit.llm.registry import MissingCredentialsError, get_model, get_runnable
+from agentkit.llm.registry import (
+    MissingCredentialsError,
+    UnsupportedProviderError,
+    context_budget,
+    get_model,
+    get_pydantic_ai_model,
+    get_runnable,
+)
 from agentkit.llm.structured import (
     AllModelsFailedError,
     CallResult,
@@ -19,9 +26,12 @@ __all__ = [
     "ConfigError",
     "MissingCredentialsError",
     "StructuredOutputError",
+    "UnsupportedProviderError",
     "budget_scope",
+    "context_budget",
     "get_model",
     "get_models_config",
+    "get_pydantic_ai_model",
     "get_runnable",
     "get_structured",
     "get_text",

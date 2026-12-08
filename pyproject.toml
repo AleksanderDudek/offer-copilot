@@ -24,6 +24,7 @@ dependencies = [
     "pgvector~=0.5.1",
     "psycopg[binary,pool]~=3.3.9",
     "pydantic~=2.14.4",
+    "pydantic-ai-slim[anthropic,openai]~=2.79.0",
     "pydantic-settings~=2.16.3",
     "pypdf~=7.3.1",
     "python-docx~=1.2.0",

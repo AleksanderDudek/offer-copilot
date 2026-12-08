@@ -28,8 +28,14 @@ from pydantic import BaseModel, ValidationError
 
 from agentkit.llm import provider_features
 from agentkit.llm.records import UsageRecord
-from agentkit.llm.registry import DEFAULT_PROFILE, Candidate, MissingCredentialsError, get_candidates
-from agentkit.llm.usage import ensure_budget, record_usage
+from agentkit.llm.registry import (
+    DEFAULT_PROFILE,
+    Candidate,
+    MissingCredentialsError,
+    UnsupportedProviderError,
+    get_candidates,
+)
+from agentkit.llm.usage import TokenCounts, ensure_budget, record_usage
 from agentkit.prompts import capture_prompts
 from agentkit.tracing import emit
 
@@ -37,6 +43,8 @@ log = logging.getLogger(__name__)
 
 
 MessagesArg = Sequence[BaseMessage] | Callable[[str], Sequence[BaseMessage]]
+Paid = Sequence[BaseMessage] | TokenCounts
+"""What one attempt paid for: the raw LangChain responses, or token counts (Pydantic AI)."""
 """Messages, or a builder taking the answering provider (lets prompts have per-provider variants)."""
 
 RETRYABLE_STATUS = frozenset({408, 409, 429, 500, 502, 503, 504, 529})
@@ -49,15 +57,26 @@ _RETRYABLE_NAMES = (
     "ServiceUnavailable",
     "ResourceExhausted",
     "ConnectError",
+    "ConnectionError",  # pydantic_ai.exceptions.ModelConnectionError
+    "Unavailable",  # pydantic_ai.exceptions.ModelUnavailableError / ModelOverloadedError
+    "ServerError",  # pydantic_ai.exceptions.ModelServerError
 )
 
 
 class LLMOutputError(RuntimeError):
-    """A model answered, but not usefully. ``messages`` keeps the paid responses for accounting."""
+    """A model answered, but not usefully. ``messages`` (LangChain) or ``counts`` (Pydantic AI) keep the paid
+    usage for accounting."""
 
-    def __init__(self, message: str, messages: Sequence[BaseMessage] = ()) -> None:
+    def __init__(
+        self, message: str, messages: Sequence[BaseMessage] = (), counts: TokenCounts | None = None
+    ) -> None:
         super().__init__(message)
         self.messages = list(messages)
+        self.counts = counts
+
+    @property
+    def paid(self) -> bool:
+        return bool(self.messages) or bool(self.counts and (self.counts.input or self.counts.output))
 
 
 class StructuredOutputError(LLMOutputError):
@@ -76,7 +95,16 @@ class AllModelsFailedError(RuntimeError):
 
 
 def is_retryable(exc: BaseException) -> bool:
-    if isinstance(exc, (LLMOutputError, MissingCredentialsError, TimeoutError, httpx.TimeoutException)):
+    if isinstance(
+        exc,
+        (
+            LLMOutputError,
+            MissingCredentialsError,
+            UnsupportedProviderError,
+            TimeoutError,
+            httpx.TimeoutException,
+        ),
+    ):
         return True
     if isinstance(exc, httpx.TransportError):
         return True
@@ -107,7 +135,7 @@ def _build_messages(messages: MessagesArg, provider: str) -> list[BaseMessage]:
 async def _run_candidates[R](
     task: str,
     candidates: list[Candidate],
-    attempt: Callable[[Candidate], Awaitable[tuple[R, list[BaseMessage]]]],
+    attempt: Callable[[Candidate], Awaitable[tuple[R, Paid]]],
     *,
     require: str | None = None,
 ) -> CallResult[R]:
@@ -125,13 +153,14 @@ async def _run_candidates[R](
                     value, paid = await attempt(cand)
         except Exception as exc:
             elapsed = int((time.monotonic() - started) * 1000)
-            if isinstance(exc, LLMOutputError) and exc.messages:
+            if isinstance(exc, LLMOutputError) and exc.paid:
                 usage.append(
                     record_usage(
                         task=task,
                         model_id=cand.model_id,
                         spec=cand.spec,
                         messages=exc.messages,
+                        counts=exc.counts,
                         latency_ms=elapsed,
                         fallback_index=cand.index,
                         errors=list(errors),
@@ -154,7 +183,8 @@ async def _run_candidates[R](
                 task=task,
                 model_id=cand.model_id,
                 spec=cand.spec,
-                messages=paid,
+                messages=() if isinstance(paid, TokenCounts) else paid,
+                counts=paid if isinstance(paid, TokenCounts) else None,
                 latency_ms=elapsed,
                 fallback_index=cand.index,
                 errors=list(errors),

@@ -15,7 +15,8 @@ from typing import Any
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langgraph.runtime import Runtime
 
-from agentkit.llm import get_structured, get_tool_caller
+from agentkit.context import remaining
+from agentkit.llm import context_budget, get_structured, get_tool_caller
 from agentkit.prompts import load_prompt
 from app.graph.evidence import EvidenceRegistry
 from app.graph.nodes.common import llm_args, opt, traced
@@ -271,10 +272,12 @@ async def profile_matcher(state: OfferState, runtime: Runtime[GraphContext]) -> 
         usage += r_usage
         context = f"{_offer_header(offer)}\n<requirements>\n{_requirements_block(reqs, results, reg)}\n</requirements>"
 
+    budget = remaining(context_budget("matching", **llm_args(state)), load_prompt("matching"), context)
+    evidence = reg.render(budget_tokens=budget)
     assessed = await get_structured("matching", MatchAssessment, **llm_args(state)).ainvoke(
         lambda provider: [
             SystemMessage(content=load_prompt("matching", provider)),
-            HumanMessage(content=f"{context}\n\n<evidence>\n{reg.render()}\n</evidence>"),
+            HumanMessage(content=f"{context}\n\n<evidence>\n{evidence}\n</evidence>"),
         ]
     )
     usage += assessed.usage

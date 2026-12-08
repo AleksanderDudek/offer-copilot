@@ -1,7 +1,8 @@
 """Token usage, cost and per-run budget.
 
-``record_usage`` turns a model response into a ``UsageRecord`` (provider-neutral: it reads LangChain's
-``usage_metadata``), emits an ``llm_called`` event, logs it, and charges the active run budget.
+``record_usage`` turns a model call into a ``UsageRecord`` — from LangChain messages (``usage_metadata``) or
+from :class:`TokenCounts` (Pydantic AI runs) — emits an ``llm_called`` event, logs it, and charges the active
+run budget.
 """
 
 from __future__ import annotations
@@ -63,6 +64,31 @@ def ensure_budget() -> None:
         budget.ensure_available()
 
 
+@dataclass(frozen=True)
+class TokenCounts:
+    """Token usage of one logical call. ``input`` includes cached tokens (LangChain and Pydantic AI agree)."""
+
+    input: int = 0
+    output: int = 0
+    cache_read: int = 0
+    cache_write: int = 0
+
+    def __add__(self, other: TokenCounts) -> TokenCounts:
+        return TokenCounts(
+            self.input + other.input,
+            self.output + other.output,
+            self.cache_read + other.cache_read,
+            self.cache_write + other.cache_write,
+        )
+
+    @classmethod
+    def of_messages(cls, messages: Iterable[BaseMessage | None]) -> TokenCounts:
+        total = cls()
+        for m in messages:
+            total = total + cls(*token_counts(m))
+        return total
+
+
 def token_counts(message: BaseMessage | None) -> tuple[int, int, int, int]:
     """(input, output, cache_read, cache_write) from LangChain ``usage_metadata``.
 
@@ -99,18 +125,18 @@ def record_usage(
     task: str,
     model_id: str,
     spec: ModelSpec,
-    messages: Iterable[BaseMessage | None],
+    messages: Iterable[BaseMessage | None] = (),
+    counts: TokenCounts | None = None,
     latency_ms: int,
     fallback_index: int = 0,
     errors: list[str] | None = None,
     prompts: list[str] | None = None,
     ok: bool = True,
 ) -> UsageRecord:
-    """Sum usage across the messages of one logical call (retries included), emit and charge it."""
-    tin = tout = cread = cwrite = 0
-    for m in messages:
-        i, o, r, w = token_counts(m)
-        tin, tout, cread, cwrite = tin + i, tout + o, cread + r, cwrite + w
+    """Usage of one logical call (retries included) — summed from ``messages``, or given as ``counts`` —
+    emitted, traced and charged to the run budget."""
+    c = counts if counts is not None else TokenCounts.of_messages(messages)
+    tin, tout, cread, cwrite = c.input, c.output, c.cache_read, c.cache_write
     provider, model = split_model_id(model_id)
     record = UsageRecord(
         task=task,

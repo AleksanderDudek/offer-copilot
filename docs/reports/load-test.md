@@ -26,7 +26,9 @@ under load?
   - `graphql.js`: the run list query and a single-run query against seeded runs.
   - `sse.js`: replays of finished runs' event streams.
 - **Thresholds (spec 012 AC7):**
-  - Under 1 % of requests fail.
+  - Under 1 % of requests fail, and over 99 % of checks pass. The checks see what an HTTP status does not: a
+    GraphQL error comes back with a 200. (The checks threshold was added after these runs, on review; every check
+    passed in every run, so no result changes.)
   - p95 under 500 ms for `POST /runs`, for resume and for each GraphQL query.
   - p95 under 1 s for an SSE replay.
   - p95 under `RUN_BUDGET_MS` for a run to approval: 30 s at 2 s a call, 5 s at 0.2 s a call.
@@ -125,10 +127,10 @@ than the 180 s SLO. It is crossed from about 20 parallel runs on, which is queue
 One process tops out at about 15 runs/s on fast models. With real models the slots bind long before that: at 6 s
 a call, 8 ÷ (5 × 6 s) ≈ 0.27 runs/s, about 960 runs an hour. Going past one process needs more than adding
 replicas. The code assumes one process in three places:
-- **Live events stay in the process that runs the graph.** `RunService.emit` hands events to that process's
+- **Live events stay in the process that runs the graph.** `RunManager.emit` hands events to that process's
   subscribers. A client following a running run through another replica gets the stored history, then only pings,
   even after the run has finished.
-- **Start-up recovery fails every `running` run.** `RunService.recover` marks all of them `error`, including runs
+- **Start-up recovery fails every `running` run.** `RunManager.recover` marks all of them `error`, including runs
   that another live replica is executing.
 - **Model slots are per process.** N replicas mean N × `max_concurrency` calls to the provider.
 
@@ -142,8 +144,8 @@ Proposed fix, about 2–3 days with tests:
    - `recover` fails only runs whose heartbeat is older than a lease of 2–3 × the interval.
 3. Size `max_concurrency` per replica as the provider budget ÷ replicas.
 
-Until then, deployments run one API replica per database (the Helm chart of stage 15 sets `replicas: 1` for the API
-and links here).
+Until then, deployments run one API replica per database. The Helm chart of stage 15 must set `replicas: 1` for
+the API, with no autoscaler on it, and point here.
 
 ## Caveats
 - **Fake latency is constant.** Real calls vary and stream tokens, and providers return 429s and timeouts. The

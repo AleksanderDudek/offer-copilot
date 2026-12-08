@@ -124,13 +124,21 @@ class Report:
 # ---- usage sources ---------------------------------------------------------------------------------------------
 
 
+def has_usage(data: dict[str, Any]) -> bool:
+    """Whether any case of a golden result recorded token usage (a run whose cases all failed, e.g. on a revoked key,
+    has none and would price every profile at $0)."""
+    return any(((r.get("usage") or {}).get("by_task")) for r in data.get("results", []))
+
+
 def latest_golden(results_dir: Path = RESULTS_DIR) -> tuple[Path | None, str | None]:
-    """The newest full (not ``--only``), public golden result, preferring one not on the ``local`` profile: a 2B
-    model's token counts are a poor stand-in for a cloud model's. Returns (path, a note when it had to fall back)."""
+    """The newest full (not ``--only``), public golden result with usage, preferring one not on the ``local``
+    profile: a 2B model's token counts are a poor stand-in for a cloud model's. Returns (path, a note when it had to
+    fall back)."""
     fallback: Path | None = None
     for path in sorted(results_dir.glob("*-golden.json"), reverse=True):
-        meta = json.loads(path.read_text(encoding="utf-8")).get("meta", {})
-        if meta.get("only") or meta.get("private"):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        meta = data.get("meta", {})
+        if meta.get("only") or meta.get("private") or not has_usage(data):
             continue
         if meta.get("profile") != "local":
             return path, None
@@ -260,8 +268,12 @@ def price(
 
 
 def self_hosted(usage: RunUsage, gpu: Gpu) -> SelfHosted:
+    if usage.runs <= 0:
+        raise ValueError("no measured runs to size a GPU from")
     tin, tout = usage.per_run()
     seconds = (tout + gpu.prefill_ratio * tin) / gpu.tokens_per_s / gpu.utilisation
+    if seconds <= 0:
+        raise ValueError("the measured runs used no tokens: nothing to size a GPU from")
     return SelfHosted(
         gpu=gpu,
         gpu_seconds_per_run=seconds,
@@ -433,6 +445,10 @@ def main(argv: list[str] | None = None) -> int:
         usage = usage_from_evals(path) if path else usage_from_priors(args.mode)
         if note:
             usage.notes.append(note)
+        if usage.runs == 0:  # an explicit --from-evals file whose cases recorded no usage
+            assert path is not None
+            usage = usage_from_priors(args.mode)
+            usage.notes.append(f"{path.name} recorded no token usage (every case failed?).")
 
     gpu = (
         Gpu(args.gpu_usd_hour, args.tokens_per_s, args.prefill_ratio, args.utilisation)

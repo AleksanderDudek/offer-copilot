@@ -58,7 +58,7 @@ Each criterion maps to at least one test (named in `tasks.md`). None needs an AP
   log does not grow without bound.
 - **AC7 (load tests)** — Given the k6 scenarios in `loadtest/` (parallel runs to approval and resume, GraphQL
   queries, SSE replays), when they run against the load server, then each declares thresholds: failed requests
-  < 1 %, p95 of `POST /runs` < 500 ms, of `POST /runs/{id}/resume` < 500 ms, of a GraphQL query < 500 ms, of an SSE
+  < 1 % and checks passing > 99 % (a GraphQL error comes back with HTTP 200), p95 of `POST /runs` < 500 ms, of `POST /runs/{id}/resume` < 500 ms, of a GraphQL query < 500 ms, of an SSE
   replay of a finished run < 1 s, and of a whole run to its approval (the SSE response, measured to its end) under
   the latency budget the scenario states; a unit test checks the scripts declare them. The report
   `docs/reports/load-test.md` records the measured numbers per load level, the first bottleneck, what was changed

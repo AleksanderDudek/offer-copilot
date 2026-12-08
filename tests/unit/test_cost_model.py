@@ -20,6 +20,7 @@ from scripts.cost_model import (
     break_even,
     build_report,
     latest_golden,
+    main,
     price,
     render,
     self_hosted,
@@ -109,8 +110,28 @@ def test_measured_cache_tokens_are_used_as_they_are(cfg: ModelsConfig) -> None:
     assert price(measured, cfg, None).per_run == pytest.approx(
         (1500 * 2.0 + 1000 * 0.1 + 500 * 2.5) / 1e6, abs=1e-12
     )
-    # a model without prompt caching bills every input token at its input price
-    assert price(measured, cfg, "local").per_run == 0.0
+
+
+def test_a_model_without_prompt_caching_bills_cached_tokens_as_input(tmp_path: Path) -> None:
+    path = tmp_path / "models.yaml"
+    path.write_text(
+        CATALOG.replace(
+            'writing:          { model: "anthropic:big" }', 'writing: { model: "anthropic:small" }'
+        )
+    )
+    measured = RunUsage(
+        source="db",
+        runs=1,
+        tasks={
+            "writing": TaskTotals(
+                calls=1, input_tokens=3000, output_tokens=0, cache_read=1000, cache_write=500
+            )
+        },
+    )
+    # anthropic:small has no prompt_caching: all 3000 input tokens at its input price of $1 per million
+    assert price(measured, load_models_config(path), None).per_run == pytest.approx(
+        3000 * 1.0 / 1e6, abs=1e-12
+    )
 
 
 def test_the_judge_is_eval_only_and_left_out(tmp_path: Path) -> None:
@@ -195,9 +216,17 @@ def test_the_committed_document_has_markers_and_the_real_config_prices() -> None
 
 
 def golden_result(
-    directory: Path, stamp: str, *, profile: str | None, only: list[str] | None = None, private: bool = False
+    directory: Path,
+    stamp: str,
+    *,
+    profile: str | None,
+    only: list[str] | None = None,
+    private: bool = False,
+    failed: bool = False,
 ) -> Path:
     def case(*, writing_in: int, writing_out: int) -> dict[str, Any]:
+        if failed:  # a case that failed before its first model call (e.g. a revoked key) records no usage
+            return {"case_id": "c", "error": "AuthenticationError", "usage": {}}
         return {
             "case_id": "c",
             "usage": {
@@ -217,3 +246,27 @@ def golden_result(
     path = directory / f"{stamp}-golden.json"
     path.write_text(json.dumps(data), encoding="utf-8")
     return path
+
+
+def test_a_result_without_usage_is_skipped_or_falls_back_to_the_priors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    golden_result(tmp_path, "20261201T000000Z", profile="cheap")
+    failed = golden_result(
+        tmp_path, "20261205T000000Z", profile="cheap", failed=True
+    )  # newer, every case failed
+    path, note = latest_golden(tmp_path)
+    assert path is not None and path.name.startswith("20261201") and note is None
+
+    # named explicitly, it falls back to the priors and says why, instead of pricing every profile at $0
+    monkeypatch.setattr("scripts.cost_model.RESULTS_DIR", tmp_path)
+    assert main(["--from-evals", str(failed), "--json"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert "no measured usage" in report["usage"]["source"]
+    assert any("recorded no token usage" in n for n in report["usage"]["notes"])
+    assert report["profiles"][0]["per_run"] > 0
+
+
+def test_a_gpu_is_not_sized_from_nothing() -> None:
+    with pytest.raises(ValueError, match="no measured runs"):
+        self_hosted(RunUsage(source="x", runs=0, tasks={}), Gpu(2.5, 1500))

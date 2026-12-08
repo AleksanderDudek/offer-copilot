@@ -1,5 +1,6 @@
 """specs/012 AC8: the runbooks cover the four symptoms, and every signal they name (alert, metric, event, log line,
-config key, setting) still exists, so a rename in the code fails here instead of misleading someone on call."""
+config key, setting, API response field, per-task model key) still exists, so a rename in the code fails here instead
+of misleading someone on call."""
 
 from __future__ import annotations
 
@@ -11,11 +12,12 @@ from typing import Any
 import pytest
 import yaml
 
+from agentkit.llm.config import TaskConfig
 from app.config import ROOT, Settings
 
 RUNBOOKS = ROOT / "docs" / "runbooks"
 PAGES = ["slow-run.md", "provider-errors.md", "mcp-errors.md", "run-backlog.md"]
-SIGNAL = re.compile(r"`(alert|metric|event|log|config|setting): ([^`]+)`")
+SIGNAL = re.compile(r"`(alert|metric|event|log|config|setting|field|task): ([^`]+)`")
 
 
 @cache
@@ -52,6 +54,11 @@ def exists(kind: str, value: str) -> bool:
             if env
         }
         return value.lower() in Settings.model_fields or value in provider_envs
+    if kind == "field":  # every part of the dotted path is a key the API writes
+        sources = python_sources("app")
+        return all(f'"{part}"' in sources for part in value.split("."))
+    if kind == "task":
+        return value in TaskConfig.model_fields
     raise AssertionError(f"unknown signal kind {kind!r}")
 
 
@@ -91,6 +98,8 @@ def test_every_signal_a_runbook_names_exists(page: str) -> None:
         ("log", "no such log line"),
         ("config", "config/models.yaml#tasks.no_such_task"),
         ("setting", "NO_SUCH_SETTING"),
+        ("field", "runs.no_such_field"),
+        ("task", "no_such_key"),
     ],
 )
 def test_the_check_catches_a_renamed_signal(kind: str, value: str) -> None:

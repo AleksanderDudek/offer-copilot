@@ -1,7 +1,7 @@
 # A backlog of runs
 
 ## Symptoms
-- Many runs in `running` at once (`GET /metrics/summary` → `runs.by_status.running`, or the history page), and new
+- Many runs in `running` at once (`GET /metrics/summary` → `field: runs.by_status.running`, or the history page), and new
   runs take long to show their first step: `metric: time_to_first_event_p95_s` above its 1 s SLO.
 - Every run slows down together (`alert: decision_slow`), not one task or one model.
 - After a restart, runs that were in flight end in `error`: the API logs `log: marked interrupted runs as failed`
@@ -10,7 +10,7 @@
 ## Where to look
 1. **How many and since when.**
    ```bash
-   psql "$DATABASE_URL" -c "SELECT status, count(*), min(created_at) FROM runs GROUP BY status"
+   psql -c "SELECT status, count(*), min(created_at) FROM runs GROUP BY status"
    ```
 2. **Waiting for model slots.** Every run calls its models one after another, and each provider takes at most
    `config: config/models.yaml#providers.anthropic.max_concurrency` calls at once per API process. With 8 slots and
@@ -24,7 +24,7 @@
    When it is exhausted, `POST /runs` and event replays slow down with the runs; `pg_stat_activity` shows the API's
    connections all busy:
    ```bash
-   psql "$DATABASE_URL" -c "SELECT state, count(*) FROM pg_stat_activity WHERE datname = current_database() GROUP BY 1"
+   psql -c "SELECT state, count(*) FROM pg_stat_activity WHERE datname = current_database() GROUP BY 1"
    ```
 5. **Stuck, not slow.** A run whose last `event: node_started` is long past and has no `event: llm_called` or
    `event: tool_called` after it waits on something that does not answer: see [provider-errors.md](provider-errors.md)

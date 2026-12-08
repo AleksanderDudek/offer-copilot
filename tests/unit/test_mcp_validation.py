@@ -30,6 +30,8 @@ SCHEMA = {
 }
 INVALID_SCHEMA = {"type": "object", "properties": {"x": {"type": 12}}}
 DANGLING_REF = {"type": "object", "properties": {"x": {"$ref": "#/$defs/Missing"}}}
+# never fetched: the empty registry resolves $refs inside the schema only (no network, as in the SDK)
+REMOTE_REF = {"type": "object", "properties": {"x": {"$ref": "https://schemas.example.com/x.json"}}}
 
 
 @contextlib.contextmanager
@@ -66,6 +68,7 @@ CASES = [
     ("search", SCHEMA, None),  # no structured content at all
     ("broken", INVALID_SCHEMA, {"x": 1}),
     ("dangling", DANGLING_REF, {"x": 1}),
+    ("remote", REMOTE_REF, {"x": 1}),
     ("free", None, {"anything": True}),  # a tool without an output schema
 ]
 
@@ -116,3 +119,18 @@ async def test_an_invalid_schema_fails_every_call_and_is_never_cached() -> None:
         for _ in range(2):
             message = await outcome(s, "broken", result({"x": 1}))
             assert message is not None and message.startswith("Invalid schema for tool broken")
+
+
+async def test_a_tool_the_server_does_not_list_is_not_validated(monkeypatch: pytest.MonkeyPatch) -> None:
+    """As in the SDK: the schemas are refreshed once, then a tool still not listed passes with a warning."""
+    refreshed: list[str] = []
+    with session({}) as sdk, session({}) as ours:
+        cache_output_validators(ours)
+        for s in (sdk, ours):
+
+            async def list_tools(s: ClientSession = s) -> None:
+                refreshed.append(type(s).__name__)
+
+            monkeypatch.setattr(s, "list_tools", list_tools)
+            assert await outcome(s, "unknown", result({"x": 1})) is None
+    assert len(refreshed) == 2

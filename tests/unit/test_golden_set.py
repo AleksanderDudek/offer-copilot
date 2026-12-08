@@ -37,7 +37,11 @@ def test_golden_set_covers_the_target_offers_and_is_well_formed() -> None:
     for c in cases:
         scored = set(c.required) | set(c.nice_to_have)
         assert c.required, c.id
-        assert set(c.statuses) <= scored, (c.id, set(c.statuses) - scored)
+        # every scored skill has an expected status, and nothing else has one
+        assert set(c.statuses) == scored - set(c.optional), (
+            c.id,
+            set(c.statuses) ^ (scored - set(c.optional)),
+        )
         assert set(c.statuses.values()) <= STATUSES, c.id
         assert not set(c.optional) & set(c.statuses), (c.id, "an optional skill is never scored")
         assert c.offer_text.strip() and c.language in {"en", "pl"}

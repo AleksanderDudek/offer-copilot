@@ -14,14 +14,17 @@ way, makes the fake models answer after `--latency` seconds and caps the fake pr
 The database in `E2E_DATABASE_URL` (default: `copilot_e2e` on the compose Postgres) is dropped and created again at
 each start, so its name must end in `_e2e` and, unless `--force`, it must be on this machine. It gets the example
 profile and a graph from the rules extractor. The fake models answer every offer the same way
-(`tests.graph_fakes.Script`): the tests check the flow, not the content. Provider keys, tracing and Redis settings
-are dropped from the environment first, so nothing a developer has exported leaves the machine.
+(`tests.graph_fakes.Script`): the tests check the flow, not the content. Provider keys, tracing, Redis and libpq
+host settings are dropped from the environment first, and the settings `.env` could bring back are pinned to local
+values, so nothing a developer has set leaves the machine. Admin endpoints are off under `--load` (it may listen beyond this
+machine; the tests' admin token is in the repository).
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import ipaddress
 import os
 import re
 import sys
@@ -53,10 +56,17 @@ LOAD_CALL_LOG = 1_000  # newest fake-model calls kept in memory during a load te
 WEB_DIR = ROOT / "web" / "out"
 LOCAL_HOSTS = {"", "localhost", "127.0.0.1", "::1"}
 # Settings a developer may have exported that would send data out or change what runs: provider keys and
-# endpoints, tracing, the shared Redis, the model routing (fake_models() replaces it).
+# endpoints, tracing, the shared Redis, the model routing (fake_models() replaces it), and the libpq variables that
+# would send a connection to another server than the URL names.
 OUTBOUND = re.compile(
     r"(_API_KEY|_KEY|_SECRET|_TOKEN|_ENDPOINT)$|^(LANGFUSE_|OTEL_|AZURE_|MODEL__)|^(MODEL_PROFILE|REDIS_URL)$"
+    r"|^PG(HOST|HOSTADDR|SERVICE|SERVICEFILE)$"
 )
+# Settings the app and the MCP servers would otherwise read back from the project's .env (an exported variable wins
+# over .env, even a blank one): no shared Redis, no model profile.
+PINNED = {"REDIS_URL": "", "CACHE_BACKEND": "memory", "MODEL_PROFILE": ""}
+# libpq parameters that pick the server apart from the host the URL shows
+REDIRECTS = ("hostaddr", "service")
 
 
 def check_database(url: str, *, force: bool = False) -> str:
@@ -67,24 +77,42 @@ def check_database(url: str, *, force: bool = False) -> str:
         sys.exit(
             f"E2E_DATABASE_URL must name a database ending in '_e2e' (it is dropped at start), not {name!r}"
         )
-    if host not in LOCAL_HOSTS and not force:
+    if force:
+        return name
+    if host not in LOCAL_HOSTS:
         sys.exit(
             f"E2E_DATABASE_URL points at {host!r}, not this machine: pass --force if that is really meant"
         )
+    if redirect := [key for key in REDIRECTS if params.get(key)]:
+        sys.exit(f"E2E_DATABASE_URL sets {', '.join(redirect)}: pass --force if that is really meant")
     return name
 
 
+def connected_locally(host: str, hostaddr: str) -> bool:
+    """Whether libpq actually reached this machine: a Unix socket or a loopback address."""
+    if host.startswith("/"):
+        return True
+    try:
+        return ipaddress.ip_address(hostaddr).is_loopback
+    except ValueError:
+        return False
+
+
 def clean_environment() -> list[str]:
-    """Drop the variables `OUTBOUND` matches (also from what the MCP servers inherit); returns their names."""
+    """Drop the variables `OUTBOUND` matches (also from what the MCP servers inherit) and pin `PINNED`; returns the
+    names dropped."""
     dropped = sorted(key for key in os.environ if OUTBOUND.search(key))
     for key in dropped:
         del os.environ[key]
+    os.environ.update(PINNED)
     return dropped
 
 
 def recreate_database(url: str, *, force: bool = False) -> None:
     name = check_database(url, force=force)
     with psycopg.connect(make_conninfo(url, dbname="postgres"), autocommit=True, connect_timeout=5) as conn:
+        if not force and not connected_locally(conn.info.host, conn.info.hostaddr):
+            sys.exit(f"E2E_DATABASE_URL reached {conn.info.host!r}, not this machine: pass --force if meant")
         conn.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name)))
         conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
 
@@ -110,17 +138,18 @@ def fake_models(
         cfg = cfg.model_copy(update={"providers": {**cfg.providers, "fake": fake}})
     set_models_config(cfg)
     options: dict[str, Any] = {"latency_s": latency_s, "max_calls": max_calls}
-    register_fake("primary", FakeChatModel(**options)).responder = Script()
+    register_fake("primary", FakeChatModel(**options)).responder = Script(max_seen=max_calls)
     register_fake("backup", FakeChatModel(**options))
 
 
 def load_settings(url: str, tmp: Path, api_key: str) -> Settings:
-    """The API for a load test: key required, no web build, rate limits out of the way."""
+    """The API for a load test: key required, no web build, rate limits out of the way, admin endpoints off."""
     return api_settings(
         url,
         tmp,
         web_dir=tmp / "no-web-build",
         api_keys=api_key,
+        admin_token=None,
         rate_limit_reads_per_minute=LOAD_LIMIT,
         rate_limit_writes_per_minute=LOAD_LIMIT,
     )

@@ -1,6 +1,6 @@
 {
   "kind": "golden",
-  "description": "Full golden set (14 cases, docs/spec.md §11) on the default (cloud) profile with GraphRAG. Thresholds from docs/spec.md until a full cloud run sets them; runs nightly and by hand (the PR gate runs golden-smoke). A run stopped by --max-cost has fewer cases and fails the case-count check.",
+  "description": "Full golden set (14 cases, docs/spec.md §11) on the default (cloud) profile with GraphRAG. Thresholds from docs/spec.md until a full cloud run sets them; checked by hand with evals/gate.py after a run on the default profile (the PR gate runs golden-smoke; the nightly golden run is on the cheap profile and only reports). A run stopped by --max-cost has fewer cases and fails the case-count check.",
   "where": {
     "meta.profile": null,
     "meta.retrieval_mode": "graph",

@@ -12,7 +12,8 @@ from psycopg_pool import AsyncConnectionPool
 from agentkit.llm.config import ModelsConfig, get_models_config
 from agentkit.llm.fake import FakeChatModel, get_fake
 from scripts.e2e_server import CLOUD_CONCURRENCY, LOAD_CALL_LOG, LOAD_LIMIT, fake_models, load_settings
-from tests.api_harness import serve
+from tests.api_harness import ADMIN_TOKEN, serve
+from tests.graph_fakes import Script
 
 KEY = "k" * 32
 
@@ -29,6 +30,15 @@ async def test_the_load_server_settings(
     for name in ("primary", "backup"):
         assert get_fake(name).latency_s == 0.5 and get_fake(name).max_calls == LOAD_CALL_LOG
 
+    # both logs stay bounded: the model's call log and the scripted responder's own
+    fake_models(0, max_calls=LOAD_CALL_LOG, max_concurrency=CLOUD_CONCURRENCY)
+    primary = get_fake("primary")
+    for i in range(LOAD_CALL_LOG + 50):
+        primary.invoke(f"call {i}")
+    assert len(primary.calls) == LOAD_CALL_LOG
+    assert isinstance(primary.responder, Script) and len(primary.responder.seen) == LOAD_CALL_LOG
+    fake_models(0.5, max_calls=LOAD_CALL_LOG, max_concurrency=CLOUD_CONCURRENCY)
+
     settings = load_settings(migrated_url, tmp_path, KEY)
     assert settings.rate_limit_reads_per_minute == settings.rate_limit_writes_per_minute == LOAD_LIMIT
     assert not (settings.web_dir / "index.html").exists()
@@ -41,6 +51,11 @@ async def test_the_load_server_settings(
         page = await client.get("/", headers={"X-API-Key": KEY})
         assert page.status_code == 200 and "text/html" in page.headers["content-type"]  # the bundled page
         assert client.app.state.web is None  # type: ignore[attr-defined]
+        # admin endpoints are off: the tests' admin token is in the repository and --load may listen beyond loopback
+        admin = await client.post(
+            "/admin/rebuild-index", headers={"X-API-Key": KEY, "Authorization": f"Bearer {ADMIN_TOKEN}"}
+        )
+        assert admin.status_code == 403
         for _ in range(40):  # far above the default write limit of 30 a minute
             r = await client.post(
                 "/runs/estimate", json={}, headers={"X-API-Key": KEY}, timeout=httpx.Timeout(10)

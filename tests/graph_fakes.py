@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections import deque
 from collections.abc import Callable, Sequence
 from typing import Any
 
@@ -207,7 +208,7 @@ GOOD_DRAFT = f"<cv>\n{CV}\n</cv>\n<message>\nHello, I am applying for the Senior
 class Script:
     """Responder: answers by requested schema; text calls get writer output; tool calls get none."""
 
-    def __init__(self) -> None:
+    def __init__(self, max_seen: int | None = None) -> None:
         self.offer = default_offer()
         self.assessment = default_assessment()
         self.reviews: list[ReviewAssessment] = []
@@ -215,7 +216,8 @@ class Script:
         self.supervisor = SupervisorDecision(next="offer_analyst", reason="looks like a role")
         self.verdict = InjectionVerdict(is_injection=True, confidence=0.9, reason="addresses the assistant")
         self.tool_calls: list[AIMessage] = []
-        self.seen: list[tuple[str, list[BaseMessage]]] = []
+        # every call's kind and prompt, newest last; bounded by ``max_seen`` (the load server keeps the newest only)
+        self.seen: deque[tuple[str, list[BaseMessage]]] = deque(maxlen=max_seen)
 
     def __call__(
         self, messages: list[BaseMessage], schema: type[BaseModel] | None, tools: list[Any] | None

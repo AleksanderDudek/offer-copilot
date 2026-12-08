@@ -7,7 +7,7 @@ import os
 
 import pytest
 
-from scripts.e2e_server import check_database, clean_environment
+from scripts.e2e_server import PINNED, check_database, clean_environment, connected_locally
 
 
 @pytest.mark.parametrize(
@@ -42,10 +42,45 @@ def test_outbound_settings_are_dropped_and_named(monkeypatch: pytest.MonkeyPatch
         "MODEL_PROFILE": "x",
         "MODEL__WRITER": "x",
         "ADMIN_TOKEN": "x",
+        "PGHOST": "x",
+        "PGHOSTADDR": "x",
+        "PGSERVICE": "x",
+        "PGSERVICEFILE": "x",
     }
     kept = {"E2E_DATABASE_URL": "postgresql://localhost/copilot_e2e", "PATH": "/bin", "CI": "1"}
     environ = {**outbound, **kept}
     monkeypatch.setattr(os, "environ", environ)  # a copy: the test process keeps its own variables
     dropped = clean_environment()
     assert set(outbound) <= set(dropped)
-    assert environ == kept
+    # what the project's .env could bring back is pinned: an exported variable wins over .env
+    assert environ == {**kept, **PINNED}
+    assert PINNED == {"REDIS_URL": "", "CACHE_BACKEND": "memory", "MODEL_PROFILE": ""}
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "postgresql://u:p@localhost:5433/copilot_e2e?hostaddr=10.1.2.3",
+        "postgresql://u:p@localhost/copilot_e2e?service=prod",
+        "host=localhost hostaddr=10.1.2.3 dbname=copilot_e2e",
+    ],
+)
+def test_a_url_that_sends_the_connection_elsewhere_needs_force(url: str) -> None:
+    with pytest.raises(SystemExit, match="--force"):
+        check_database(url)
+    assert check_database(url, force=True) == "copilot_e2e"
+
+
+@pytest.mark.parametrize(
+    ("host", "hostaddr", "local"),
+    [
+        ("/tmp", "", True),  # a Unix socket
+        ("localhost", "127.0.0.1", True),
+        ("localhost", "::1", True),
+        ("localhost", "10.1.2.3", False),  # a name that resolved elsewhere
+        ("db.example.com", "203.0.113.5", False),
+        ("db.example.com", "", False),
+    ],
+)
+def test_the_server_reached_must_be_this_machine(host: str, hostaddr: str, local: bool) -> None:
+    assert connected_locally(host, hostaddr) is local

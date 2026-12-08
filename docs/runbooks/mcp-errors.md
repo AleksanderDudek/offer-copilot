@@ -15,7 +15,7 @@
    in full.
 3. **Typical causes.**
    - `profile_kb` errors after a model or embeddings change: the knowledge base was built with another embeddings
-     model; `GET /health` → `knowledge_base.reindex_needed`.
+     model; `GET /health` → `field: knowledge_base.reindex_needed`.
    - `offers.fetch_offer` refused: the domain is not in `setting: OFFERS_ALLOWED_DOMAINS`, or the page is larger
      than `setting: OFFERS_MAX_BYTES`.
    - HTTP transport 401: `setting: MCP_AUTH_TOKEN` differs between the API and the server.

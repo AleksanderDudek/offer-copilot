@@ -13,8 +13,9 @@ export const DURATION = __ENV.DURATION || "30s";
 // server's --latency (2 s by default): the budget is the time to a decision a user would accept for that latency.
 export const RUN_BUDGET_MS = Number(__ENV.RUN_BUDGET_MS || 30000);
 
-// Thresholds every scenario shares: under 1 % failed requests.
-export const FAILED = { http_req_failed: ["rate<0.01"] };
+// Thresholds every scenario shares: under 1 % failed requests, and over 99 % of checks passing. The second catches
+// what HTTP status does not: GraphQL errors arrive with a 200, and a run that ends in error still streams with one.
+export const FAILED = { http_req_failed: ["rate<0.01"], checks: ["rate>0.99"] };
 
 const OFFER =
   "Senior AI Engineer at Acme. Requirements: Python, LangGraph, Rust. Nice to have: PostgreSQL. " +

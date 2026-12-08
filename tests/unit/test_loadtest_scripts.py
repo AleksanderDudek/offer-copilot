@@ -39,8 +39,9 @@ def tagged(source: str) -> set[str]:
     return names
 
 
-def test_failed_requests_stay_under_one_percent_everywhere() -> None:
-    assert re.search(r'FAILED = \{ http_req_failed: \["rate<0\.01"\] \}', COMMON)
+def test_failed_requests_stay_under_one_percent_and_checks_pass_everywhere() -> None:
+    # checks too: a GraphQL error comes back as HTTP 200, so http_req_failed alone would not see it
+    assert re.search(r'FAILED = \{ http_req_failed: \["rate<0\.01"\], checks: \["rate>0\.99"\] \}', COMMON)
     for scenario in EXPECTED:
         assert "...FAILED" in (LOADTEST / f"{scenario}.js").read_text(encoding="utf-8"), scenario
 
@@ -58,11 +59,16 @@ def test_the_runner_passes_the_key_by_name_and_no_script_holds_one() -> None:
     assert "-e LOAD_API_KEY " in runner and "LOAD_API_KEY=" not in runner.replace("export LOAD_API_KEY=", "")
     assert "KEY = __ENV.LOAD_API_KEY" in COMMON
     for path in LOADTEST.glob("*.*"):
-        assert not re.search(r"\b[0-9a-f]{32,}\b", path.read_text(encoding="utf-8")), (
-            f"{path.name} holds a key"
-        )
+        text = re.sub(r"@sha256:[0-9a-f]{64}", "", path.read_text(encoding="utf-8"))  # an image digest
+        assert not re.search(r"\b[0-9a-f]{32,}\b", text), f"{path.name} holds a key"
 
 
-def test_k6_runs_a_pinned_image() -> None:
+def test_k6_runs_a_pinned_image_without_reporting_usage() -> None:
     runner = (LOADTEST / "run.sh").read_text(encoding="utf-8")
-    assert re.search(r"grafana/k6:\$\{K6_VERSION:-\d+\.\d+\.\d+\}", runner)
+    assert re.search(r"grafana/k6:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}\}", runner), "pin the tag and its digest"
+    assert "run --no-usage-report" in runner
+
+
+def test_the_runner_refuses_a_summary_holding_the_key() -> None:
+    runner = (LOADTEST / "run.sh").read_text(encoding="utf-8")
+    assert "grep -qFf <(printf" in runner and 'rm -f "$here/$summary"' in runner

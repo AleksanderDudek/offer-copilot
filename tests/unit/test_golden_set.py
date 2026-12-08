@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 from app.config import ROOT
 from evals import common, gate
@@ -43,29 +44,56 @@ def test_golden_set_covers_the_target_offers_and_is_well_formed() -> None:
         assert set(c.gaps) <= {s for s, v in c.statuses.items() if v == "missing"}, c.id
 
 
-def test_private_cases_load_only_on_request(tmp_path: Path) -> None:
+# docs/spec.md §11: synthetic counterparts of seven No Fluff Jobs and two Just Join IT offers, plus the v1 offers.
+STYLES = {
+    "nfj/deepsense",
+    "nfj/moondigo-ai",
+    "nfj/moondigo-mid",
+    "nfj/radbrackets",
+    "nfj/vecten",
+    "nfj/itfs-ai-architect",
+    "nfj/tooploox",
+    "jjit/in4ge-senior-agentic-ai-engineer-claude",
+    "jjit/itfs-senior-ai-forward-deployed-engineer",
+}
+
+
+def test_every_target_offer_of_the_spec_has_a_synthetic_counterpart() -> None:
+    styles = [
+        yaml.safe_load(p.read_text(encoding="utf-8")).get("style_of")
+        for p in sorted(GOLDEN_DIR.glob("*.yaml"))
+    ]
+    assert None not in styles, "every case says which offer it imitates (style_of)"
+    assert set(styles) == STYLES | {"v1"}
+    assert sorted(s for s in styles if s != "v1") == sorted(STYLES), "one case per target offer"
+
+
+def test_private_cases_run_alone_and_only_on_request(tmp_path: Path) -> None:
     (tmp_path / "a.yaml").write_text(CASE.format(id="public-one"), encoding="utf-8")
     (tmp_path / "private").mkdir()
     (tmp_path / "private" / "b.yaml").write_text(CASE.format(id="real-offer"), encoding="utf-8")
     assert [c.id for c in load_golden(tmp_path)] == ["public-one"]
-    assert [c.id for c in load_golden(tmp_path, private=True)] == ["public-one", "real-offer"]
+    # labelled against another profile than the public ones: never in the same run
+    assert [c.id for c in load_golden(tmp_path, private=True)] == ["real-offer"]
 
 
 def test_duplicate_ids_are_refused(tmp_path: Path) -> None:
     (tmp_path / "a.yaml").write_text(CASE.format(id="same"), encoding="utf-8")
-    (tmp_path / "private").mkdir()
-    (tmp_path / "private" / "b.yaml").write_text(CASE.format(id="same"), encoding="utf-8")
+    (tmp_path / "b.yaml").write_text(CASE.format(id="same"), encoding="utf-8")
     with pytest.raises(ValueError, match="same"):
-        load_golden(tmp_path, private=True)
+        load_golden(tmp_path)
 
 
 def test_private_results_are_saved_apart_and_kept_out_of_git(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(common, "RESULTS_DIR", tmp_path / "results")
-    monkeypatch.setattr(common, "write_report", lambda: None)
+    reports: list[str] = []
+    monkeypatch.setattr(common, "write_report", lambda: reports.append("written"))
     public = common.save("golden", {"private": False}, {"aggregate": {}})
+    assert reports == ["written"]
     private = common.save("golden", {"private": True}, {"aggregate": {}})
+    assert reports == ["written"], "a private run never regenerates evals/report.md"
     assert public.parent == tmp_path / "results"
     assert private.parent == tmp_path / "results" / "private"
     for path in ("evals/golden/private/x.yaml", "evals/results/private/x.json"):

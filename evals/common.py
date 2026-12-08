@@ -61,10 +61,9 @@ class GoldenCase:
 def load_golden(
     directory: Path = GOLDEN_DIR, only: Sequence[str] | None = None, private: bool = False
 ) -> list[GoldenCase]:
-    """The public cases; with ``private`` also ``<directory>/private/*.yaml`` (real offers, git-ignored)."""
-    paths = sorted(directory.glob("*.yaml"))
-    if private:
-        paths += sorted((directory / "private").glob("*.yaml"))
+    """The public cases (labelled against the demo profile), or with ``private`` only ``<directory>/private/*.yaml``:
+    real offers, git-ignored, labelled against the user's real profile, so the two sets never run together."""
+    paths = sorted((directory / "private" if private else directory).glob("*.yaml"))
     cases: list[GoldenCase] = []
     seen: set[str] = set()
     for path in paths:
@@ -338,8 +337,10 @@ def aggregate(results: list[CaseResult]) -> dict[str, Any]:
 
 
 def save(kind: str, meta: dict[str, Any], payload: dict[str, Any]) -> Path:
-    """A run with private cases goes to ``results/private/`` (git-ignored): it holds real offers' results."""
-    directory = RESULTS_DIR / "private" if meta.get("private") else RESULTS_DIR
+    """A private run goes to ``results/private/`` (git-ignored): it holds real offers' results, so it stays out of
+    ``evals/report.md``, the dashboard (both read only ``results/*.json``) and the gate."""
+    private = bool(meta.get("private"))
+    directory = RESULTS_DIR / "private" if private else RESULTS_DIR
     directory.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     path = directory / f"{stamp}-{kind}.json"
@@ -351,7 +352,8 @@ def save(kind: str, meta: dict[str, Any], payload: dict[str, Any]) -> Path:
             default=str,
         )
     )
-    write_report()
+    if not private:
+        write_report()
     return path
 
 

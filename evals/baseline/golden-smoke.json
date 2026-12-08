@@ -1,0 +1,41 @@
+{
+  "kind": "golden",
+  "description": "PR smoke: three golden cases on the cheap profile (agentic in English, Polish with transferable skills, a poor fit). Spec thresholds; a failure is re-run once before looking for a cause (DECISIONS 52). eval-gate.yml runs exactly these ids.",
+  "where": {
+    "meta.profile": "cheap",
+    "meta.retrieval_mode": "graph",
+    "meta.only": [
+      "jjit-senior-agentic-ai-engineer-claude",
+      "pl-ai-engineer-mid-azure",
+      "senior-react-developer"
+    ],
+    "meta.judge": true
+  },
+  "tolerance": 0.0,
+  "checks": [
+    {
+      "metric": "aggregate.cases",
+      "min": 3
+    },
+    {
+      "metric": "aggregate.failed",
+      "max": 0
+    },
+    {
+      "metric": "aggregate.extraction_f1",
+      "min": 0.85
+    },
+    {
+      "metric": "aggregate.status_accuracy",
+      "min": 0.8
+    },
+    {
+      "metric": "aggregate.grounding",
+      "min": 0.95
+    },
+    {
+      "metric": "aggregate.coverage",
+      "min": 0.8
+    }
+  ]
+}

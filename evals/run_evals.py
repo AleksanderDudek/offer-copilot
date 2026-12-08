@@ -36,7 +36,8 @@ async def main() -> int:
     parser.add_argument(
         "--private",
         action="store_true",
-        help="also run evals/golden/private/ (real offers; results go to evals/results/private/)",
+        help="run only evals/golden/private/ (real offers labelled against your real profile: ingest it first;"
+        " results go to evals/results/private/, never to the report or the gate)",
     )
     parser.add_argument("--no-judge", action="store_true", help="skip the LLM-judge grounding metric")
     parser.add_argument(
@@ -54,6 +55,8 @@ async def main() -> int:
     setup_logging("WARNING", as_json=False)
     overrides = dict(o.split("=", 1) for o in args.override)
     cases = load_golden(only=args.only, private=args.private)
+    if not cases:
+        raise SystemExit("no golden cases to run" + (" in evals/golden/private/" if args.private else ""))
 
     results = []
     spent = 0.0
@@ -90,12 +93,13 @@ async def main() -> int:
         "models_label": models_label(args.profile, overrides),
         "judge": not args.no_judge,
         "judge_model": args.judge_model,
-        "only": args.only,  # a subset run never stands in for the full golden set at the gate
-        "private": args.private,  # nor does a run with real offers (saved apart, never committed)
+        # a subset run never stands in for the full golden set; sorted, so the smoke baseline matches any flag order
+        "only": sorted(args.only) if args.only else None,
+        "private": args.private,  # nor does a run of real offers (saved apart, never committed)
     }
     path = save("golden", meta, {"aggregate": agg, "results": result_dicts(results)})
     print(json.dumps(agg, indent=2))
-    print(f"saved {path.relative_to(path.parents[2])} and evals/report.md")
+    print(f"saved {path.relative_to(path.parents[2])}" + ("" if args.private else " and evals/report.md"))
     missed = [k for k, t in THRESHOLDS.items() if agg.get(k) is not None and agg[k] < t]
     if missed:
         print("below threshold:", ", ".join(missed))

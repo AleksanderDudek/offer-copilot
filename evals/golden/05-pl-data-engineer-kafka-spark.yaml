@@ -1,6 +1,7 @@
 id: pl-data-engineer-kafka-spark
 title: Data Engineer (Kafka, Spark)
 source: Synthetic Polish listing written for this eval.
+style_of: v1  # an offer from the v1 golden set
 language: pl
 offer_text: |
   Data Engineer (Kafka / Spark)

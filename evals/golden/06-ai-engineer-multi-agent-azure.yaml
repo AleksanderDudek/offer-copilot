@@ -1,6 +1,7 @@
 id: ai-engineer-multi-agent-azure
 title: AI Engineer – Multi-agent systems (LangGraph, Azure)
 source: Synthetic listing written for this eval.
+style_of: v1  # an offer from the v1 golden set
 language: en
 offer_text: |
   AI Engineer – Multi-agent Systems

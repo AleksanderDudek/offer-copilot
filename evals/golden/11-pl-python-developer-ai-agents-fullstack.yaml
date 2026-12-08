@@ -1,6 +1,7 @@
 id: pl-python-developer-ai-agents-fullstack
 title: Python Developer – agenci AI (FastAPI + React)
 source: Synthetic Polish listing in the style of a Python + AI agents ad (No Fluff Jobs, software house); fictional company.
+style_of: nfj/vecten  # docs/spec.md §11
 language: pl
 offer_text: |
   Python Developer – AI Agents (FastAPI + React)

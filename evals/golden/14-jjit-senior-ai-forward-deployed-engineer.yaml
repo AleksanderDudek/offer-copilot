@@ -1,6 +1,7 @@
 id: jjit-senior-ai-forward-deployed-engineer
 title: Senior AI Forward Deployed Software Engineer – legacy integrations
 source: Synthetic listing in the style of a Senior AI Forward Deployed Engineer ad (Just Join IT, IT services company); fictional company.
+style_of: jjit/itfs-senior-ai-forward-deployed-engineer  # docs/spec.md §11
 language: en
 offer_text: |
   Senior AI Forward Deployed Software Engineer

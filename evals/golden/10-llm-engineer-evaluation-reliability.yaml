@@ -1,6 +1,7 @@
 id: llm-engineer-evaluation-reliability
 title: LLM Engineer – Evaluation and Reliability
 source: Synthetic listing in the style of an LLM evaluation / prompt regression ad (No Fluff Jobs, AI software house); fictional company.
+style_of: nfj/radbrackets  # docs/spec.md §11
 language: en
 offer_text: |
   LLM Engineer – Evaluation & Reliability

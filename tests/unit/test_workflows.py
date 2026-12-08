@@ -3,7 +3,9 @@ commit, not a tag their owner can move (specs/011 review)."""
 
 from __future__ import annotations
 
+import json
 import re
+import shlex
 from pathlib import Path
 from typing import Any
 
@@ -39,3 +41,17 @@ def test_third_party_actions_are_pinned_to_a_commit(path: Path) -> None:
         uses = step.get("uses", "")
         if uses and not uses.startswith(("actions/", "./", "docker://")):
             assert PINNED.match(uses), f"{path.name}: {uses} is not pinned to a commit"
+
+
+def test_the_pr_gate_runs_and_requires_the_golden_smoke_subset() -> None:
+    """specs/012 AC1: eval-gate.yml runs exactly the ids of evals/baseline/golden-smoke.json on its profile."""
+    smoke = json.loads((ROOT / "evals" / "baseline" / "golden-smoke.json").read_text(encoding="utf-8"))
+    workflow = load(ROOT / ".github" / "workflows" / "eval-gate.yml")
+    script = "\n".join(step.get("run", "") for step in steps(workflow))
+    command = next(line for line in script.replace("\\\n", " ").splitlines() if "run_evals.py" in line)
+    args = shlex.split(command)
+    only = sorted(args[i + 1] for i, a in enumerate(args) if a == "--only")
+    assert only == smoke["where"]["meta.only"]
+    assert args[args.index("--profile") + 1] == smoke["where"]["meta.profile"]
+    assert "--max-cost" in args
+    assert "golden-smoke" in script and ',golden"' not in script

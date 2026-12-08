@@ -1,6 +1,7 @@
 id: pl-ai-engineer-mid-azure
 title: AI Engineer (Mid) – Azure, RAG i agenci
 source: Synthetic Polish listing in the style of a mid AI Engineer ad (No Fluff Jobs, Azure-based product); fictional company.
+style_of: nfj/moondigo-mid  # docs/spec.md §11
 language: pl
 offer_text: |
   AI Engineer (Mid)

@@ -1,6 +1,7 @@
 id: llm-platform-engineer-gcp
 title: LLM Platform Engineer (GCP)
 source: Synthetic listing written for this eval.
+style_of: v1  # an offer from the v1 golden set
 language: en
 offer_text: |
   LLM Platform Engineer

@@ -1,6 +1,7 @@
 id: senior-applied-ai-engineer-evals
 title: Senior Applied AI Engineer – agents and evaluation
 source: Synthetic listing in the style of a Senior Applied AI Engineer ad (No Fluff Jobs, AI consultancy); fictional company.
+style_of: nfj/deepsense  # docs/spec.md §11
 language: en
 offer_text: |
   Senior Applied AI Engineer

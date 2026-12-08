@@ -1,6 +1,7 @@
 id: ai-solutions-architect-rest-graphql
 title: AI Solutions Architect – RAG platforms, REST and GraphQL
 source: Synthetic listing in the style of an AI Architect ad (No Fluff Jobs, IT services company); fictional company.
+style_of: nfj/itfs-ai-architect  # docs/spec.md §11
 language: en
 offer_text: |
   AI Solutions Architect

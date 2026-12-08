@@ -1,6 +1,7 @@
 id: ai-senior-engineer-cost-sdlc
 title: AI Senior Engineer – agentic products, cost and AI-assisted delivery
 source: Synthetic listing in the style of an AI Senior Engineer ad (No Fluff Jobs, fintech product company); fictional company.
+style_of: nfj/moondigo-ai  # docs/spec.md §11
 language: en
 offer_text: |
   AI Senior Engineer

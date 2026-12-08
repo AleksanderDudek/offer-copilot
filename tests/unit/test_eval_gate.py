@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from evals import gate
+from evals.common import load_golden
 
 CHUNKING = {
     "kind": "chunking",
@@ -94,3 +95,21 @@ def test_step_summary_is_written(
     put(dirs[1], "chunking", BASELINE)
     gate.main([])
     assert "## Eval gate" in summary.read_text(encoding="utf-8")
+
+
+def test_the_smoke_baseline_matches_a_smoke_run_and_the_full_one_does_not() -> None:
+    """specs/012 AC1: the PR gate's three-case run is judged by golden-smoke.json, never by the full-set baseline,
+    and a full run never stands in for the smoke."""
+    smoke = json.loads((gate.BASELINES / "golden-smoke.json").read_text(encoding="utf-8"))
+    full = json.loads((gate.BASELINES / "golden.json").read_text(encoding="utf-8"))
+    ids = smoke["where"]["meta.only"]
+    assert ids == sorted(ids) and len(ids) == 3
+    assert set(ids) <= {c.id for c in load_golden()}, "every smoke id is a public golden case"
+    meta = {"profile": "cheap", "retrieval_mode": "graph", "judge": True, "private": False}
+    smoke_run = {"kind": "golden", "created_at": "2", "meta": {**meta, "only": ids}}
+    full_run = {"kind": "golden", "created_at": "1", "meta": {**meta, "profile": None, "only": None}}
+    assert gate.newest([smoke_run, full_run], smoke) == smoke_run
+    assert gate.newest([smoke_run, full_run], full) == full_run
+    assert gate.newest([full_run], smoke) is None
+    cases = next(c for c in full["checks"] if c["metric"] == "aggregate.cases")
+    assert cases["min"] >= 14

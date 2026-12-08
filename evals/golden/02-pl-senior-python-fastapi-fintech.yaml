@@ -1,6 +1,7 @@
 id: pl-senior-python-fastapi-fintech
 title: Senior Python Developer (FastAPI) – fintech
 source: Synthetic Polish listing written for this eval.
+style_of: v1  # an offer from the v1 golden set
 language: pl
 offer_text: |
   Senior Python Developer (FastAPI)

@@ -14,6 +14,7 @@ from typing import Any, ParamSpec, TypeVar
 
 import uvicorn
 from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp.exceptions import ToolError
 from mcp.server.lowlevel.server import request_ctx
 from mcp.server.transport_security import TransportSecuritySettings
 
@@ -52,7 +53,8 @@ def request_meta() -> dict[str, Any]:
 
 def logged(server: str) -> Callable[[Callable[P, R]], Callable[P, R]]:
     """Log every tool call (name, duration, ok/error) as one JSON line and trace it as a child of the caller's
-    span (trace context from the request ``_meta``). Works for sync and async tools."""
+    span (trace context from the request ``_meta``). A crash reaches the client without its text (``_masked``).
+    Works for sync and async tools."""
 
     def deco(fn: Callable[P, R]) -> Callable[P, R]:
         name = f"mcp:{server}.{fn.__name__}"
@@ -66,9 +68,12 @@ def logged(server: str) -> Callable[[Callable[P, R]], Callable[P, R]]:
                 with extracted_context(request_meta()), span(name, kind="tool", attributes=attrs):
                     try:
                         result = await fn(*args, **kwargs)
-                    except Exception as exc:
+                    except ToolError as exc:
                         _log(server, fn.__name__, started, exc)
                         raise
+                    except Exception as exc:
+                        _log(server, fn.__name__, started, exc)
+                        raise _masked(server, fn.__name__) from exc
                     _log(server, fn.__name__, started, None)
                     return result
 
@@ -80,15 +85,24 @@ def logged(server: str) -> Callable[[Callable[P, R]], Callable[P, R]]:
             with extracted_context(request_meta()), span(name, kind="tool", attributes=attrs):
                 try:
                     result = fn(*args, **kwargs)
-                except Exception as exc:
+                except ToolError as exc:
                     _log(server, fn.__name__, started, exc)
                     raise
+                except Exception as exc:
+                    _log(server, fn.__name__, started, exc)
+                    raise _masked(server, fn.__name__) from exc
                 _log(server, fn.__name__, started, None)
                 return result
 
         return wrapper
 
     return deco
+
+
+def _masked(server: str, tool: str) -> ToolError:
+    """What the client sees when a tool crashes: a ``ToolError`` is the tool's answer and passes as it is; any other
+    exception may name a database host, a user or a path, so its text stays in this server's log."""
+    return ToolError(f"{tool} failed inside the {server} server; its log has the details")
 
 
 def _log(server: str, tool: str, started: float, exc: Exception | None) -> None:

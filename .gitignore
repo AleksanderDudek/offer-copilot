@@ -33,3 +33,10 @@ evals/results/private/
 
 # k6 summaries (specs/012)
 loadtest/results/
+
+# kind: generated Secret values (deploy/kind/secrets.sh); Terraform state and providers (specs/014)
+deploy/kind/.*
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan

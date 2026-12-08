@@ -1,0 +1,65 @@
+# Kubernetes and chart checks (specs/014, docs/deploy.md). Everything else runs through uv and pnpm (README).
+#
+#   make k8s-up       kind cluster + image + Secret + chart, then the smoke test
+#   make k8s-smoke    the smoke test against a running kind install
+#   make k8s-down     delete the kind cluster
+#   make helm-check   lint, render and validate the chart (kubeconform), chart tests
+#
+# Pinned tools (CI installs the same versions): kind v0.33.0, Helm 4 (v4.3.3), kubeconform v0.8.0.
+
+SHELL := /bin/bash
+.SHELLFLAGS := -euo pipefail -c
+
+CLUSTER ?= offer-copilot
+NAMESPACE ?= copilot
+RELEASE ?= offer-copilot
+IMAGE_REPO ?= offer-copilot
+CHART := deploy/helm/offer-copilot
+# The node image kind v0.33.0 defaults to; kubeconform validates against the same Kubernetes version.
+KIND_NODE_IMAGE ?= kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+K8S_VERSION ?= 1.37.0
+HELM_TIMEOUT ?= 15m
+# Extra chart settings, e.g. HELM_ARGS="--set embeddings.model=hash:256" (CI: no model download)
+HELM_ARGS ?=
+DOCKER_BUILD_ARGS ?=
+CONTEXT := kind-$(CLUSTER)
+SCHEMAS := deploy/helm/schemas/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json
+
+.PHONY: k8s-up k8s-smoke k8s-down helm-check
+
+k8s-up:
+	@for tool in docker kind helm kubectl; do command -v $$tool > /dev/null || { echo "$$tool is required" >&2; exit 1; }; done
+	kind get clusters | grep -qx '$(CLUSTER)' || \
+	  kind create cluster --name '$(CLUSTER)' --config deploy/kind/cluster.yaml --image '$(KIND_NODE_IMAGE)' --wait 120s
+	docker build $(DOCKER_BUILD_ARGS) -t '$(IMAGE_REPO):dev' .
+	@# a tag per image content, so `helm upgrade` rolls the pods when the image changed
+	tag="dev-$$(docker image inspect -f '{{.Id}}' '$(IMAGE_REPO):dev' | cut -d: -f2 | cut -c1-12)"; \
+	  docker tag '$(IMAGE_REPO):dev' "$(IMAGE_REPO):$$tag"; \
+	  kind load docker-image "$(IMAGE_REPO):$$tag" --name '$(CLUSTER)'; \
+	  kubectl --context '$(CONTEXT)' create namespace '$(NAMESPACE)' --dry-run=client -o yaml \
+	    | kubectl --context '$(CONTEXT)' apply -f - > /dev/null; \
+	  CONTEXT='$(CONTEXT)' NAMESPACE='$(NAMESPACE)' FULLNAME='$(RELEASE)' deploy/kind/secrets.sh; \
+	  helm upgrade --install '$(RELEASE)' '$(CHART)' --kube-context '$(CONTEXT)' --namespace '$(NAMESPACE)' \
+	    -f '$(CHART)/values-kind.yaml' --set image.tag="$$tag" --wait --timeout '$(HELM_TIMEOUT)' $(HELM_ARGS); \
+	  $(MAKE) --no-print-directory k8s-smoke IMAGE="$(IMAGE_REPO):$$tag"
+
+k8s-smoke:
+	CONTEXT='$(CONTEXT)' NAMESPACE='$(NAMESPACE)' FULLNAME='$(RELEASE)' \
+	  IMAGE="$${IMAGE:-$$(kubectl --context '$(CONTEXT)' -n '$(NAMESPACE)' get deploy '$(RELEASE)-api' -o jsonpath='{.spec.template.spec.containers[0].image}')}" \
+	  deploy/kind/smoke.sh
+
+k8s-down:
+	kind delete cluster --name '$(CLUSTER)'
+
+helm-check:
+	@for tool in helm kubeconform uv; do command -v $$tool > /dev/null || { echo "$$tool is required" >&2; exit 1; }; done
+	uv run python scripts/sync_chart_config.py --check
+	for values in "" values-kind.yaml values-gke.yaml; do \
+	  args=(); if [ -n "$$values" ]; then args=(-f "$(CHART)/$$values"); fi; \
+	  echo "== $${values:-values.yaml}"; \
+	  helm lint --strict '$(CHART)' "$${args[@]}"; \
+	  helm template '$(RELEASE)' '$(CHART)' "$${args[@]}" --set evals.enabled=true \
+	    | kubeconform -strict -summary -kubernetes-version '$(K8S_VERSION)' \
+	        -schema-location default -schema-location '$(SCHEMAS)' -; \
+	done
+	REQUIRE_HELM=1 uv run pytest -q tests/unit/test_helm_chart.py tests/unit/test_sync_chart_config.py

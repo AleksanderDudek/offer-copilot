@@ -31,7 +31,7 @@ pinned in the Makefile and the workflow.
   `EVAL_DATABASE_URL`, stdio transport, results on an emptyDir, the ids of `golden-smoke.json`),
   `tests/unit/test_k8s_index.py` (done → 0, error → 1, timeout → 1, a refused connection is retried, `idle` after
   a start starts again, the extractor is sent, the token is sent and never logged)
-- [ ] **T5** — kind: `deploy/kind/{cluster.yaml,secrets.sh,smoke.sh}`, `Makefile` (`k8s-up`, `k8s-smoke`, `k8s-down`,
+- [x] **T5** — kind: `deploy/kind/{cluster.yaml,secrets.sh,smoke.sh}`, `Makefile` (`k8s-up`, `k8s-smoke`, `k8s-down`,
   `helm-check`), ignore files · AC5, AC9 · run `make k8s-up` locally (the network-policy check of AC5 included)
   and record the outcome in `docs/deploy.md`; test: `tests/unit/test_makefile.py` (targets exist and call the
   scripts; `.api-key`, `.admin-token`, `.terraform/` and `*.tfstate*` are ignored by git and Docker; `secrets.sh`

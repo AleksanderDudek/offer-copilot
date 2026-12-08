@@ -20,4 +20,8 @@ data/uploads
 evals/golden/private
 evals/results/private
 loadtest/results
-deploy/kind/.api-key
+deploy/kind/.*
+**/.terraform
+**/*.tfstate
+**/*.tfstate.*
+**/*.tfplan

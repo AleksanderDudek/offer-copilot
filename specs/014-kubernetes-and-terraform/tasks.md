@@ -47,7 +47,7 @@ pinned in the Makefile and the workflow.
   the GCP variables, a separate warning job otherwise; OIDC permissions only on the staging job;
   `--rollback-on-failure`; SHAs pinned; `persist-credentials: false`; `REQUIRE_HELM=1`),
   `tests/unit/test_deploy_scans.py` (every skip has a reason)
-- [ ] **T8** — `docs/deploy.md`, ADR 0018 · AC12 · test: `tests/unit/test_deploy_docs.py` (every `make` target, values
+- [x] **T8** — `docs/deploy.md`, ADR 0018 · AC12 · test: `tests/unit/test_deploy_docs.py` (every `make` target, values
   key and path the guide names exists)
 - [ ] **T9** — reviewer + security-reviewer subagents; fix findings
 - [ ] **T10** — CHANGELOG (stage 15), README (deployment), `docs/spec.md` row 15 (its criterion "terraform plan

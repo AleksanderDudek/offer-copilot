@@ -526,12 +526,12 @@ offer-copilot/
 
 Każdy etap: `specs/NNN-*` → implementacja → testy → (od etapu 10) eval-gate → wpis w `CHANGELOG.md` → commit.
 
-| # | Etap | Kryterium ukończenia | Stan po v1 |
+| # | Etap | Kryterium ukończenia | Stan (v1 → v3) |
 |---|---|---|---|
-| 0 | Szkielet repo, `constitution.md`, `CLAUDE.md`/`AGENTS.md`/Copilot z generatora, ruff/mypy, compose z Postgres | `pytest` zielony, `docker compose up postgres` działa | szkielet ✅; konstytucja + generator — do zrobienia |
-| 1 | **Agentic SDLC**: `.claude/` skills, subagents, commands, hooki; szablony `specs/` i ADR; CI bazowe + DevSecOps | `new-spec` tworzy specyfikację; hook formatuje kod; CI zielone | 3 subagentów + CI bazowe ✅ |
-| 2 | Schematy Pydantic + migracje (w tym KG, audit_log) | testy schematów i migracji | ✅ bez `audit_log` |
-| 3 | `agentkit/llm` + `models.yaml` + `GET /models` + koszt | testy routera bez kluczy API | ✅ jako `app/llm` → przeniesienie do `agentkit` |
+| 0 | Szkielet repo, `constitution.md`, `CLAUDE.md`/`AGENTS.md`/Copilot z generatora, ruff/mypy, compose z Postgres | `pytest` zielony, `docker compose up postgres` działa | ✅ (v3: konstytucja + generator reguł) |
+| 1 | **Agentic SDLC**: `.claude/` skills, subagents, commands, hooki; szablony `specs/` i ADR; CI bazowe + DevSecOps | `new-spec` tworzy specyfikację; hook formatuje kod; CI zielone | ✅ v3 (skille, 5 subagentów, komendy, hooki, DevSecOps) |
+| 2 | Schematy Pydantic + migracje (w tym KG, audit_log) | testy schematów i migracji | ✅ v3 (`audit_log` append-only, `uploads`, migracja 004; `specs/001`) |
+| 3 | `agentkit/llm` + `models.yaml` + `GET /models` + koszt | testy routera bez kluczy API | ✅ v3 (`agentkit/llm`, biblioteka promptów) |
 | 4 | `agentkit/tracing` + Langfuse (profil compose) + OTel | trace testowego wywołania widoczny w Langfuse | — |
 | 5 | Parsery dokumentów + chunking + hybrydowy retrieval + `mcp-profile-kb.search` | test recall na przykładowym profilu | hybrydowy RAG ✅; parsery PDF/DOCX, strategie chunkingu — do zrobienia |
 | 6 | GraphRAG: budowa grafu | encje scalone wg taksonomii; każda krawędź ma `evidence_chunk_ids` | ✅ |

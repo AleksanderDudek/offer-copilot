@@ -30,6 +30,8 @@ async def test_expected_tables_exist(pool: AsyncConnectionPool[Any]) -> None:
         "runs",
         "run_events",
         "applications",
+        "audit_log",
+        "uploads",
     ]:
         assert t in names
 

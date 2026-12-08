@@ -116,6 +116,26 @@ async def test_full_flow_over_http(client: httpx.AsyncClient) -> None:
     replay = parse_sse((await client.get(f"/runs/{run_id}/events")).text)
     assert [t for t, _ in replay][-1] == "done"
 
+    # every human decision and tracker change is in the audit log, without content
+    trail = (await client.get("/audit", params={"run_id": run_id})).json()
+    assert [(a["actor"], a["action"]) for a in reversed(trail)] == [
+        ("user", "run.created"),
+        ("user", "run.decision"),
+        ("agent", "application.created"),
+        ("user", "application.status_changed"),
+    ]
+    decision = next(a for a in trail if a["action"] == "run.decision")
+    assert decision["details"] == {
+        "action": "approve",
+        "edited_fields": ["recruiter_message"],
+        "feedback_chars": 0,
+    }
+    changed = trail[0]["details"]
+    assert changed == {"from": "draft", "to": "sent", "note_chars": len("sent via JJIT")}
+    assert "My own words" not in json.dumps(trail)
+    only_app = (await client.get("/audit", params={"entity": "application", "limit": 1})).json()
+    assert len(only_app) == 1 and only_app[0]["action"] == "application.status_changed"
+
 
 async def test_revise_then_reject(client: httpx.AsyncClient) -> None:
     run_id = (await client.post("/runs", json={"input": OFFER})).json()["run_id"]

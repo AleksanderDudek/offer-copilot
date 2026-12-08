@@ -29,6 +29,7 @@ from agentkit.llm.config import ConfigError, get_models_config, split_model_id
 from agentkit.llm.registry import resolve_profile
 from agentkit.llm.usage import RunBudget
 from agentkit.tracing import bind_emitter
+from app.audit import AuditEntry, record, record_on
 from app.config import Settings
 from app.graph.state import GraphContext
 from app.mcp_client import ToolGateway
@@ -142,7 +143,7 @@ class RunManager:
     async def create(self, req: RunRequest) -> str:
         self.validate_models(req.model_profile, req.model_overrides)
         run_id = uuid.uuid4().hex[:16]
-        async with self.pool.connection() as conn:
+        async with self.pool.connection() as conn, conn.transaction():
             await conn.execute(
                 """INSERT INTO runs (id, input, status, model_profile, model_overrides, options)
                    VALUES (%s, %s, 'running', %s, %s, %s)""",
@@ -152,6 +153,23 @@ class RunManager:
                     req.model_profile,
                     Jsonb(req.model_overrides),
                     Jsonb(req.options.model_dump()),
+                ),
+            )
+            await record(
+                conn,
+                AuditEntry(
+                    actor="user",
+                    action="run.created",
+                    entity="run",
+                    entity_id=run_id,
+                    run_id=run_id,
+                    details={
+                        "input_kind": "url"
+                        if req.input.strip().startswith(("http://", "https://"))
+                        else "text",
+                        "model_profile": req.model_profile,
+                        "overridden_tasks": sorted(req.model_overrides),
+                    },
                 ),
             )
         state = {
@@ -188,7 +206,23 @@ class RunManager:
         row = await self._row(run_id)
         if row["status"] != "awaiting_approval":
             raise RunConflictError(f"run is {row['status']}, not awaiting approval")
-        await self._restart(run_id, Command(resume=req.payload()), row)
+        payload = req.payload()
+        await self._restart(run_id, Command(resume=payload), row)
+        await record_on(
+            self.pool,
+            AuditEntry(
+                actor="user",
+                action="run.decision",
+                entity="run",
+                entity_id=run_id,
+                run_id=run_id,
+                details={
+                    "action": payload["action"],
+                    "edited_fields": sorted(req.edits),
+                    "feedback_chars": len(req.feedback or ""),
+                },
+            ),
+        )
 
     async def retry(self, run_id: str) -> None:
         """Continue a failed run from its last checkpoint (re-runs the step that failed)."""
@@ -202,6 +236,17 @@ class RunManager:
                 "nothing to retry: the run finished (e.g. rejected input); start a new run"
             )
         await self._restart(run_id, None, row)
+        await record_on(
+            self.pool,
+            AuditEntry(
+                actor="user",
+                action="run.retried",
+                entity="run",
+                entity_id=run_id,
+                run_id=run_id,
+                details={"from_step": ",".join(snapshot.next)},
+            ),
+        )
 
     # ---- driving -----------------------------------------------------------------------------
 

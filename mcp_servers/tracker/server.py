@@ -9,6 +9,7 @@ import asyncio
 
 from mcp.server.fastmcp.exceptions import ToolError
 
+from app.audit import Actor
 from app.config import get_settings
 from app.db import apply_migrations, create_pool
 from app.models.schemas import Application, ApplicationIn, ApplicationStatus
@@ -38,9 +39,12 @@ async def svc() -> TrackerService:
 
 @mcp.tool()
 @logged("tracker")
-async def save_application(application: ApplicationIn) -> Application:
-    """Save an approved application (CV + recruiter message); de-duplicated by offer URL or title+company."""
-    app, _created = await (await svc()).save(application)
+async def save_application(application: ApplicationIn, actor: Actor = "agent") -> Application:
+    """Save an approved application (CV + recruiter message); de-duplicated by offer URL or title+company.
+
+    ``actor``: who asked for the change (recorded in the audit log); agents leave the default.
+    """
+    app, _created = await (await svc()).save(application, actor)
     return app
 
 
@@ -63,9 +67,11 @@ async def get_application(application_id: str) -> Application:
 
 @mcp.tool()
 @logged("tracker")
-async def update_status(application_id: str, status: ApplicationStatus, note: str = "") -> Application:
-    """Move an application to draft / sent / interview / rejected / offer (history is kept)."""
-    app = await (await svc()).update_status(application_id, status, note)
+async def update_status(
+    application_id: str, status: ApplicationStatus, note: str = "", actor: Actor = "agent"
+) -> Application:
+    """Move an application to draft / sent / interview / rejected / offer (history and audit log are kept)."""
+    app = await (await svc()).update_status(application_id, status, note, actor)
     if app is None:
         raise ToolError(f"no application {application_id!r}")
     return app

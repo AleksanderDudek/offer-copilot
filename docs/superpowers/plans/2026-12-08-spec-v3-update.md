@@ -87,26 +87,26 @@ specs/000-template, specs/0NN-*
 Each phase: write `specs/NNN-*/` → tests first → implementation → gates → CHANGELOG (“v3 stage N”) → commit.
 
 ### P0 — spec v3.1 + this plan (v3 stage 0, docs part)
-- [ ] `docs/spec.md` = v3.1, v1 archived; plan saved. Commit.
+- [x] `docs/spec.md` = v3.1, v1 archived; plan saved. Commit.
 
 ### P1 — `agentkit` + `retrieval` + prompt library (v3 stages 0/3, refactor without behaviour change)
-- [ ] Move `app/llm/*` → `agentkit/llm/*`; `UsageRecord` → `agentkit/llm/usage.py` (re-exported by `app.models.schemas`).
-- [ ] Move `app/observability.py` → `agentkit/tracing/events.py` + `agentkit/tracing/logging.py`.
-- [ ] Move gateway part of `app/mcp_client.py` → `agentkit/mcp/gateway.py`; `app/mcp_client.py` keeps server registry + `connections_from_settings`.
-- [ ] `agentkit/settings.py` (env: `MODELS_CONFIG_PATH`, `MODEL_PROFILE`, `EMBEDDINGS_MODEL`, `FASTEMBED_CACHE_DIR`); no `app.*` imports in `agentkit` (test enforces it with an import-graph check).
-- [ ] Move `kg/chunking.py`, `kg/ingest.py`, `kg/retrieval.py` → `retrieval/`.
-- [ ] Prompt library: `prompts/<name>/v1.md` with front matter; `config/prompts.yaml`; `agentkit/prompts.py`; usage records carry `prompts` (name@version); offer block renamed to `<untrusted_offer>` with closing-tag neutralisation.
-- [ ] `context_budget_tokens`, `azure`/`vllm` providers, `guardrail_check` task in `models.yaml`.
-- [ ] Gates green (same 124 tests, imports updated) + new tests for prompt library and agentkit isolation.
+- [x] Move `app/llm/*` → `agentkit/llm/*`; `UsageRecord` → `agentkit/llm/usage.py` (re-exported by `app.models.schemas`).
+- [x] Move `app/observability.py` → `agentkit/tracing/events.py` + `agentkit/tracing/logging.py`.
+- [x] Move gateway part of `app/mcp_client.py` → `agentkit/mcp/gateway.py`; `app/mcp_client.py` keeps server registry + `connections_from_settings`.
+- [x] `agentkit/settings.py` (env: `MODELS_CONFIG_PATH`, `MODEL_PROFILE`, `EMBEDDINGS_MODEL`, `FASTEMBED_CACHE_DIR`); no `app.*` imports in `agentkit` (test enforces it with an import-graph check).
+- [x] Move `kg/chunking.py`, `kg/ingest.py`, `kg/retrieval.py` → `retrieval/`.
+- [x] Prompt library: `prompts/<name>/v1.md` with front matter; `config/prompts.yaml`; `agentkit/prompts.py`; usage records carry `prompts` (name@version); offer block renamed to `<untrusted_offer>` with closing-tag neutralisation.
+- [x] `context_budget_tokens`, `azure`/`vllm` providers, `guardrail_check` task in `models.yaml`.
+- [x] Gates green (same 124 tests, imports updated) + new tests for prompt library and agentkit isolation.
 
 ### P2 — Agentic SDLC (v3 stage 1)
-- [ ] `docs/constitution.md` → `scripts/gen_agent_rules.py` generates `CLAUDE.md`, `AGENTS.md`, `.github/copilot-instructions.md`; `--check` in CI.
-- [ ] `specs/000-template/`, `docs/adr/0000-template.md` (MADR) + ADRs 0001–0015.
-- [ ] `.claude/skills/{new-spec,add-mcp-tool,add-llm-task,run-evals,write-adr}/SKILL.md`; agents `spec-reviewer`, `security-reviewer`, `eval-analyst` (+ existing); commands `implement-task`, `review-pr`, `eval-diff`; hooks (format + related tests after Python edits, secret scan before `git commit`, eval-gate reminder after prompt edits) in `.claude/settings.json`; `.mcp.json`.
-- [ ] CI: DevSecOps job (bandit, pip-audit, gitleaks, trivy fs/config, SBOM via syft), agent-rules check, PR template, AI review workflow (claude-code-action, only when the secret exists).
+- [x] `docs/constitution.md` → `scripts/gen_agent_rules.py` generates `CLAUDE.md`, `AGENTS.md`, `.github/copilot-instructions.md`; `--check` in CI.
+- [x] `specs/000-template/`, `docs/adr/0000-template.md` (MADR) + ADRs 0001–0015.
+- [x] `.claude/skills/{new-spec,add-mcp-tool,add-llm-task,run-evals,write-adr}/SKILL.md`; agents `spec-reviewer`, `security-reviewer`, `eval-analyst` (+ existing); commands `implement-task`, `review-pr`, `eval-diff`; hooks (format + related tests after Python edits, secret scan before `git commit`, eval-gate reminder after prompt edits) in `.claude/settings.json`; `.mcp.json`.
+- [x] CI: DevSecOps job (bandit, pip-audit, gitleaks, trivy fs/config, SBOM via syft), agent-rules check, PR template, AI review workflow (claude-code-action, only when the secret exists).
 
 ### P3 — audit log + schemas (v3 stage 2)
-- [ ] Migration `004`: `audit_log`, `uploads`, `chunks.chunk_strategy`, `runs.mode`, retention helpers. Tracker writes audit rows; API records human decisions.
+- [x] Migration `004`: `audit_log`, `uploads`, `chunks.chunk_strategy`, `runs.mode`, retention helpers. Tracker writes audit rows; API records human decisions.
 
 ### P4 — tracing (v3 stage 4)
 - [ ] `Tracer` interface; spans for run → node → tool / LLM generation (tokens, cost, prompt versions, tags); Langfuse + OTLP exporters selected by env; `trace_url` in `llm_called` and `GET /runs/{id}`; W3C context into MCP calls; compose profile `observability` (Langfuse self-host). Tests with in-memory exporter.

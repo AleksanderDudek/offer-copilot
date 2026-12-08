@@ -61,3 +61,23 @@ async def test_tracker_tools_schema() -> None:
     tools = {t.name: t for t in await server.mcp.list_tools()}
     assert set(tools) == {"save_application", "list_applications", "get_application", "update_status"}
     assert "draft" in str(tools["update_status"].inputSchema)
+
+
+async def test_tracker_changes_are_audited(clean_db: AsyncConnectionPool[Any]) -> None:
+    from app import audit
+
+    svc = TrackerService(clean_db)
+    saved, _ = await svc.save(app_in(run_id="r9", cv_markdown="# Secret CV body"))
+    await svc.save(app_in(run_id="r9"), actor="user")
+    await svc.update_status(saved.id, "interview", "call on Monday", actor="user")
+    assert await svc.update_status("00000000-0000-0000-0000-000000000000", "sent") is None
+
+    trail = await audit.query(clean_db, entity="application", entity_id=saved.id)
+    assert [(a["actor"], a["action"]) for a in reversed(trail)] == [
+        ("agent", "application.created"),
+        ("user", "application.updated"),
+        ("user", "application.status_changed"),
+    ]
+    assert trail[0]["details"] == {"from": "draft", "to": "interview", "note_chars": 14}
+    assert all(a["run_id"] == "r9" for a in trail)
+    assert "Secret CV" not in str(trail)

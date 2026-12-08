@@ -211,3 +211,15 @@ Stages follow `docs/spec.md` §12. Decisions that go beyond the spec are in `doc
   trivy filesystem/IaC scan, SBOM with syft), trivy scan of the built image; AI review workflow
   (`claude-code-action`, skipped without `ANTHROPIC_API_KEY`); PR template with the spec/ADR/eval checklist.
 - `runs._set` only updates allow-listed columns (bandit B608 is skipped in config with that justification).
+
+## v3 · stage 2 — audit log and v3 schema (`specs/001-audit-log-and-v3-schema`)
+- Migration `004_v3.sql`: `audit_log` — append-only by trigger (no `UPDATE`; `DELETE` only through
+  `prune_audit_log(keep_days)`), no content in rows (ids, statuses, counts, field names); `uploads`;
+  `chunks.chunk_strategy`; `runs.mode` (`full`/`quick`), `runs.file_ref`, `runs.trace_id`; run statuses
+  `awaiting_triage` and `stopped`.
+- `app/audit.py`: `AuditEntry` refuses long strings and nested/oversized details (content cannot leak into the trail).
+- Tracker writes its audit row in the same transaction as the change (`application.created|updated|status_changed`);
+  MCP tools take `actor` (`user` from the API, `agent` by default).
+- Runs: `run.created`, `run.decision` (action, edited fields, feedback length), `run.retried`; `GET /audit`.
+- `app/retention.py`: `delete_run` (row + events + LangGraph checkpoints, leaves a `run.deleted` row) and
+  `sweep_runs(days)` (finished runs only); the endpoints come with the API stage.

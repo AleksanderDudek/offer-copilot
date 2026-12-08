@@ -1,4 +1,4 @@
-"""HTTP API: runs (+SSE), approval, tracker, models, health, admin."""
+"""HTTP API: runs (+SSE), approval, tracker, audit, models, health, admin."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import logging
 import re
 import secrets
 from collections.abc import AsyncIterator
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
@@ -16,6 +16,7 @@ from pydantic import BaseModel
 
 from agentkit.llm.config import ConfigError
 from agentkit.llm.embeddings import get_embedder
+from app import audit
 from app.api.models_view import models_view
 from app.api.runs import ResumeRequest, RunConflictError, RunManager, RunNotFoundError, RunRequest
 from app.config import ROOT, Settings
@@ -169,10 +170,24 @@ async def update_application(application_id: str, body: StatusUpdate, request: R
         return await request.app.state.tools.call(
             "tracker",
             "update_status",
-            {"application_id": application_id, "status": body.status, "note": body.note},
+            {"application_id": application_id, "status": body.status, "note": body.note, "actor": "user"},
         )
     except ToolCallError as exc:
         raise HTTPException(404 if "no application" in exc.message else 502, exc.message) from exc
+
+
+@router.get("/audit")
+async def list_audit(
+    request: Request,
+    entity: Literal["application", "run", "profile", "upload"] | None = None,
+    entity_id: str | None = None,
+    run_id: str | None = None,
+    limit: int = Query(50, ge=1, le=500),
+) -> list[dict[str, Any]]:
+    """Audit trail (newest first): tracker changes and human decisions."""
+    return await audit.query(
+        request.app.state.pool, entity=entity, entity_id=entity_id, run_id=run_id, limit=limit
+    )
 
 
 # ---- models, health, admin ---------------------------------------------------------------------

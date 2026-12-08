@@ -9,7 +9,8 @@ import asyncio
 
 from mcp.server.fastmcp.exceptions import ToolError
 
-from agentkit.llm.embeddings import get_embedder
+from agentkit.cache import make_cache
+from agentkit.llm.embeddings import CachedQueryEmbedder, get_embedder
 from app.config import get_settings
 from app.db import apply_migrations, create_pool
 from kg.graph_retrieval import CanonicalName, GlobalSearchResult, GraphSearchResult, PathOut
@@ -33,7 +34,12 @@ async def kb() -> ProfileKB:
             s = get_settings()
             if s.apply_migrations:
                 await apply_migrations(s.database_url)
-            _kb = ProfileKB(await create_pool(s.database_url, max_size=4), get_embedder())
+            _kb = ProfileKB(
+                await create_pool(s.database_url, max_size=4),
+                CachedQueryEmbedder(get_embedder()),
+                cache=make_cache(s.cache_backend, s.redis_url),
+                ttl_s=s.profile_cache_ttl_s,
+            )
     return _kb
 
 

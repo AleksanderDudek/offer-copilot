@@ -65,3 +65,6 @@
   can score lower. Mitigation: default batch size covers typical offers in one batch; the golden set guards it.
 - Cached search results hold profile text in Redis: Redis is on the internal compose network without persistence,
   entries expire within an hour and are dropped on the next index change.
+- The version row is updated inside every writing transaction, so two concurrent writers to the profile tables
+  (an API re-index and a script, say) queue on it until the first commits. Re-indexing is single-flight in the API;
+  a non-transactional sequence would avoid the wait but could publish a version before its data, which is worse.

@@ -76,6 +76,10 @@ class Settings(BaseSettings):
     rate_limit_reads_per_minute: int = Field(default=600, ge=1)
     rate_limit_writes_per_minute: int = Field(default=30, ge=1)
     redis_url: str | None = None  # rate limits (and caches) shared across processes; memory when unset
+    # Tool-result caches in the MCP servers (ADR 0014): auto = Redis when REDIS_URL is set, else process memory.
+    cache_backend: Literal["auto", "redis", "memory", "none"] = "auto"
+    profile_cache_ttl_s: int = Field(default=3600, ge=1)  # search / graph_search / global_search
+    offer_cache_ttl_s: int = Field(default=3600, ge=1)  # fetch_offer pages
     upload_max_bytes: int = Field(default=10_000_000, ge=1)
     # Retention (0 = keep forever): finished runs, audit rows; the sweep also drops unused offer uploads.
     retention_days: int = Field(default=0, ge=0)

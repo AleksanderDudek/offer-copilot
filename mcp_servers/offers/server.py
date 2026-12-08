@@ -9,13 +9,23 @@ import asyncio
 from dataclasses import dataclass
 from typing import Any
 
+import httpx
 from mcp.server.fastmcp.exceptions import ToolError
 from psycopg_pool import AsyncConnectionPool
+from pydantic import ValidationError
 
+from agentkit.cache import Cache, cache_key, make_cache
 from app.config import get_settings
 from app.db import apply_migrations, create_pool
-from mcp_servers.common import logged, make_server, run
-from mcp_servers.offers.service import FetchedOffer, FetchPolicy, OfferFetchError, ParsedOffer, parse_upload
+from mcp_servers.common import logged, make_server, mark_cache, run
+from mcp_servers.offers.service import (
+    USER_AGENT,
+    FetchedOffer,
+    FetchPolicy,
+    OfferFetchError,
+    ParsedOffer,
+    parse_upload,
+)
 from mcp_servers.offers.service import fetch_offer as _fetch
 from mcp_servers.offers.service import parse_offer as _parse
 from retrieval.blobs import BlobNotFoundError, BlobStore, LocalBlobStore
@@ -74,14 +84,55 @@ async def read_upload(file_ref: str) -> tuple[bytes, str]:
         raise ToolError(f"the file for {file_ref!r} is no longer stored (deleted by retention?)") from exc
 
 
+_http: httpx.AsyncClient | None = None
+_cache: Cache | None = None
+
+
+def http_client(p: FetchPolicy) -> httpx.AsyncClient:
+    """One client per server process: connections to a job board are kept alive between fetches. Redirects are
+    still followed by hand, and every hop is checked against the allow-list and for a public address."""
+    global _http
+    if _http is None:
+        _http = httpx.AsyncClient(
+            timeout=p.timeout_s,
+            follow_redirects=False,
+            headers={"User-Agent": USER_AGENT},
+            limits=httpx.Limits(max_keepalive_connections=10, keepalive_expiry=30),
+        )
+    return _http
+
+
+def offer_cache() -> Cache:
+    global _cache
+    if _cache is None:
+        s = get_settings()
+        _cache = make_cache(s.cache_backend, s.redis_url)
+    return _cache
+
+
 @mcp.tool()
 @logged("offers")
 async def fetch_offer(url: str) -> FetchedOffer:
-    """Download a job offer page (allow-listed domains only, max 2 MB, 15 s timeout)."""
+    """Download a job offer page (allow-listed domains only, max 2 MB, 15 s timeout). A page fetched in the last
+    hour (``OFFER_CACHE_TTL_S``) under the same fetch policy is served from the cache; failures are not cached."""
+    p = policy()
+    key = f"offers:fetch:{cache_key(url, sorted(p.allowed_domains), p.max_bytes)}"
+    cache = offer_cache()
+    if (cached := await cache.get(key)) is not None:
+        try:
+            page = FetchedOffer.model_validate(cached)
+        except ValidationError:
+            pass
+        else:
+            mark_cache("hit")
+            return page
     try:
-        return await _fetch(url, policy())
+        page = await _fetch(url, p, http_client(p))
     except OfferFetchError as exc:
         raise ToolError(str(exc)) from exc
+    await cache.set(key, page.model_dump(mode="json"), get_settings().offer_cache_ttl_s)
+    mark_cache("miss")
+    return page
 
 
 @mcp.tool()

@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import re
+from collections import OrderedDict
 from functools import lru_cache
 from typing import Any, Protocol
 
@@ -104,6 +105,35 @@ def _build(model_id: str) -> Embedder:
 
 def get_embedder(model_id: str | None = None) -> Embedder:
     return _build(model_id or configured_embeddings_model())
+
+
+class CachedQueryEmbedder:
+    """An embedder whose *query* embeddings are kept in an in-process LRU: the same skills are searched offer
+    after offer. Document embeddings pass through (they are stored in the database anyway)."""
+
+    def __init__(self, inner: Embedder, max_entries: int = 1024) -> None:
+        self.inner = inner
+        self.model_id = inner.model_id
+        self.max_entries = max_entries
+        self.hits = self.misses = 0
+        self._cache: OrderedDict[str, Vector] = OrderedDict()
+
+    async def embed_documents(self, texts: list[str]) -> list[Vector]:
+        return await self.inner.embed_documents(texts)
+
+    async def embed_query(self, text: str) -> Vector:
+        vec = self._cache.get(text)
+        if vec is not None:
+            self._cache.move_to_end(text)
+            self.hits += 1
+            return vec
+        self.misses += 1
+        vec = await self.inner.embed_query(text)
+        vec.setflags(write=False)  # shared between callers: nobody may change it in place
+        self._cache[text] = vec
+        if len(self._cache) > self.max_entries:
+            self._cache.popitem(last=False)
+        return vec
 
 
 def cosine(a: Vector, b: Vector) -> float:

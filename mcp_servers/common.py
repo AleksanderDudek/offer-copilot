@@ -9,6 +9,7 @@ import inspect
 import logging
 import time
 from collections.abc import Callable
+from contextvars import ContextVar
 from typing import Any, ParamSpec, TypeVar
 
 import uvicorn
@@ -32,6 +33,13 @@ R = TypeVar("R")
 
 log = logging.getLogger("mcp_servers")
 
+_cache_status: ContextVar[str | None] = ContextVar("mcp_cache_status", default=None)
+
+
+def mark_cache(status: str) -> None:
+    """``hit`` / ``miss``: recorded in the log line of the tool call being handled."""
+    _cache_status.set(status)
+
 
 def request_meta() -> dict[str, Any]:
     """``_meta`` of the MCP request being handled (W3C ``traceparent`` lives there), or {} outside one."""
@@ -54,6 +62,7 @@ def logged(server: str) -> Callable[[Callable[P, R]], Callable[P, R]]:
             @functools.wraps(fn)
             async def awrapper(*args: P.args, **kwargs: P.kwargs) -> Any:
                 started = time.monotonic()
+                _cache_status.set(None)
                 with extracted_context(request_meta()), span(name, kind="tool", attributes=attrs):
                     try:
                         result = await fn(*args, **kwargs)
@@ -89,6 +98,8 @@ def _log(server: str, tool: str, started: float, exc: Exception | None) -> None:
         "ms": int((time.monotonic() - started) * 1000),
         "ok": exc is None,
     }
+    if (cache := _cache_status.get()) is not None:
+        extra["cache"] = cache
     if exc is not None:
         extra["error"] = f"{type(exc).__name__}: {exc}"[:300]
         log.warning("tool call failed", extra=safe_extra(extra))

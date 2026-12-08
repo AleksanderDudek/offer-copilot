@@ -144,3 +144,8 @@ Newest last. Each entry: what, why.
 51. **GraphQL over a WebSocket runs subscriptions only.** A WebSocket context outlives its operations, so queries
     there would bypass the per-request read charge and share DataLoader caches for the connection's lifetime;
     `Schema.stream` allows only subscriptions, `Schema.execute` (HTTP) everything else.
+52. **A golden run on the `local` profile (a 2B model) is a smoke test, not a verdict.** Four runs on the same code
+    (2026-12-08) gave identical extraction F1 (0.933) and status accuracy (0.944) but grounding 0.84–1.0 and coverage
+    0.72–0.98: the writer and judge sample differently each time, and a case with two matched requirements swings
+    coverage from 1.0 to 0.0 on one omitted keyword. A writer-side metric below threshold there is judged on a second
+    run before anyone looks for a cause; the eval gate stays on the fake and `cheap` profiles.

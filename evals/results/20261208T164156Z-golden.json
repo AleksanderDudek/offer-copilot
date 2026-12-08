@@ -1,0 +1,1118 @@
+{
+  "kind": "golden",
+  "created_at": "20261208T164156Z",
+  "meta": {
+    "profile": "local",
+    "overrides": {},
+    "retrieval_mode": "graph",
+    "models_label": "offer_extraction=qwen3.5:2b, matching=qwen3.5:2b, writing=qwen3.5:2b",
+    "judge": true,
+    "judge_model": null,
+    "only": null
+  },
+  "aggregate": {
+    "cases": 6,
+    "failed": 0,
+    "extraction_precision": 0.9722222222222222,
+    "extraction_recall": 0.8991402116402116,
+    "extraction_f1": 0.9333770520471288,
+    "status_accuracy": 0.9437830687830688,
+    "transferable_accuracy": 1.0,
+    "grounding": 0.8404742420699868,
+    "coverage": 0.9722222222222222,
+    "cost_per_run_usd": 0.0,
+    "total_cost_usd": 0.0,
+    "latency_p50_s": 102.05136147899611,
+    "latency_p95_s": 119.77472062499146
+  },
+  "results": [
+    {
+      "case_id": "jjit-senior-agentic-ai-engineer-claude",
+      "ok": true,
+      "error": null,
+      "extraction": {
+        "precision": 1.0,
+        "recall": 0.9166666666666666,
+        "f1": 0.9565217391304348
+      },
+      "status": {
+        "accuracy": 0.9166666666666666,
+        "transferable_accuracy": 1.0,
+        "rows": [
+          {
+            "skill": "Python",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "Claude API",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "LangGraph",
+            "expected": "transferable",
+            "got": "transferable",
+            "ok": true
+          },
+          {
+            "skill": "Model Context Protocol",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "RAG",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "Multi-agent systems",
+            "expected": "direct",
+            "got": null,
+            "ok": false
+          },
+          {
+            "skill": "LLM evaluation",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "Docker",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "AWS",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "Kubernetes",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "TypeScript",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "Neo4j",
+            "expected": "missing",
+            "got": "missing",
+            "ok": true
+          }
+        ]
+      },
+      "grounding": 0.7142857142857143,
+      "unsupported_claims": [
+        {
+          "claim": "Alex Kowalczyk has 8+ years of experience with typing.",
+          "supported": false,
+          "source": "typowanie"
+        },
+        {
+          "claim": "Alex Kowalczyk has 8+ years of experience with asyncio.",
+          "supported": false,
+          "source": "asyncio"
+        },
+        {
+          "claim": "Alex Kowalczyk has 8+ years of experience with packaging.",
+          "supported": false,
+          "source": "packaging"
+        },
+        {
+          "claim": "Alex Kowalczyk achieved 0.96 answer grounding on a 300-question golden set judged by an LLM-as-judge.",
+          "supported": false,
+          "source": "0,96"
+        },
+        {
+          "claim": "Alex Kowalczyk lowered infrastructure costs by 27% during the migration.",
+          "supported": false,
+          "source": "obniżyło koszty infrastruktury o 27%"
+        },
+        {
+          "claim": "Alex Kowalczyk has regular experience with Kubernetes (EKS, Helm charts).",
+          "supported": false,
+          "source": "Kubernetes — regular (EKS, Helm charts)"
+        },
+        {
+          "claim": "Alex Kowalczyk has advanced experience with AWS (ECS, EKS, Lambda, S3, RDS).",
+          "supported": false,
+          "source": "AWS — advanced (ECS, EKS, Lambda, S3, RDS)"
+        },
+        {
+          "claim": "Alex Kowalczyk has advanced experience with PostgreSQL (pgvector, full-text search, query tuning).",
+          "supported": false,
+          "source": "PostgreSQL — advanced (pgvector, full-text search, query tuning)"
+        },
+        {
+          "claim": "Alex Kowalczyk has regular experience with Redis.",
+          "supported": false,
+          "source": "Redis, Kafka — regular"
+        },
+        {
+          "claim": "Alex Kowalczyk has advanced experience with Kafka.",
+          "supported": false,
+          "source": "Kafka — regular"
+        }
+      ],
+      "coverage": 1.0,
+      "overall_score": 82,
+      "review_rounds": 2,
+      "cost_usd": 0.0,
+      "latency_s": 108.61518887500279,
+      "usage": {
+        "total": {
+          "calls": 9,
+          "input_tokens": 26220,
+          "output_tokens": 6444,
+          "cost_usd": 0.0,
+          "latency_ms": 150798
+        },
+        "by_task": {
+          "offer_extraction": {
+            "calls": 1,
+            "input_tokens": 697,
+            "output_tokens": 571,
+            "cost_usd": 0.0,
+            "latency_ms": 16857
+          },
+          "matching": {
+            "calls": 3,
+            "input_tokens": 6862,
+            "output_tokens": 1268,
+            "cost_usd": 0.0,
+            "latency_ms": 28853
+          },
+          "writing": {
+            "calls": 2,
+            "input_tokens": 7795,
+            "output_tokens": 2065,
+            "cost_usd": 0.0,
+            "latency_ms": 45128
+          },
+          "review": {
+            "calls": 2,
+            "input_tokens": 8050,
+            "output_tokens": 551,
+            "cost_usd": 0.0,
+            "latency_ms": 16082
+          },
+          "judge": {
+            "calls": 1,
+            "input_tokens": 2816,
+            "output_tokens": 1989,
+            "cost_usd": 0.0,
+            "latency_ms": 43878
+          }
+        },
+        "by_model": {
+          "ollama:qwen3.5:2b": {
+            "calls": 9,
+            "input_tokens": 26220,
+            "output_tokens": 6444,
+            "cost_usd": 0.0,
+            "latency_ms": 150798
+          }
+        }
+      }
+    },
+    {
+      "case_id": "pl-senior-python-fastapi-fintech",
+      "ok": true,
+      "error": null,
+      "extraction": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "status": {
+        "accuracy": 1.0,
+        "transferable_accuracy": null,
+        "rows": [
+          {
+            "skill": "Python",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "FastAPI",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "PostgreSQL",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "Kafka",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "Docker",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "Kubernetes",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "AWS",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "Go",
+            "expected": "missing",
+            "got": "missing",
+            "ok": true
+          },
+          {
+            "skill": "Terraform",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          }
+        ]
+      },
+      "grounding": 0.6170212765957447,
+      "unsupported_claims": [
+        {
+          "claim": "Alex Kowalczyk leads a team of four engineers at Fintera.",
+          "supported": false,
+          "source": "Leads a team of four engineers building LLM features for customer support."
+        },
+        {
+          "claim": "Support Copilot is a RAG assistant used by 120 support agents.",
+          "supported": false,
+          "source": "a RAG assistant used daily by 120 support agents."
+        },
+        {
+          "claim": "The MCP platform exposes CRM and ticketing systems to Claude-based agents.",
+          "supported": false,
+          "source": "exposes CRM and ticketing systems to Claude-based agents."
+        },
+        {
+          "claim": "Alex Kowalczyk built the Claims Document Pipeline at InsurePoint.",
+          "supported": false,
+          "source": "Built the Claims Document Pipeline processing 2 million documents a month."
+        },
+        {
+          "claim": "Alex Kowalczyk owned the Pricing API at InsurePoint.",
+          "supported": false,
+          "source": "Owned the Pricing API used by partner insurers."
+        },
+        {
+          "claim": "Alex Kowalczyk used Django and Django REST Framework at SoftHouse.",
+          "supported": false,
+          "source": "Django and Django REST Framework backends"
+        },
+        {
+          "claim": "Alex Kowalczyk is an MSc Computer Science graduate from Warsaw University of Technology.",
+          "supported": false,
+          "source": "MSc Computer Science, Warsaw University of Technology (2017). Thesis: semantic search over legal documents."
+        },
+        {
+          "claim": "Alex Kowalczyk speaks German at A2 level.",
+          "supported": false,
+          "source": "German (A2)."
+        },
+        {
+          "claim": "Alex Kowalczyk uses Redis and Kafka for event-driven architecture.",
+          "supported": false,
+          "source": "Redis, Kafka — regular"
+        },
+        {
+          "claim": "Alex Kowalczyk uses Kubernetes regular features like EKS and Helm charts.",
+          "supported": false,
+          "source": "Kubernetes — regular (EKS, Helm charts)"
+        },
+        {
+          "claim": "Alex Kowalczyk uses AWS advanced features like ECS, EKS, Lambda, S3, and RDS.",
+          "supported": false,
+          "source": "AWS — advanced (ECS, EKS, Lambda, S3, RDS)"
+        },
+        {
+          "claim": "Alex Kowalczyk is an expert in LLM and agents using Claude API and OpenAI API.",
+          "supported": false,
+          "source": "Claude API, OpenAI API — advanced (tool use, structured outputs, prompt caching)"
+        },
+        {
+          "claim": "Alex Kowalczyk is an expert in RAG using hybrid search and reranking.",
+          "supported": false,
+          "source": "RAG — advanced (hybrid search, reranking, evaluation)"
+        },
+        {
+          "claim": "Alex Kowalczyk is an expert in multi-agent systems using LangChain agents and human-in-the-loop approval.",
+          "supported": false,
+          "source": "Multi-agent systems — regular (LangChain agents, human-in-the-loop approval)"
+        },
+        {
+          "claim": "Alex Kowalczyk is an expert in prompt engineering.",
+          "supported": false,
+          "source": "Prompt engineering — advanced"
+        },
+        {
+          "claim": "The pg-eval project uses Python, PostgreSQL, pgvector, and pytest.",
+          "supported": false,
+          "source": "Stack: Python, PostgreSQL, pgvector, pytest"
+        },
+        {
+          "claim": "The MCP Tooling Platform uses Python, Model Context Protocol, Claude API, LangChain, FastAPI, Docker, Kubernetes, PostgreSQL.",
+          "supported": false,
+          "source": "Stack: Python, Model Context Protocol, Claude API, LangChain, FastAPI, Docker, Kubernetes, PostgreSQL"
+        },
+        {
+          "claim": "Alex Kowalczyk built a multi-agent triage workflow at Fintera using LangChain agents.",
+          "supported": false,
+          "source": "A multi-agent triage workflow built with LangChain agents classifies incoming tickets..."
+        },
+        {
+          "claim": "60% of tier-1 tickets are triaged automatically at Fintera.",
+          "supported": false,
+          "source": "60% of tier-1 tickets are triaged automatically..."
+        },
+        {
+          "claim": "Tool-call guardrails passed the company's security review at Fintera.",
+          "supported": false,
+          "source": "Tool-call guardrails (schema validation, allow-lists, audit log) passed the company's security review."
+        },
+        {
+          "claim": "Alex Kowalczyk cut average handling time by 32% at Fintera.",
+          "supported": false,
+          "source": "Cut average handling time by 32% across 120 support agents within three months of launch."
+        },
+        {
+          "claim": "Alex Kowalczyk raised answer grounding to 0.96 at Fintera.",
+          "supported": false,
+          "source": "Raised answer grounding to 0.96 on a 300-question golden set judged by an LLM-as-judge."
+        },
+        {
+          "claim": "Alex Kowalczyk lowered LLM cost per answer by 41% at Fintera.",
+          "supported": false,
+          "source": "Lowered LLM cost per answer by 41% with Claude prompt caching and smaller models for query rewriting."
+        },
+        {
+          "claim": "The Pricing API is used by partner insurers at InsurePoint.",
+          "supported": false,
+          "source": "Owned the Pricing API used by partner insurers."
+        },
+        {
+          "claim": "The pipeline includes OCR and document classification at InsurePoint.",
+          "supported": false,
+          "source": "ingests claim documents, runs OCR and a document classifier..."
+        },
+        {
+          "claim": "The pipeline routes claims to adjusters at InsurePoint.",
+          "supported": false,
+          "source": "extracts fields and routes claims to adjusters."
+        },
+        {
+          "claim": "Alex Kowalczyk led the migration of the Claims Document Pipeline to Kubernetes with Terraform.",
+          "supported": false,
+          "source": "Led the migration to Kubernetes (EKS) with Terraform; infrastructure cost fell by 27%."
+        },
+        {
+          "claim": "Two of the mentored engineers were promoted within a year at InsurePoint.",
+          "supported": false,
+          "source": "two of them promoted within a year."
+        },
+        {
+          "claim": "Alex Kowalczyk speaks German at A2 level.",
+          "supported": false,
+          "source": "German (A2)."
+        },
+        {
+          "claim": "Alex Kowalczyk uses Redis and Kafka for event-driven architecture.",
+          "supported": false,
+          "source": "Redis, Kafka — regular"
+        },
+        {
+          "claim": "Alex Kowalczyk uses Kubernetes regular features like EKS and Helm charts.",
+          "supported": false,
+          "source": "Kubernetes — regular (EKS, Helm charts)"
+        },
+        {
+          "claim": "Alex Kowalczyk uses AWS advanced features like ECS, EKS, Lambda, S3, and RDS.",
+          "supported": false,
+          "source": "AWS — advanced (ECS, EKS, Lambda, S3, RDS)"
+        },
+        {
+          "claim": "Alex Kowalczyk is an expert in LLM and agents using Claude API and OpenAI API.",
+          "supported": false,
+          "source": "Claude API, OpenAI API — advanced (tool use, structured outputs, prompt caching)"
+        },
+        {
+          "claim": "Alex Kowalczyk is an expert in RAG using hybrid search and reranking.",
+          "supported": false,
+          "source": "RAG — advanced (hybrid search, reranking, evaluation)"
+        },
+        {
+          "claim": "Alex Kowalczyk is an expert in multi-agent systems using LangChain agents and human-in-the-loop approval.",
+          "supported": false,
+          "source": "Multi-agent systems — regular (LangChain agents, human-in-the-loop approval)"
+        },
+        {
+          "claim": "Alex Kowalczyk is an expert in prompt engineering.",
+          "supported": false,
+          "source": "Prompt engineering — advanced"
+        }
+      ],
+      "coverage": 1.0,
+      "overall_score": 90,
+      "review_rounds": 2,
+      "cost_usd": 0.0,
+      "latency_s": 119.77472062499146,
+      "usage": {
+        "total": {
+          "calls": 9,
+          "input_tokens": 26559,
+          "output_tokens": 9584,
+          "cost_usd": 0.0,
+          "latency_ms": 238174
+        },
+        "by_task": {
+          "offer_extraction": {
+            "calls": 1,
+            "input_tokens": 620,
+            "output_tokens": 425,
+            "cost_usd": 0.0,
+            "latency_ms": 9908
+          },
+          "matching": {
+            "calls": 3,
+            "input_tokens": 6613,
+            "output_tokens": 1006,
+            "cost_usd": 0.0,
+            "latency_ms": 25517
+          },
+          "writing": {
+            "calls": 2,
+            "input_tokens": 8332,
+            "output_tokens": 1917,
+            "cost_usd": 0.0,
+            "latency_ms": 48950
+          },
+          "review": {
+            "calls": 2,
+            "input_tokens": 8086,
+            "output_tokens": 1187,
+            "cost_usd": 0.0,
+            "latency_ms": 34795
+          },
+          "judge": {
+            "calls": 1,
+            "input_tokens": 2908,
+            "output_tokens": 5049,
+            "cost_usd": 0.0,
+            "latency_ms": 119004
+          }
+        },
+        "by_model": {
+          "ollama:qwen3.5:2b": {
+            "calls": 9,
+            "input_tokens": 26559,
+            "output_tokens": 9584,
+            "cost_usd": 0.0,
+            "latency_ms": 238174
+          }
+        }
+      }
+    },
+    {
+      "case_id": "llm-platform-engineer-gcp",
+      "ok": true,
+      "error": null,
+      "extraction": {
+        "precision": 1.0,
+        "recall": 0.875,
+        "f1": 0.9333333333333333
+      },
+      "status": {
+        "accuracy": 1.0,
+        "transferable_accuracy": 1.0,
+        "rows": [
+          {
+            "skill": "Python",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "GCP",
+            "expected": "transferable",
+            "got": "transferable",
+            "ok": true
+          },
+          {
+            "skill": "Kubernetes",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "Terraform",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "LlamaIndex",
+            "expected": "transferable",
+            "got": "transferable",
+            "ok": true
+          },
+          {
+            "skill": "Qdrant",
+            "expected": "transferable",
+            "got": "transferable",
+            "ok": true
+          },
+          {
+            "skill": "MLOps",
+            "expected": "missing",
+            "got": "missing",
+            "ok": true
+          },
+          {
+            "skill": "Rust",
+            "expected": "missing",
+            "got": "missing",
+            "ok": true
+          }
+        ]
+      },
+      "grounding": 1.0,
+      "unsupported_claims": [],
+      "coverage": 0.8333333333333334,
+      "overall_score": 57,
+      "review_rounds": 2,
+      "cost_usd": 0.0,
+      "latency_s": 90.94371404100093,
+      "usage": {
+        "total": {
+          "calls": 9,
+          "input_tokens": 27108,
+          "output_tokens": 11609,
+          "cost_usd": 0.0,
+          "latency_ms": 260647
+        },
+        "by_task": {
+          "offer_extraction": {
+            "calls": 1,
+            "input_tokens": 539,
+            "output_tokens": 397,
+            "cost_usd": 0.0,
+            "latency_ms": 10045
+          },
+          "matching": {
+            "calls": 3,
+            "input_tokens": 6704,
+            "output_tokens": 1084,
+            "cost_usd": 0.0,
+            "latency_ms": 27391
+          },
+          "writing": {
+            "calls": 2,
+            "input_tokens": 8304,
+            "output_tokens": 1652,
+            "cost_usd": 0.0,
+            "latency_ms": 39381
+          },
+          "review": {
+            "calls": 2,
+            "input_tokens": 8460,
+            "output_tokens": 476,
+            "cost_usd": 0.0,
+            "latency_ms": 13536
+          },
+          "judge": {
+            "calls": 1,
+            "input_tokens": 3101,
+            "output_tokens": 8000,
+            "cost_usd": 0.0,
+            "latency_ms": 170294
+          }
+        },
+        "by_model": {
+          "ollama:qwen3.5:2b": {
+            "calls": 9,
+            "input_tokens": 27108,
+            "output_tokens": 11609,
+            "cost_usd": 0.0,
+            "latency_ms": 260647
+          }
+        }
+      }
+    },
+    {
+      "case_id": "senior-react-developer",
+      "ok": true,
+      "error": null,
+      "extraction": {
+        "precision": 1.0,
+        "recall": 0.8888888888888888,
+        "f1": 0.9411764705882353
+      },
+      "status": {
+        "accuracy": 0.8888888888888888,
+        "transferable_accuracy": null,
+        "rows": [
+          {
+            "skill": "React",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "TypeScript",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "Next.js",
+            "expected": "missing",
+            "got": "missing",
+            "ok": true
+          },
+          {
+            "skill": "GraphQL",
+            "expected": "missing",
+            "got": "missing",
+            "ok": true
+          },
+          {
+            "skill": "CSS",
+            "expected": "missing",
+            "got": null,
+            "ok": false
+          },
+          {
+            "skill": "Jest",
+            "expected": "missing",
+            "got": "missing",
+            "ok": true
+          },
+          {
+            "skill": "Playwright",
+            "expected": "missing",
+            "got": "missing",
+            "ok": true
+          },
+          {
+            "skill": "Node.js",
+            "expected": "missing",
+            "got": "missing",
+            "ok": true
+          },
+          {
+            "skill": "Storybook",
+            "expected": "missing",
+            "got": "missing",
+            "ok": true
+          }
+        ]
+      },
+      "grounding": 1.0,
+      "unsupported_claims": [],
+      "coverage": 1.0,
+      "overall_score": 16,
+      "review_rounds": 2,
+      "cost_usd": 0.0,
+      "latency_s": 110.23633808401064,
+      "usage": {
+        "total": {
+          "calls": 9,
+          "input_tokens": 24392,
+          "output_tokens": 5986,
+          "cost_usd": 0.0,
+          "latency_ms": 132688
+        },
+        "by_task": {
+          "offer_extraction": {
+            "calls": 1,
+            "input_tokens": 491,
+            "output_tokens": 502,
+            "cost_usd": 0.0,
+            "latency_ms": 10329
+          },
+          "matching": {
+            "calls": 3,
+            "input_tokens": 6055,
+            "output_tokens": 1658,
+            "cost_usd": 0.0,
+            "latency_ms": 35307
+          },
+          "writing": {
+            "calls": 2,
+            "input_tokens": 7559,
+            "output_tokens": 2125,
+            "cost_usd": 0.0,
+            "latency_ms": 45297
+          },
+          "review": {
+            "calls": 2,
+            "input_tokens": 7715,
+            "output_tokens": 642,
+            "cost_usd": 0.0,
+            "latency_ms": 18943
+          },
+          "judge": {
+            "calls": 1,
+            "input_tokens": 2572,
+            "output_tokens": 1059,
+            "cost_usd": 0.0,
+            "latency_ms": 22812
+          }
+        },
+        "by_model": {
+          "ollama:qwen3.5:2b": {
+            "calls": 9,
+            "input_tokens": 24392,
+            "output_tokens": 5986,
+            "cost_usd": 0.0,
+            "latency_ms": 132688
+          }
+        }
+      }
+    },
+    {
+      "case_id": "pl-data-engineer-kafka-spark",
+      "ok": true,
+      "error": null,
+      "extraction": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "status": {
+        "accuracy": 1.0,
+        "transferable_accuracy": null,
+        "rows": [
+          {
+            "skill": "Python",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "SQL",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "Apache Spark",
+            "expected": "missing",
+            "got": "missing",
+            "ok": true
+          },
+          {
+            "skill": "Kafka",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "Apache Airflow",
+            "expected": "missing",
+            "got": "missing",
+            "ok": true
+          },
+          {
+            "skill": "AWS",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "dbt",
+            "expected": "missing",
+            "got": "missing",
+            "ok": true
+          }
+        ]
+      },
+      "grounding": 0.7115384615384616,
+      "unsupported_claims": [
+        {
+          "claim": "Alex Kowalczyk uses Apache Kafka for event-driven architecture.",
+          "supported": false,
+          "source": "Skills > Data: Redis, Kafka — regular"
+        },
+        {
+          "claim": "Alex Kowalczyk uses AWS ECS and Lambda services.",
+          "supported": false,
+          "source": "[Skills > Infrastructure] ... AWS (ECS, EKS, Lambda, S3, RDS)"
+        },
+        {
+          "claim": "Alex Kowalczyk exposed 14 tools to Claude-based agents at Fintera.",
+          "supported": false,
+          "source": "[Projects > Project: MCP Tooling Platform] ... exposing 14 tools"
+        },
+        {
+          "claim": "Alex Kowalczyk lowered LLM cost per answer by 41% using Claude prompt caching and smaller models at Fintera.",
+          "supported": false,
+          "source": "[Projects > Project: Support Copilot] ... Lowered LLM cost per answer by 41% with Claude prompt caching and smaller models for query rewriting."
+        },
+        {
+          "claim": "Alex Kowalczyk cut average handling time by 32% across 120 support agents at Fintera.",
+          "supported": false,
+          "source": "[Projects > Project: Support Copilot] ... Cut average handling time by 32% across 120 support agents within three months of launch."
+        },
+        {
+          "claim": "Alex Kowalczyk raised answer grounding to 0.96 on a 300-question golden set at Fintera.",
+          "supported": false,
+          "source": "[Projects > Project: Support Copilot] ... Raised answer grounding to 0.96 on a 300-question golden set judged by an LLM-as-judge."
+        },
+        {
+          "claim": "Alex Kowalczyk lowered LLM cost per answer by 41% using Claude prompt caching and smaller models for query rewriting at Fintera.",
+          "supported": false,
+          "source": "[Projects > Project: Support Copilot] ... Lowered LLM cost per answer by 41% with Claude prompt caching and smaller models for query rewriting."
+        },
+        {
+          "claim": "Alex Kowalczyk cut average handling time by 32% across 120 support agents at Fintera.",
+          "supported": false,
+          "source": "[Projects > Project: Support Copilot] ... Cut average handling time by 32% across 120 support agents within three months of launch."
+        },
+        {
+          "claim": "Alex Kowalczyk raised answer grounding to 0.96 on a 300-question golden set judged by an LLM-as-judge at Fintera.",
+          "supported": false,
+          "source": "[Projects > Project: Support Copilot] ... Raised answer grounding to 0.96 on a 300-question golden set judged by an LLM-as-judge."
+        },
+        {
+          "claim": "Alex Kowalczyk uses asyncio in his Python work.",
+          "supported": false,
+          "source": "[Skills > Languages] ... Python — expert (8+ years, typing, asyncio, packaging)"
+        },
+        {
+          "claim": "Alex Kowalczyk uses Redis for event-driven processing at InsurePoint.",
+          "supported": false,
+          "source": "[Projects > Project: Claims Document Pipeline] ... Stack: Python, Django, Celery, Redis, PostgreSQL, Kafka"
+        },
+        {
+          "claim": "Alex Kowalczyk uses Kafka for event-driven processing at InsurePoint.",
+          "supported": false,
+          "source": "[Projects > Project: Claims Document Pipeline] ... Stack: Python, Django, Celery, Redis, PostgreSQL, Kafka"
+        },
+        {
+          "claim": "Alex Kowalczyk uses AWS ECS and Lambda services.",
+          "supported": false,
+          "source": "[Skills > Infrastructure] ... AWS (ECS, EKS, Lambda, S3, RDS)"
+        },
+        {
+          "claim": "Alex Kowalczyk uses Celery for event-driven processing at InsurePoint.",
+          "supported": false,
+          "source": "[Projects > Project: Claims Document Pipeline] ... Stack: Python, Django, Celery, Redis, PostgreSQL, Kafka"
+        },
+        {
+          "claim": "Alex Kowalczyk uses Pydantic for API design at InsurePoint.",
+          "supported": false,
+          "source": "[Skills > Backend] ... FastAPI, Django, Celery, Pydantic — expert / advanced"
+        }
+      ],
+      "coverage": 1.0,
+      "overall_score": 59,
+      "review_rounds": 2,
+      "cost_usd": 0.0,
+      "latency_s": 87.99558633400011,
+      "usage": {
+        "total": {
+          "calls": 9,
+          "input_tokens": 24515,
+          "output_tokens": 7281,
+          "cost_usd": 0.0,
+          "latency_ms": 155938
+        },
+        "by_task": {
+          "offer_extraction": {
+            "calls": 1,
+            "input_tokens": 560,
+            "output_tokens": 382,
+            "cost_usd": 0.0,
+            "latency_ms": 7877
+          },
+          "matching": {
+            "calls": 3,
+            "input_tokens": 6370,
+            "output_tokens": 907,
+            "cost_usd": 0.0,
+            "latency_ms": 21650
+          },
+          "writing": {
+            "calls": 2,
+            "input_tokens": 7531,
+            "output_tokens": 1683,
+            "cost_usd": 0.0,
+            "latency_ms": 36682
+          },
+          "review": {
+            "calls": 2,
+            "input_tokens": 7355,
+            "output_tokens": 874,
+            "cost_usd": 0.0,
+            "latency_ms": 21506
+          },
+          "judge": {
+            "calls": 1,
+            "input_tokens": 2699,
+            "output_tokens": 3435,
+            "cost_usd": 0.0,
+            "latency_ms": 68223
+          }
+        },
+        "by_model": {
+          "ollama:qwen3.5:2b": {
+            "calls": 9,
+            "input_tokens": 24515,
+            "output_tokens": 7281,
+            "cost_usd": 0.0,
+            "latency_ms": 155938
+          }
+        }
+      }
+    },
+    {
+      "case_id": "ai-engineer-multi-agent-azure",
+      "ok": true,
+      "error": null,
+      "extraction": {
+        "precision": 0.8333333333333334,
+        "recall": 0.7142857142857143,
+        "f1": 0.7692307692307692
+      },
+      "status": {
+        "accuracy": 0.8571428571428571,
+        "transferable_accuracy": 1.0,
+        "rows": [
+          {
+            "skill": "Python",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "LangGraph",
+            "expected": "transferable",
+            "got": "transferable",
+            "ok": true
+          },
+          {
+            "skill": "Azure",
+            "expected": "transferable",
+            "got": "transferable",
+            "ok": true
+          },
+          {
+            "skill": "Pinecone",
+            "expected": "transferable",
+            "got": "transferable",
+            "ok": true
+          },
+          {
+            "skill": "Prompt engineering",
+            "expected": "direct",
+            "got": null,
+            "ok": false
+          },
+          {
+            "skill": "FastAPI",
+            "expected": "direct",
+            "got": "direct",
+            "ok": true
+          },
+          {
+            "skill": "CrewAI",
+            "expected": "transferable",
+            "got": "transferable",
+            "ok": true
+          }
+        ]
+      },
+      "grounding": 1.0,
+      "unsupported_claims": [],
+      "coverage": 1.0,
+      "overall_score": 62,
+      "review_rounds": 2,
+      "cost_usd": 0.0,
+      "latency_s": 95.48753408298944,
+      "usage": {
+        "total": {
+          "calls": 9,
+          "input_tokens": 26381,
+          "output_tokens": 7348,
+          "cost_usd": 0.0,
+          "latency_ms": 158637
+        },
+        "by_task": {
+          "offer_extraction": {
+            "calls": 1,
+            "input_tokens": 517,
+            "output_tokens": 351,
+            "cost_usd": 0.0,
+            "latency_ms": 7328
+          },
+          "matching": {
+            "calls": 3,
+            "input_tokens": 6397,
+            "output_tokens": 981,
+            "cost_usd": 0.0,
+            "latency_ms": 23092
+          },
+          "writing": {
+            "calls": 2,
+            "input_tokens": 8130,
+            "output_tokens": 2125,
+            "cost_usd": 0.0,
+            "latency_ms": 46188
+          },
+          "review": {
+            "calls": 2,
+            "input_tokens": 8371,
+            "output_tokens": 729,
+            "cost_usd": 0.0,
+            "latency_ms": 18634
+          },
+          "judge": {
+            "calls": 1,
+            "input_tokens": 2966,
+            "output_tokens": 3162,
+            "cost_usd": 0.0,
+            "latency_ms": 63395
+          }
+        },
+        "by_model": {
+          "ollama:qwen3.5:2b": {
+            "calls": 9,
+            "input_tokens": 26381,
+            "output_tokens": 7348,
+            "cost_usd": 0.0,
+            "latency_ms": 158637
+          }
+        }
+      }
+    }
+  ]
+}

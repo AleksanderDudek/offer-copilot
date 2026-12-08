@@ -149,3 +149,16 @@ Newest last. Each entry: what, why.
     0.72–0.98: the writer and judge sample differently each time, and a case with two matched requirements swings
     coverage from 1.0 to 0.0 on one omitted keyword. A writer-side metric below threshold there is judged on a second
     run before anyone looks for a cause; the eval gate stays on the fake and `cheap` profiles.
+53. **The web export's CSP allows inline scripts by hash, computed when a page is first served.** A Next.js static
+    export ships each page with inline `self.__next_f.push(...)` scripts, so `script-src 'self'` alone breaks it and a
+    nonce needs a server render. `app/api/web.py` hashes each page's inline scripts once (cached by path and mtime)
+    and sends `script-src 'self' 'sha256-…'`; `style-src` keeps `'unsafe-inline'` for React style attributes, which
+    cannot run code or send data. A build placed after start-up needs a restart (the mount is decided once).
+54. **Local mode trusts a request only if `Host` and every `X-Forwarded-Host` name this machine.** The Next.js dev
+    proxy sets `Host` to the API's own address (`changeOrigin`) and passes the browser's in `X-Forwarded-Host`;
+    checking `Host` alone let another site's page reach a local API through `pnpm dev` (DNS rebinding). Production
+    behind a real proxy uses `API_KEYS`, where this check does not apply.
+55. **Third-party GitHub Actions are pinned to a commit SHA, GitHub's own (`actions/*`) to a major tag.** A tag can be
+    moved by its owner; a SHA cannot. Dependabot (`.github/dependabot.yml`) proposes the bumps with the version in a
+    comment; `tests/unit/test_workflows.py` fails on an unpinned third-party action or a job without explicit
+    token permissions.

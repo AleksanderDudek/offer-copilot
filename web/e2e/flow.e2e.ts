@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 import { startRun, waitForApproval } from "./helpers";
 
 // specs/011 AC10: paste text → approval with an edit → done → the entry in the tracker; quick check → write.
@@ -16,11 +16,19 @@ test("paste an offer, edit the message, approve, find it in the tracker", async 
   await expect(match.getByText("LangGraph", { exact: true })).toBeVisible();
   await expect(match.getByText(/transferable/i).first()).toBeVisible();
 
-  const message = page.getByLabel("Message to the recruiter");
-  await message.fill("My own words: I build RAG and MCP systems in Python.");
+  const edited = "My own words: I build RAG and MCP systems in Python.";
+  await page.getByLabel("Message to the recruiter").fill(edited);
   await page.getByRole("button", { name: /Approve with my edits/ }).click();
 
   await expect(page.getByText("Saved to your applications.")).toBeVisible();
+  // what was saved is the edited message, not the draft the model wrote
+  const runId = new URL(page.url()).searchParams.get("id");
+  const saved = await page.request.get("/applications");
+  expect(saved.ok()).toBe(true);
+  const entry = ((await saved.json()) as { run_id: string; recruiter_message: string }[]).find(
+    (a) => a.run_id === runId,
+  );
+  expect(entry?.recruiter_message).toBe(edited);
   await expect(page).not.toHaveTitle(/^● /);
   await page.getByRole("link", { name: /Open the tracker/ }).first().click();
 

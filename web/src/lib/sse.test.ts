@@ -75,6 +75,14 @@ describe("followRun", () => {
     expect(sleeps).toEqual([1000, 2000]);
   });
 
+  it("a replayed resting event does not end the follow when the run went on after it", async () => {
+    const replay = frame("awaiting_approval", { seq: 5 }, 5) + frame("node_started", { seq: 6, node: "writer" }, 6);
+    const fetchImpl = vi.fn(async () => sse([replay]));
+    const stillRunning = vi.fn(async () => false);
+    await followRun("r1", { onEvent: () => {}, stillRunning, fetchImpl: fetchImpl as unknown as typeof fetch });
+    expect(stillRunning).toHaveBeenCalledTimes(1); // asked, instead of trusting the old awaiting_approval
+  });
+
   it("stops when the stream ends and the run no longer runs", async () => {
     const fetchImpl = vi.fn(async () => sse([": ping\n\n"]));
     const stillRunning = vi.fn(async () => false);

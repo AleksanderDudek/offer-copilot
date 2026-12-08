@@ -87,10 +87,13 @@ export async function followRun(runId: string, opts: FollowOptions): Promise<num
         buffer = parsed.rest;
         for (const frame of parsed.frames) {
           const data = safeJson(frame.data);
-          if (typeof data.seq === "number") after = Math.max(after, data.seq);
           failures = 0;
           opts.onEvent(frame.event, data);
-          if (REST_EVENTS.has(frame.event)) rested = true;
+          if (typeof data.seq === "number") {
+            after = Math.max(after, data.seq);
+            // at rest only if the LAST stored event is a resting one: a replay of a resumed run passes old ones
+            rested = REST_EVENTS.has(frame.event);
+          }
         }
       }
     } catch (err) {

@@ -6,9 +6,9 @@ from __future__ import annotations
 from fastapi import APIRouter
 
 from app.api.routes import admin, applications, metrics, profile, runs, system, uploads
-from app.api.routes.system import STATIC, knowledge_base_health, web_index
+from app.api.routes.system import STATIC, knowledge_base_health
 
-__all__ = ["STATIC", "knowledge_base_health", "router", "web_index"]
+__all__ = ["STATIC", "knowledge_base_health", "router"]
 
 router = APIRouter()
 for module_router in (

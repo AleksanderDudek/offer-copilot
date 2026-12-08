@@ -31,9 +31,11 @@ COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev --no-install-project
 COPY . .
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev
-COPY --from=web /web/out /app/web/out
 
 RUN useradd --create-home --uid 1000 app && mkdir -p /models /app/data/profile /app/data/uploads && chown -R app /models /app
+# The web UI is copied after the chown: root-owned and read-only to the app, so a compromised process cannot
+# rewrite the pages (and their CSP hashes) it serves.
+COPY --from=web --chown=root:root /web/out /app/web/out
 USER app
 
 EXPOSE 8000

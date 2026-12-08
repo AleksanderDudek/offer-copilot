@@ -32,7 +32,7 @@ export function DraftEditor({
   const [feedback, setFeedback] = useState("");
   const [asking, setAsking] = useState(false);
   const [confirmReject, setConfirmReject] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"" | "done" | "select">("");
   const waiting = run.status === "awaiting_approval";
   const left = run.awaiting?.revisions_left;
   const words = countWords(message);
@@ -180,11 +180,21 @@ export function DraftEditor({
             type="button"
             className="btn"
             onClick={async () => {
-              await navigator.clipboard.writeText(message);
-              setCopied(true);
+              try {
+                await navigator.clipboard.writeText(message);
+                setCopied("done");
+              } catch {
+                // no clipboard API (plain http on another host) or permission refused: select it for Ctrl+C
+                const box = document.getElementById("msg-edit");
+                if (box instanceof HTMLTextAreaElement) {
+                  box.focus();
+                  box.select();
+                }
+                setCopied("select");
+              }
             }}
           >
-            {copied ? "✓ Copied" : "Copy the message"}
+            {copied === "done" ? "✓ Copied" : copied === "select" ? "Selected: press Ctrl+C" : "Copy the message"}
           </button>
           <button type="button" className="btn" onClick={onDownload}>
             Download the CV (.md)

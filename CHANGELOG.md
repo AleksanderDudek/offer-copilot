@@ -443,3 +443,19 @@ Stages follow `docs/spec.md` §12. Decisions that go beyond the spec are in `doc
   check → write, axe on every page.
 - **Delivery:** a `node:24` stage in the `Dockerfile` builds the export into the image; CI job `web` (lint, types,
   unit, API types, build, Playwright with Postgres) and `export_openapi.py --check` in `lint`.
+- **After review** (code and security reviews):
+  - Local mode checks every `X-Forwarded-Host` as well as `Host`: the dev proxy rewrites `Host` to the API's own, so
+    a page on another site could reach a local API through `pnpm dev`; the dev server now listens on 127.0.0.1 only.
+  - Every page gets a Content-Security-Policy with the sha256 of each inline script it shipped with
+    (`app/api/web.py`); `connect-src 'self'`. Playwright fails a test on any CSP report or uncaught error.
+  - A miss under an API path is the API's JSON 404, not the UI's 404 page; the export is chosen once at start-up, so
+    `/` and the other pages never disagree.
+  - Events: a replayed `awaiting_*` frame no longer ends a resumed stream early; the run page ignores late
+    answers from an older refresh and from an unmounted page; the live draft shows only while the writer runs.
+  - Copy falls back to selecting the text when the clipboard is refused; printing shows the CV alone.
+  - `scripts/e2e_server.py` drops only a local database ending in `_e2e` (`--force` for another host) and unsets
+    provider keys, tracing and Redis settings before it starts.
+  - CI: read-only token by default, third-party actions pinned to a commit (Dependabot proposes bumps); the image's
+    web export is root-owned; `.dockerignore` excludes `.env` files at any depth.
+  - `tests/integration/test_ui_contract.py` reads `web/src/lib/types.ts` and checks that the API sends every field
+    the UI declares; `Markdown.test.tsx` checks that HTML, script links and images never render.

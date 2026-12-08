@@ -1,7 +1,8 @@
 // Response shapes of the endpoints that answer a plain JSON object (their OpenAPI schema is
 // `additionalProperties: true`, so `pnpm gen:api` gives only request types for them). They mirror
 // app/services/runs.py (`get`, `list`), app/models/schemas.py, app/api/routes/system.py and the GraphQL types in
-// app/graphql/types.py; the run page test (web/e2e) catches a drift.
+// app/graphql/types.py. tests/integration/test_ui_contract.py reads these interfaces and checks that the API sends
+// every field declared without `?`: change both sides together.
 
 export type RunStatus =
   | "running"

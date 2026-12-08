@@ -932,21 +932,26 @@ dialog::backdrop {
   display: none;
 }
 @media print {
+  /* Only the CV: every branch that does not contain it is removed (display: none takes no room, so no blank
+     pages), and its ancestors lose their layout and decoration. */
   body {
     background: #fff;
     font-size: 11pt;
   }
-  body * {
-    visibility: hidden;
+  *:has(.print-cv) > *:not(.print-cv):not(:has(.print-cv)) {
+    display: none !important;
   }
-  .print-cv,
-  .print-cv * {
-    visibility: visible;
+  *:has(.print-cv) {
+    display: block !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    background: none !important;
+    max-width: none !important;
+    position: static !important;
   }
   .print-cv {
-    position: absolute;
-    inset: 0 auto auto 0;
-    width: 100%;
     border: none;
     max-height: none;
     overflow: visible;

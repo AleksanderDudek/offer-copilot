@@ -122,6 +122,7 @@ class LocalAuthenticator:
       local origin and ``Sec-Fetch-Site`` must not be ``cross-site``/``same-site`` when the browser sends them.
     - Behind a proxy every request looks local, so forwarded client addresses must be local too and ``Via``
       (a proxy says it is one) ends local mode: put API keys in front of anything that is exposed.
+    - A forwarded Host (``X-Forwarded-Host``, set by the Next.js dev proxy) must be a local name as well.
     """
 
     def __init__(
@@ -166,13 +167,15 @@ class LocalAuthenticator:
             raise AuthError(403, refuse_remote)
         if conn.headers.get("via") or not all(self._local_ip(a) for a in self._forwarded_for(conn)):
             raise AuthError(403, refuse_remote)
-        host = host_name(conn.headers.get("host", ""))
-        if host not in self.hosts:
-            raise AuthError(
-                403,
-                f"unexpected Host {host!r}: local mode answers only {', '.join(sorted(self.hosts))} "
-                "(DNS-rebinding protection); add the name to LOCAL_HOSTS or set API_KEYS",
-            )
+        # A local proxy (e.g. `pnpm dev`) rewrites Host and passes the browser's as X-Forwarded-Host: check both.
+        forwarded = [p for v in conn.headers.getlist("x-forwarded-host") for p in v.split(",") if p.strip()]
+        for host in [host_name(conn.headers.get("host", ""))] + [host_name(p) for p in forwarded]:
+            if host not in self.hosts:
+                raise AuthError(
+                    403,
+                    f"unexpected Host {host!r}: local mode answers only {', '.join(sorted(self.hosts))} "
+                    "(DNS-rebinding protection); add the name to LOCAL_HOSTS or set API_KEYS",
+                )
         # A WebSocket handshake is a GET, but it opens a two-way channel a page on another site could use to read
         # a run's events (cross-site WebSocket hijacking): it needs the same-origin check like a change does.
         if conn.scope["type"] == "websocket" or conn.scope.get("method", "GET") not in SAFE_METHODS:

@@ -30,7 +30,8 @@ from app.api.bodylimit import BodyLimit
 from app.api.errors import install_error_handlers
 from app.api.headers import SecurityHeaders
 from app.api.ratelimit import Limiter, MemoryLimiter, RedisLimiter
-from app.api.routes import STATIC, router, web_index
+from app.api.routes import STATIC, router
+from app.api.web import web_files
 from app.config import Settings, get_settings
 from app.db import apply_migrations, create_pool
 from app.graph.builder import build_graph
@@ -145,8 +146,13 @@ def create_app(settings: Settings | None = None, overrides: Overrides | None = N
     app.include_router(router)
     app.include_router(graphql_router(settings, app.state.authenticator))
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
-    if web_index(settings):  # last: every API route above wins; page names never equal an API path (ADR 0009)
-        app.mount("/", StaticFiles(directory=settings.web_dir, html=True), name="web")
+    app.state.web = web_files(
+        settings.web_dir
+    )  # decided once: "/" and the mount agree for the app's lifetime
+    if (
+        app.state.web is not None
+    ):  # last: every API route above wins; page names never equal an API path (ADR 0009)
+        app.mount("/", app.state.web, name="web")
     return app
 
 

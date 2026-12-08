@@ -266,6 +266,26 @@ def test_local_mode_behind_a_proxy(headers: dict[str, str], ok: bool) -> None:
             LOCAL.authenticate(request(headers))
 
 
+@pytest.mark.parametrize(
+    ("forwarded_host", "ok"),
+    [
+        ("localhost:3000", True),  # `pnpm dev` on this machine
+        ("127.0.0.1:3000", True),
+        ("evil.example:3000", False),  # DNS rebinding through the dev proxy (it rewrites Host)
+        ("192.168.1.20:3000", False),  # another machine on the LAN reaching the dev server
+        ("localhost:3000, evil.example", False),
+    ],
+)
+def test_local_mode_checks_the_host_a_proxy_forwards(forwarded_host: str, ok: bool) -> None:
+    """Next's dev proxy sends Host 127.0.0.1:8000 and the browser's Host as X-Forwarded-Host (spec 011 review)."""
+    conn = request({"X-Forwarded-Host": forwarded_host}, host="127.0.0.1:8000")
+    if ok:
+        LOCAL.authenticate(conn)
+    else:
+        with pytest.raises(AuthError, match="Host"):
+            LOCAL.authenticate(conn)
+
+
 async def test_limiter_count_does_not_add_a_hit() -> None:
     lim = MemoryLimiter(Clock())
     assert await lim.count("authfail:1.2.3.4") == 0

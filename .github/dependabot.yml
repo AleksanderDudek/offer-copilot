@@ -1,0 +1,11 @@
+# Third-party actions are pinned to a commit (a moved tag cannot change what runs); Dependabot proposes the bumps
+# and keeps the version comment next to each pin up to date.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]

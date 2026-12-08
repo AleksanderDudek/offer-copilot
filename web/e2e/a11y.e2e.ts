@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./fixtures";
 import { OFFER } from "./helpers";
 
 // specs/011 AC9: an automated axe check of the main pages finds no serious or critical violations.

@@ -58,13 +58,19 @@ function RunScreen({ id }: { id: string }) {
   const following = useRef<AbortController | null>(null);
   const seq = useRef(0);
   const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mounted = useRef(false);
+  const latest = useRef(0); // only the newest GET /runs/{id} may set the run: answers can arrive out of order
 
   const refresh = useCallback(async () => {
+    const n = ++latest.current;
     try {
-      setRun(await api.run(id));
-      setError(null);
+      const r = await api.run(id);
+      if (n === latest.current && mounted.current) {
+        setRun(r);
+        setError(null);
+      }
     } catch (err) {
-      setError(errorText(err));
+      if (n === latest.current && mounted.current) setError(errorText(err));
     }
   }, [id]);
 
@@ -102,14 +108,16 @@ function RunScreen({ id }: { id: string }) {
   );
 
   useEffect(() => {
-    let live = true;
+    mounted.current = true;
+    const n = ++latest.current;
+    const current = () => mounted.current && n === latest.current;
     api.run(id).then(
-      (r) => live && setRun(r),
-      (err: unknown) => live && setError(errorText(err)),
+      (r) => current() && setRun(r),
+      (err: unknown) => current() && setError(errorText(err)),
     );
     follow(0); // replays what happened, then follows until the run rests
     return () => {
-      live = false;
+      mounted.current = false;
       following.current?.abort();
       if (refreshTimer.current) clearTimeout(refreshTimer.current);
     };
@@ -123,9 +131,13 @@ function RunScreen({ id }: { id: string }) {
     const base = document.title.replace(WAITING_PREFIX, "");
     document.title = waiting ? WAITING_PREFIX + base : base;
     if (waiting && previous.current === "running" && "Notification" in window && Notification.permission === "granted") {
-      new Notification("Offer Copilot", {
-        body: status === "awaiting_triage" ? "Quick check done: write the application?" : "The draft is ready for your approval.",
-      });
+      try {
+        new Notification("Offer Copilot", {
+          body: status === "awaiting_triage" ? "Quick check done: write the application?" : "The draft is ready for your approval.",
+        });
+      } catch {
+        /* Android Chrome: only a service worker may notify; the tab title still says it */
+      }
     }
     previous.current = status;
   }, [waiting, status]);
@@ -139,6 +151,7 @@ function RunScreen({ id }: { id: string }) {
     setBusy(true);
     try {
       await api.resume(id, body);
+      if (!mounted.current) return; // left the page meanwhile: start no stream
       setNotice(said);
       setRun((r) => (r ? { ...r, status: "running", error: null } : r));
       follow(seq.current);
@@ -160,6 +173,7 @@ function RunScreen({ id }: { id: string }) {
     setBusy(true);
     try {
       await api.retry(id);
+      if (!mounted.current) return;
       setRun((r) => (r ? { ...r, status: "running", error: null } : r));
       follow(seq.current);
     } catch (err) {
@@ -196,7 +210,8 @@ function RunScreen({ id }: { id: string }) {
   const cost = atRest ? Math.max(run.usage.total.cost_usd, view.cost) : view.cost;
   const calls = atRest ? Math.max(run.usage.total.calls, view.calls) : view.calls;
   const trace = safeHref(run.trace_url);
-  const live = run.status === "running" && view.live.key !== null;
+  // the streamed draft only while the writer writes: after a resume the old round's text is not "being written"
+  const live = run.status === "running" && view.steps.writer?.state === "running" && view.live.key !== null;
 
   return (
     <div>

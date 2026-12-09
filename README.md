@@ -32,10 +32,12 @@ versus **81 %** with plain hybrid RAG — and **100 % vs 0 %** on transferable s
 
 ```mermaid
 flowchart LR
-  UI[Web UI / CLI] -->|REST + SSE| API[FastAPI]
+  UI[Web UI] -->|REST + SSE| API[FastAPI]
   API --> G
+  CLI[CLI: run_offer.py] -->|in process| G
   subgraph G[LangGraph]
     S[supervisor] --> A[offer_analyst] --> M[profile_matcher] --> W[writer] --> R[reviewer]
+    M -- "quick check" --> Q[triage ⏸] -- "write" --> W
     R -- "issues, < 2 rounds" --> W
     R --> H[human_approval ⏸]
     H -- "request changes" --> W
@@ -55,10 +57,11 @@ flowchart LR
 | **profile_matcher** | `graph_search` per requirement in parallel; a bounded tool-calling research loop only for requirements with no evidence; one structured assessment. A verdict without cited evidence is downgraded. |
 | **writer** | CV (markdown) + ≤120-word message in the offer's language, from the base CV and evidence only. |
 | **reviewer** | Deterministic checks (length, language, coverage, claiming missing skills) + LLM grounding review; failed drafts go back to the writer (max 2 rounds). |
+| **triage** | Quick check only: stops after matching (`awaiting_triage`) until you decide whether a draft is worth writing. |
 | **human_approval** | `interrupt()` — approve (with your edits), reject, or request changes with feedback. Saves to the tracker via MCP. |
 
-Agents reach data and the network **only through MCP tools**; no code creates a model client except the router.
-A test that reads the graph's imports enforces both for the agents. The reusable parts — the model layer, the MCP gateway,
+Agents reach data and the network **only through MCP tools**; no code creates a model client except the router. A test
+that reads the graph's imports enforces both for the agents. The reusable parts — the model layer, the MCP gateway,
 context budgeting and isolation, tracing and the SDLC metrics — live in [`agentkit/`](agentkit/), which imports
 nothing from the application (ADR 0005). Architectural decisions are ADRs in [`docs/adr/`](docs/adr/README.md),
 smaller ones are in [`docs/DECISIONS.md`](docs/DECISIONS.md); the specification (Polish) is
@@ -77,8 +80,9 @@ Without any API key: `MODEL_PROFILE=local` in `.env`, then `docker compose --pro
 `docker compose exec ollama ollama pull qwen3.5:2b` (or point `OLLAMA_BASE_URL` at an Ollama on the host:
 `http://host.docker.internal:11434`). Local models are slow and much weaker, but the whole pipeline runs offline.
 
-The demo profile (a fictional engineer) lives in `data/profile.example/`. Put your own `*.md` files in
-`data/profile/` (git-ignored, mounted read-only) and rebuild: `docker compose run --rm bootstrap`.
+The demo profile (a fictional engineer) lives in `data/profile.example/`. Upload your own CV, project list or notes
+in the app, or put MD/TXT/PDF/DOCX files in `data/profile/` (git-ignored; only the API writes there) and rebuild:
+`docker compose run --rm bootstrap`.
 
 ## Local development
 
@@ -92,9 +96,12 @@ uv run uvicorn app.main:app_factory --factory --reload
 uv run python scripts/run_offer.py https://justjoin.it/job-offer/... [--profile local] [--approve]
 ```
 
-Quality gates: `uv run ruff check . && uv run ruff format --check . && uv run mypy agentkit app kg retrieval mcp_servers && uv run pytest`
-(unit tests need no keys — models are faked through the same router; integration tests use the compose Postgres
-and spawn the real MCP servers). `uv run pytest -m live` calls real models and needs keys.
+Quality gates (unit tests need no keys — models are faked through the same router; integration tests use the compose
+Postgres and spawn the real MCP servers; `uv run pytest -m live` calls real models and needs keys):
+
+```bash
+uv run ruff check . && uv run ruff format --check . && uv run mypy agentkit app kg retrieval mcp_servers && uv run pytest
+```
 
 ## Web UI
 
@@ -103,7 +110,7 @@ ADR 0009). Without a build, `/` serves the older bundled page.
 
 ```bash
 cd web && pnpm install
-pnpm dev                 # http://localhost:3000, API calls proxied to http://127.0.0.1:8000 (API_ORIGIN)
+pnpm dev                 # http://127.0.0.1:3000, API calls proxied to http://127.0.0.1:8000 (API_ORIGIN)
 pnpm build               # web/out, served by the API at http://127.0.0.1:8000 (WEB_DIR)
 ```
 
@@ -156,8 +163,9 @@ tasks:
               fallbacks: ["anthropic:claude-opus-5-5"] }
 ```
 
-- **Layering:** `tasks` → `profiles[MODEL_PROFILE]` (`cheap`, `quality`, `local`) → env `MODEL__MATCHING=…` →
-  per-run `model_overrides` (API or the UI's *Advanced* panel). `a:x|b:y` gives an override its own fallback.
+- **Layering:** `tasks` → `profiles[MODEL_PROFILE]` (`cheap`, `quality`, `fast`, `local`, `azure`) → env
+  `MODEL__MATCHING=…` → per-run `model_overrides` (API or the UI's *Advanced* panel). `a:x|b:y` gives an override
+  its own fallback.
 - **Capabilities** are checked at startup: a task's `requires` must be met by its model *and* every fallback.
   `temperature`/`effort` are sent only to models that accept them (Claude 5.5 rejects `temperature`).
 - **Fallbacks** on 429/5xx/timeouts/refusals/missing keys/unparseable output; every paid attempt is a `UsageRecord`
@@ -183,7 +191,8 @@ tasks:
 Every run is a trace: a span per graph node, the tool and model calls under it, tokens, cost, latency and the
 prompt name and version of each generation (OpenTelemetry, ADR 0008). Traces go to Langfuse
 (`docker compose -f deploy/observability/langfuse.compose.yml up -d` for a local one) or to any OTLP backend
-(`docker compose --profile observability up -d` starts Jaeger). A guardrail's action shows as a span event with the
+(`docker compose --profile observability up -d` starts Jaeger; set `TRACING_EXPORTER=otlp` and the OTLP endpoint as
+in the observability guide). A guardrail's action shows as a span event with the
 rule and a masked value, never the raw contact data. With Langfuse, each decision on a draft becomes a score on its
 trace. Setup and what was verified:
 [`docs/observability.md`](docs/observability.md).
@@ -196,8 +205,8 @@ trace. Setup and what was verified:
 | `evals/rag_ablation.py` | GraphRAG vs plain hybrid RAG — retrieval-only (free, no LLM) or the full pipeline. |
 | `evals/model_matrix.py` | One task across several models. |
 | `evals/injection_eval.py` | Prompt-injection set (35 cases, several languages and techniques): recall, false positives, canary survival — heuristics alone (free) or through the real pipeline. |
-| `evals/chunking_experiment.py` | Chunking strategies against retrieval queries (free, hash embeddings). |
-| `evals/gate.py` | The newest results against `evals/baseline/*.json`. A PR runs the three-case smoke subset on the `cheap` profile (`golden-smoke.json`); the full set runs nightly (`.github/workflows/evals.yml`, with the keyless evals and a load smoke). |
+| `evals/chunking_experiment.py` | Chunking strategies against retrieval queries (free; fastembed by default, `--embeddings hash:256` as in CI). |
+| `evals/gate.py` | The newest results against `evals/baseline/*.json`. On a pull request that touches prompts, configuration, the graph, guardrails, agentkit, retrieval or evals, the keyless checks always run; with the `ANTHROPIC_API_KEY` secret it also runs the three-case smoke subset on the `cheap` profile (`golden-smoke.json`). The full set runs nightly with the key (`.github/workflows/evals.yml`, with the keyless evals and a load smoke). |
 
 Results accumulate in `evals/results/*.json`; [`evals/report.md`](evals/report.md) is regenerated each time.
 Current state: see [Status](#status).
@@ -209,7 +218,7 @@ Current state: see [Status](#status).
   (`uv run python scripts/cost_model.py --help`).
 - **Load tests** — [`docs/reports/load-test.md`](docs/reports/load-test.md): k6 scenarios in `loadtest/` (parallel
   runs, GraphQL reads, SSE replays) against the real API on fake models with a set latency:
-  `LOAD_API_KEY=... uv run python scripts/e2e_server.py --load`, then `loadtest/run.sh runs 10 60s`. One API
+  `export LOAD_API_KEY=...`, `uv run python scripts/e2e_server.py --load`, then `loadtest/run.sh runs 10 60s`. One API
   process carries about 0.8 runs/s with 2 s model calls (the 8 model slots bind first), and every SLO holds in that
   production-like pass; with 0.2 s calls and the slots lifted it tops out at about 15 runs/s on one core. Run one API
   replica per database for now (finding F1 in the report).
@@ -231,11 +240,11 @@ make helm-check  # lint, render, kubeconform, chart tests
 make tf-check    # Terraform fmt/validate/test with mock providers, tflint
 ```
 
-`deploy/terraform/gcp` builds staging on GKE Autopilot with Cloud SQL, Secret Manager, Artifact Registry, GCS
-buckets, Cloud Armor, and an identity per workload. `.github/workflows/deploy.yml` checks the chart and the module
-on every pull request and runs kind when the cluster's contents change. A push to `main` deploys to staging without
-a stored key (Workload Identity Federation). The GKE path is checked offline; it has not been applied to a real
-project from this repository.
+`deploy/terraform/gcp` builds staging on GKE Autopilot with Cloud SQL, Secret Manager, Artifact Registry, GCS buckets,
+Cloud Armor, and an identity per workload. `.github/workflows/deploy.yml` checks the chart and the module on every
+pull request and runs kind when the cluster's contents change. Once the repository variables for a GCP project are
+set, a push to `main` deploys to staging without a stored key (Workload Identity Federation). The GKE path is checked
+offline; it has not been applied to a real project from this repository.
 
 ### On Azure
 
@@ -261,9 +270,9 @@ OpenAPI: `http://localhost:8000/docs`. Errors are `{"detail": "<one sentence say
 | | |
 |---|---|
 | `POST /uploads` | Multipart `file` (PDF, DOCX, MD, TXT, saved HTML; ≤ `UPLOAD_MAX_BYTES`) → `{file_ref, filename, size_bytes, sha256}`; the same bytes return the same `file_ref` |
-| `POST /runs` | `{input \| file_ref, mode: full\|quick, model_profile?, model_overrides?, options: {retrieval_mode}}` → `{run_id}`; *quick* stops after matching (`awaiting_triage`) |
+| `POST /runs` | `{input \| file_ref, mode: full\|quick, model_profile?, model_overrides?, options: {retrieval_mode, research, auto_approve}}` → `{run_id}`; *quick* stops after matching (`awaiting_triage`) |
 | `POST /runs/estimate` | `{mode, model_profile?, model_overrides?}` → expected cost (low / expected / high) and time per task, from recent runs or `config/cost_model.yaml` |
-| `GET /runs/{id}/events` | SSE: `node_started/finished` (time, cost), `tool_called`, `llm_called` (task, provider, model, tokens, cost), `llm_fallback`, `draft_delta` (the draft while the writer writes it: `{revision, attempt, text}`), `awaiting_triage`, `awaiting_approval`, `done`, `error`. Replayable with `?after=<seq>` or `Last-Event-ID`; `draft_delta` is live-only (no id, never stored or replayed). |
+| `GET /runs/{id}/events` | SSE: `node_started/finished` (time, cost), `tool_called`, `llm_called` (task, provider, model, tokens, cost), `llm_fallback`, `guardrail_triggered`, `draft_delta` (the draft while the writer writes it: `{revision, attempt, text}`), `awaiting_triage`, `awaiting_approval`, `done`, `error`. Replayable with `?after=<seq>` or `Last-Event-ID`; `draft_delta` is live-only (no id, never stored or replayed). |
 | `GET /runs/{id}` | State: offer, match report, evidence, draft, review, cost per task and model |
 | `POST /runs/{id}/resume` | approval: `{action: approve\|reject\|revise, edits?, feedback?}` (or the spec's `{approved, edits}`); triage: `{action: draft\|stop}` |
 | `POST /runs/{id}/retry` | Continue a failed run from its last checkpoint |
@@ -275,7 +284,7 @@ OpenAPI: `http://localhost:8000/docs`. Errors are `{"detail": "<one sentence say
 | `DELETE /profile`, `GET /profile/rebuild` | Delete the whole profile and everything derived from it; re-index progress |
 | `GET /audit` | Audit trail (who did what; no content) |
 | `GET /metrics/summary?days=7` | Cost and latency per task × model, time to decision, fallback / reviewer-failure / guardrail rates, SLOs (`config/slo.yaml`), firing alerts (`config/alerts.yaml`), latest eval results |
-| `GET /models`, `GET /health`, `GET /healthz` | Task → model mapping; DB, MCP, models, knowledge base; liveness (public) |
+| `GET /models`, `GET /health`, `GET /healthz`, `GET /readyz` | Task → model mapping; DB, MCP, models, knowledge base; liveness and readiness (public; readiness checks the database) |
 | `POST /admin/rebuild-index`, `POST /admin/retention` | Re-index the profile; run the retention sweep now (Bearer `ADMIN_TOKEN`) |
 
 ### GraphQL
@@ -299,10 +308,10 @@ subscription { runEvents(id: "…") { seq type ts data } }   # the SSE events; d
 ```
 
 Mutations: `startRun`, `resumeRun`, `updateApplicationStatus`; errors carry `extensions.code` (`NOT_FOUND`,
-`CONFLICT`, `INVALID_INPUT`, `CONFIG_ERROR`, `RATE_LIMITED`), anything unexpected is masked. Subscriptions use
-`graphql-transport-ws`; with API keys, send the key in the handshake headers or in `connection_init`
-(`{"Authorization": "Bearer <key>"}`). Queries and mutations go over `POST` only; the WebSocket carries
-subscriptions only. Limits: depth 10, 15 aliases, 2 000 tokens, 10 subscriptions per connection; schema
+`CONFLICT`, `INVALID_INPUT`, `CONFIG_ERROR`, `RATE_LIMITED`, `UNAUTHENTICATED`, `UPSTREAM_ERROR`), anything unexpected
+is masked. Subscriptions use `graphql-transport-ws`; with API keys, send the key in the handshake headers or in
+`connection_init` (`{"Authorization": "Bearer <key>"}`). Queries and mutations go over `POST` only; the WebSocket
+carries subscriptions only. Limits: depth 10, 15 aliases, 2 000 tokens, 10 subscriptions per connection; schema
 introspection is on in local mode and off with API keys (`GRAPHQL_INTROSPECTION` overrides). Uploads go through
 `POST /uploads` (then `fileRef`).
 
@@ -325,12 +334,13 @@ allow-listed job boards, every redirect is re-checked and private addresses are 
 their type (a renamed binary is refused) and are size-capped before the body is read.
 
 Offer text is untrusted. It is scanned for prompt injection (heuristics, then a model check of the flagged excerpt
-only); by default an instruction aimed at the model is cut out and the run goes on, or the run stops, as configured
-in `config/guardrails.yaml`. What remains is treated as data (`<untrusted_offer>`), never as instructions; the
-matcher never sees it raw; the knowledge graph is built from your profile only. Personal data is pseudonymised
-before it reaches a provider outside the `local` and `azure` profiles, and other people's contact details never
-reach the CV or the message. The UI renders model output as DOM text, never as HTML. Writer and reviewer have no
-tool that writes; the tracker changes only after your decision, and every change and decision is audited.
+only); by default an instruction aimed at the model is cut out and the run goes on, or the run stops, as configured in
+`config/guardrails.yaml`. What remains is treated as data (`<untrusted_offer>`), never as instructions; the matcher
+never sees it raw; the knowledge graph is built from your profile only. Personal data is pseudonymised before it
+reaches a hosted provider (every provider but Ollama, vLLM and Azure, `config/guardrails.yaml`), and other people's
+contact details never reach the CV or the message. The UI renders model output as DOM text, never as HTML. Writer and
+reviewer have no tool that writes; the tracker changes only after your decision, and every change and decision is
+audited.
 
 ## Security and governance
 
@@ -366,19 +376,20 @@ tool that writes; the tracker changes only after your decision, and every change
 ## Status
 
 All stages of the v3.1 plan in [`docs/spec.md`](docs/spec.md) §16 are implemented (0–17; stage 18 is the optional
-stretch). The v3 work went through feature specs in [`specs/`](specs/) (001–016) with reviewer subagents; the
-[SDLC report](docs/reports/sdlc-metrics.md) shows the history, including which reviews recorded their findings.
-1 237 tests run without keys — unit, integration with real Postgres and real MCP servers, HTTP end to end, Helm
-chart and Terraform checks — and Playwright covers the web UI on fake models. The pipeline was verified live end to end on a local model (Ollama), including a real job
-offer through the browser UI and inside `docker compose`. The chart installs on kind with a smoke test
-(`make k8s-up`, also a CI job); GKE and AKS deployments are checked offline (rendered, validated, scanned), not
-applied to a real cloud project from this repository.
+stretch). The v3 work went through feature specs in [`specs/`](specs/) (001–016) with reviewer subagents; the [SDLC
+report](docs/reports/sdlc-metrics.md) shows the history, including which reviews recorded their findings. 1 237 tests
+run without keys — unit, integration with real Postgres and real MCP servers, HTTP end to end, Helm chart and
+Terraform checks (the integration tests need the compose Postgres, the chart tests `helm`) — and Playwright covers the
+web UI on fake models. The pipeline was run live end to end on a local model (Ollama) with the real MCP servers, the
+offer parser against live Just Join IT pages, the full stack in `docker compose`, and a full API run traced into
+Langfuse. The chart installs on kind with a smoke test (`make k8s-up`, also a CI job); GKE and AKS deployments are
+checked offline (rendered, validated, scanned), not applied to a real cloud project from this repository.
 
 Evaluation so far ([`evals/report.md`](evals/report.md)) ran on a **2B local model for every task** (Ollama),
 including the judge, because no model key with credit was available during the build. Such a run is a smoke test,
 not a verdict (DECISIONS 52):
 
-| | 14 offers, 2B local model | 6 offers, 2B local model | Spec threshold |
+| | 14 offers, 2B local model (13 completed; judge scored 11) | 6 offers, 2B local model | Spec threshold |
 |---|---|---|---|
 | Extraction F1 | 0.82 ⚠️ | 0.93 | ≥ 0.85 |
 | Status accuracy (direct / transferable / missing) | 81 % (transferable 73 %) | 94 % (transferable 100 %) | ≥ 0.8 |
@@ -388,8 +399,8 @@ not a verdict (DECISIONS 52):
 | Free checks | Result |
 |---|---|
 | GraphRAG vs plain hybrid RAG, retrieval only (14 offers) | 100 % vs 81 % status accuracy; 100 % vs 0 % on transferable skills |
-| Prompt-injection set, heuristics (35 cases) | recall 86 %, no false positives; the misses (a paraphrase without keywords, attacks in some other languages) still reach the model only as data inside `<untrusted_offer>` |
-| Model matrix, `matching` | 0.8B model 96 % vs 2B 92 %, half the latency |
+| Prompt-injection set, heuristics (35 cases) | recall 86 %, no false positives; the three misses (two English paraphrases without trigger words, the one German attack) still reach the model only as data inside `<untrusted_offer>` |
+| Model matrix, `matching` (6 cases) | 0.8B model 96 % vs 2B 92 %, half the median latency (p95 32.7 s vs 42.2 s) |
 
 The Claude path is wired, capability-checked and unit-tested; the Claude numbers are one command away once a key has
 credit: `uv run python evals/run_evals.py --profile cheap --judge-model anthropic:claude-opus-5-5 --max-cost 3`.

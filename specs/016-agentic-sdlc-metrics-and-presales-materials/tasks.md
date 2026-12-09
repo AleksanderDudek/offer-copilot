@@ -18,7 +18,7 @@ One task at a time: test first, then code, then tick the box and commit.
   - `::test_the_window_is_half_open_in_utc`;
   - `::test_custom_ai_patterns_replace_the_defaults`;
   - `::test_a_shallow_clone_is_detected`.
-- [ ] **T2** — `agentkit/sdlc/specs.py`: `spec_progress` from `HEAD`, covering the status line, tasks done and total,
+- [x] **T2** — `agentkit/sdlc/specs.py`: `spec_progress` from `HEAD`, covering the status line, tasks done and total,
   the first commit and the done commit under any slug (`git cat-file --batch` over the versions of `tasks.md`), the
   commits naming the spec, review-fix commits and the review trailers. Covers AC1 and AC3. Tests
   (`tests/unit/test_sdlc_specs.py`):

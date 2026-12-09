@@ -101,7 +101,7 @@ One task at a time: test first, then code, then tick the box and commit.
   - `::test_the_agent_rules_carry_the_metrics_command` (`scripts/sdlc_metrics.py` in what `gen_agent_rules`
     renders);
   - `tests/unit/test_agentic_sdlc.py::test_generated_rule_files_are_up_to_date`.
-- [ ] **T6** — presales: `docs/presales/discovery-template.md`, `workshop-agenda.md` and `demo-script.md`. Covers
+- [x] **T6** — presales: `docs/presales/discovery-template.md`, `workshop-agenda.md` and `demo-script.md`. Covers
   AC9. Tests:
   - `tests/unit/test_sdlc_docs.py::test_discovery_covers_every_area`;
   - `::test_the_workshop_takes_two_hours`;

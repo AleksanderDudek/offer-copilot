@@ -117,6 +117,81 @@ def test_every_critical_path_exists() -> None:
     assert all(resolve("dir" if (ROOT / v).is_dir() else "code", v) is None for v in cited)
 
 
+# docs/spec.md §19: the areas a discovery call covers, and the demo's seven steps in order
+DISCOVERY = ["Process", "Data", "Integrations", "Legal limits", "Success metrics", "Token budget"]
+QUESTION_HEADER = ["Question", "Why it matters for the design", "Answer"]
+DEMO_STEPS = 7
+PRESALES = sorted(p.relative_to(ROOT).as_posix() for p in (ROOT / "docs" / "presales").glob("*.md"))
+
+
+def table(doc: str, first: str) -> list[dict[str, str]]:
+    """The first Markdown table whose header starts with ``first``, as rows keyed by the header's cells."""
+    lines = doc.splitlines()
+    start = next(i for i, line in enumerate(lines) if line.startswith(f"| {first} |"))
+    header = [c.strip() for c in lines[start].strip("|").split("|")]
+    rows = []
+    for line in lines[start + 2 :]:
+        if not line.startswith("|"):
+            break
+        rows.append(dict(zip(header, (c.strip() for c in line.strip("|").split("|")), strict=True)))
+    return rows
+
+
+def minutes(rows: list[dict[str, str]]) -> int:
+    return sum(int(row["Minutes"]) for row in rows)
+
+
+def test_discovery_covers_every_area() -> None:
+    doc = text("docs/presales/discovery-template.md")
+    assert headings(doc)[: len(DISCOVERY)] == DISCOVERY
+    for area in DISCOVERY:
+        body = section(doc, area)
+        rows = table(body, "Question")
+        assert list(rows[0]) == QUESTION_HEADER, area
+        assert len(rows) >= 3, f"{area}: at least three questions"
+        assert all(row["Question"].endswith("?") for row in rows), area
+        assert all(len(row["Why it matters for the design"].split()) >= 4 for row in rows), (
+            f"{area}: every question says why it matters"
+        )
+    legal = section(doc, "Legal limits").lower()
+    assert "residency" in legal
+    assert "azure tenant" in legal
+
+
+def test_the_workshop_takes_two_hours() -> None:
+    rows = table(text("docs/presales/workshop-agenda.md"), "Minutes")
+    assert minutes(rows) == 120
+    assert any(row["Item"] == "Demo" for row in rows)
+    assert all(row["Item"] for row in rows)
+
+
+def test_the_demo_has_seven_steps_in_ten_to_twelve_minutes() -> None:
+    doc = text("docs/presales/demo-script.md")
+    rows = table(doc, "Step")
+    assert [row["Step"].split(".", 1)[0] for row in rows] == [str(n) for n in range(1, DEMO_STEPS + 1)]
+    assert 10 <= minutes(rows) <= 12
+    for row in rows:
+        step = re.search(rf"^### {re.escape(row['Step'])}\n(.*?)(?=^##)", doc + "\n##", re.S | re.M)
+        assert step is not None, f"no section for {row['Step']}"
+        body = step.group(1)
+        for label in ("Show", "Say", "Run", "Fallback"):
+            assert re.search(rf"^\*\*{label}:\*\* \S", body, re.M), f"{row['Step']}: no {label}"
+        run = re.search(r"^\*\*Run:\*\*(.*?)(?=^\*\*|\Z)", body, re.S | re.M)
+        assert run is not None
+        assert refs(run.group(1)), f"{row['Step']}: Run names no command or page"
+    before = section(doc, "Before you start")
+    assert "API_KEY" in before, "the fallbacks start from a missing model key"
+    assert "Langfuse" in before, "…or a missing Langfuse"
+
+
+@pytest.mark.parametrize("path", PRESALES)
+def test_presales_docs_reference_what_exists(path: str) -> None:
+    doc = text(path)
+    assert len(refs(doc)) >= 5
+    assert unresolved(doc) == []
+    assert malformed(doc) == []
+
+
 def test_the_template_asks_for_review_trailers() -> None:
     tasks = text("specs/000-template/tasks.md")
     review = [

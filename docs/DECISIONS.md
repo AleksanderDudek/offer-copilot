@@ -307,3 +307,9 @@ Newest last. Each entry: what, why.
     default (not recorded)" with its measured cost and no estimate, because the default may have changed since.
     Runs with per-task overrides get rows of their own and no estimate either: the profile's estimate prices the
     profile's models, not the override's. Only finished runs count (`scripts/cost_model.py`, `FINISHED_STATUSES`).
+84. **Made-up secrets in tests are allowed by fingerprint, not by path** (`.gitleaksignore`, the `security` job in
+    `.github/workflows/ci.yml`). The secret scan reads the whole history, and four test values (API keys of test
+    users, an MCP token, an Azure connection string) look like keys to its generic rule. History is not rewritten
+    to remove them, and a path allowlist for `tests/` would also hide a real key pasted into a test. A fingerprint
+    names one commit, file, rule and line, so it waives exactly one finding: anything new still fails the scan.
+    Each value is checked by hand before its line is added.

@@ -1,0 +1,11 @@
+# Findings of the CI secret scan (gitleaks) that are not secrets: made-up values in tests.
+# Each line is commit:file:rule:line of one finding, so a real secret elsewhere (or a new one in the same
+# file) still fails the scan. Check every value before adding a line here; see docs/DECISIONS.md (84).
+# Azure connection string whose AccountKey is base64 of "secret-key".
+b0587db10276d34a4f66550c4eb74fed1c54d774:tests/unit/test_azure_common.py:generic-api-key:122
+# MCP bearer token for the replica tests.
+9b784b5a19bf85105c549848964e70e4bf593129:tests/unit/test_mcp_http_replicas.py:generic-api-key:23
+# API keys of the test users alice and bob.
+128df667f579efad8d4298680a1d1bc1271df00f:tests/integration/test_api_access.py:generic-api-key:15
+# API key of the auth unit tests.
+128df667f579efad8d4298680a1d1bc1271df00f:tests/unit/test_api_auth.py:generic-api-key:24

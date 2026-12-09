@@ -728,5 +728,15 @@ Stages follow `docs/spec.md` §12. Decisions that go beyond the spec are in `doc
     root span closes only after the run has flushed its event writes. A slow database on CI made the gap
     visible. The test now waits for the run to finish; a 0.3 s delay added locally at that point made the old
     test fail and the new one pass.
+- **Three more CI failures came to light** once the first ones were fixed (a failed step hides the later ones):
+  - The image scan found CVE-2026-115905 (CRITICAL) in the `zip` crate inside the `uv` binary copied into the
+    image. uv is now mounted for the two install steps only (`RUN --mount=from=uv`), so the image runs without it.
+  - The image scan also took sample service-account objects in the Anthropic SDK's docstrings for keys. They are
+    waived for that package's files only (`deploy/trivyignore-image.yaml`, DECISIONS 85).
+  - The CI tree scan flagged the GKE control plane for having no authorized networks, which
+    `deploy/.trivyignore` already accepts (there is no IP endpoint). The scan now reads that file.
+  - `make helm-check` failed on the Azure overlay with the evals job on: the overlay leaves the job's key out of
+    the vault sync, and the chart refuses the job without it. The check now syncs the key for that overlay, as the
+    chart tests already did (`AZURE_EVALS_KEYS`).
 - The repository is public. Before the switch: a secret scan of the whole history, commit emails (all GitHub
   noreply) and the tracked data (only the made-up example profile).

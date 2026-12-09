@@ -25,7 +25,7 @@ blocker on `azure` (`sys.meta_path`), since the dev group installs the SDKs.
   dated price comment; `MODEL_PROVIDERS=azure` → 422 for an `anthropic` override, start-up error for a default
   configuration on `anthropic`), `tests/unit/test_sync_chart_config.py` (chart copy equal) · then `run-evals`,
   eval-gate green
-- [ ] **T3** — Blob Storage: `blob_key_from_uri`, `BlobUnavailableError`, `AzureBlobStore`, `make_blob_store`,
+- [x] **T3** — Blob Storage: `blob_key_from_uri`, `BlobUnavailableError`, `AzureBlobStore`, `make_blob_store`,
   `BLOB_STORE`, wiring in `app/main.py` and `mcp-offers` (closed on shutdown), 503 mapping, a sweep that survives a
   failed or foreign delete · AC5, AC6 · tests: `tests/unit/test_blob_contract.py` (one suite parametrised over local
   and Azure-with-fake: URI form, dedup, round trip, unknown key, `..` segment / leading `/` / backslash refused,

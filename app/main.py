@@ -50,7 +50,7 @@ from app.services.runs import RunManager
 from app.services.uploads import UploadService
 from app.slo import validate_all as validate_slo_configs
 from retrieval.backends import ALL_BACKENDS, validate_backends
-from retrieval.blobs import LocalBlobStore
+from retrieval.blobs import make_blob_store
 
 log = logging.getLogger(__name__)
 
@@ -105,7 +105,8 @@ def create_app(settings: Settings | None = None, overrides: Overrides | None = N
             gateway = MCPToolGateway(connections_from_settings(settings, overrides.mcp_env))
             await gateway.start()
         graph = build_graph(checkpointer)
-        uploads = UploadService(pool, LocalBlobStore(settings.uploads_dir), settings.upload_max_bytes)
+        store = make_blob_store(settings.blob_store, settings.uploads_dir)
+        uploads = UploadService(pool, store, settings.upload_max_bytes)
         runs = RunManager(pool, graph, gateway, settings, uploads=uploads)
         recovered = await runs.recover()
         if recovered:
@@ -132,6 +133,7 @@ def create_app(settings: Settings | None = None, overrides: Overrides | None = N
                 await gateway.close()
             if redis_client is not None:
                 await redis_client.aclose()
+            await store.aclose()
             await pool.close()
             shutdown_tracing()
 

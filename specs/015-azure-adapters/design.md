@@ -102,8 +102,11 @@ described per adapter.
   created once per process and closed on shutdown. `put` → `upload_blob(key, data, overwrite=True,
   content_settings=ContentSettings(content_type="application/octet-stream"))`; `get` →
   `(await download_blob(key)).readall()`; `delete` → `delete_blob(key)`. `ResourceNotFoundError` →
-  `BlobNotFoundError` (get) or `False` (delete); other service errors → `BlobUnavailableError`, which the API maps
-  to 503 (`ServiceUnavailableError`) and `mcp-offers` to a retryable `ToolError`.
+  `BlobNotFoundError` (get) or `False` (delete); other service errors → `BlobUnavailableError` (its message names
+  only the error type and HTTP status), which the API maps to 503 with `Retry-After: 60`
+  (`ServiceUnavailableError`) and `mcp-offers` to a retryable `ToolError`. The API opens the store in its lifespan
+  and closes it on shutdown; `mcp-offers` opens it on first use and keeps it for the process, because FastMCP's
+  lifespan runs per session (per request on stateless HTTP).
 - Shared key validation `blob_key_from_uri(uri, scheme)` (both stores): another scheme, an empty key, a leading `/`,
   a backslash or a `..` *segment* is refused; `CV..final.pdf` is a valid name. `delete` of another scheme returns
   False with a warning, so a retention sweep over old `local://` rows goes on. `UploadService.delete_if_unused`
@@ -222,7 +225,7 @@ configuration is what the profile KB's cache fingerprint hashes.
 - Python: `agentkit.llm.config.ProviderConfig.has_credentials(env) -> bool`;
   `agentkit.llm.provider_features.entra_token_providers(scope) -> (Callable[[], str], Callable[[], Awaitable[str]])`
 - HTTP: `IngestReport` (from `POST /admin/rebuild-index` and the ingest script) gains `search_index`; `/health` gains
-  `search_index: ok | behind | null`; upload and file errors from Blob Storage are 503. MCP: unchanged tool shapes.
+  `search_index: ok | behind | null`; upload and file errors from Blob Storage are 503 with `Retry-After`. MCP: unchanged tool shapes.
 
 ## Data
 - Migration 008: `ALTER TABLE kb_state ADD COLUMN search_synced_version bigint` (null until the first sync).

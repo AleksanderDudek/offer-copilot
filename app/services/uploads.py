@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import logging
 import re
 import secrets
 import zipfile
@@ -18,8 +19,15 @@ from typing import Any, Literal
 from psycopg_pool import AsyncConnectionPool
 
 from app.audit import AuditEntry, record
-from app.services.errors import InvalidInputError, PayloadTooLargeError, UnsupportedMediaError
-from retrieval.blobs import BlobStore
+from app.services.errors import (
+    InvalidInputError,
+    PayloadTooLargeError,
+    ServiceUnavailableError,
+    UnsupportedMediaError,
+)
+from retrieval.blobs import BlobNotFoundError, BlobStore, BlobUnavailableError
+
+log = logging.getLogger(__name__)
 
 Purpose = Literal["offer", "profile"]
 
@@ -112,7 +120,13 @@ class UploadService:
         existing = await self._by_hash(purpose, sha)
         if existing is not None:
             return existing
-        uri = await self.store.put(data, name)
+        try:
+            uri = await self.store.put(data, name)
+        except BlobUnavailableError as exc:
+            log.warning("upload not stored", extra={"error": str(exc)})
+            raise ServiceUnavailableError(
+                "file storage is unavailable right now; try again in a minute"
+            ) from exc
         upload = StoredUpload(
             file_ref=f"up_{secrets.token_hex(8)}",
             filename=name,
@@ -194,7 +208,12 @@ class UploadService:
                 ),
             )
         if not shared:
-            await self.store.delete(row["blob_uri"])
+            try:
+                await self.store.delete(row["blob_uri"])
+            except (BlobUnavailableError, BlobNotFoundError) as exc:
+                # the row is gone; the blob stays until a later sweep of the store or the container's lifecycle
+                # rule (docs/azure.md) removes it. A failed delete must not stop the retention sweep.
+                log.warning("blob not deleted", extra={"error": str(exc), "file_ref": file_ref})
         return True
 
     async def sweep_orphans(self, older_than_hours: float = 24) -> int:

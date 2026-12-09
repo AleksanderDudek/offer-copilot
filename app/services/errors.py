@@ -6,6 +6,7 @@ from __future__ import annotations
 
 class ServiceError(Exception):
     status = 400
+    retry_after_s: int | None = None  # sent as ``Retry-After`` when set
 
 
 class InvalidInputError(ServiceError):
@@ -32,3 +33,10 @@ class UpstreamError(ServiceError):
     """A dependency we call (an MCP server) failed."""
 
     status = 502
+
+
+class ServiceUnavailableError(ServiceError):
+    """A storage service failed for a moment (Blob Storage throttling or outage); the request may be retried."""
+
+    status = 503
+    retry_after_s = 60

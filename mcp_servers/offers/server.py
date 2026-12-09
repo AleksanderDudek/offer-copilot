@@ -6,6 +6,7 @@ Run: ``python -m mcp_servers.offers.server`` (stdio) or ``... --transport http -
 from __future__ import annotations
 
 import asyncio
+import logging
 from dataclasses import dataclass
 from http.cookiejar import CookieJar, DefaultCookiePolicy
 from typing import Any
@@ -30,9 +31,11 @@ from mcp_servers.offers.service import (
 )
 from mcp_servers.offers.service import fetch_offer as _fetch
 from mcp_servers.offers.service import parse_offer as _parse
-from retrieval.blobs import BlobNotFoundError, BlobStore, LocalBlobStore
+from retrieval.blobs import BlobNotFoundError, BlobStore, BlobUnavailableError, make_blob_store
 from retrieval.config import get_retrieval_config
 from retrieval.parsers import ParseError
+
+log = logging.getLogger("mcp_servers.offers")
 
 mcp = make_server(
     "offers",
@@ -60,7 +63,10 @@ async def uploads() -> Uploads:
             s = get_settings()
             if s.apply_migrations:
                 await apply_migrations(s.database_url)
-            _uploads = Uploads(await create_pool(s.database_url, max_size=2), LocalBlobStore(s.uploads_dir))
+            # the store lives as long as the process (FastMCP's lifespan runs per session, per request on
+            # stateless HTTP)
+            store = make_blob_store(s.blob_store, s.uploads_dir)
+            _uploads = Uploads(await create_pool(s.database_url, max_size=2), store)
     return _uploads
 
 
@@ -84,6 +90,9 @@ async def read_upload(file_ref: str) -> tuple[bytes, str]:
         return await deps.store.get(row["blob_uri"]), str(row["filename"])
     except BlobNotFoundError as exc:
         raise ToolError(f"the file for {file_ref!r} is no longer stored (deleted by retention?)") from exc
+    except BlobUnavailableError as exc:
+        log.warning("upload not read", extra={"error": str(exc)})
+        raise ToolError("file storage is unavailable right now; retry this call in a minute") from exc
 
 
 _http: httpx.AsyncClient | None = None

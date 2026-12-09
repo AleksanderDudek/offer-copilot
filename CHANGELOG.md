@@ -719,3 +719,14 @@ Stages follow `docs/spec.md` §12. Decisions that go beyond the spec are in `doc
   - the keyless evaluations (injection heuristics, chunking) pass the eval gate.
 
   The golden set and the live tests were not run: no model key with credit.
+
+## v3 · after the merge
+- **CI on `main` was red** after v3 was merged: its first run on the v3 commits.
+  - The secret scan flagged four made-up values in tests. They are waived one by one in `.gitleaksignore`
+    (commit, file, rule, line), so any other finding still fails (DECISIONS 84).
+  - `test_run_is_one_trace_per_drive` read the exported spans as soon as the event stream ended, but the run's
+    root span closes only after the run has flushed its event writes. A slow database on CI made the gap
+    visible. The test now waits for the run to finish; a 0.3 s delay added locally at that point made the old
+    test fail and the new one pass.
+- The repository is public. Before the switch: a secret scan of the whole history, commit emails (all GitHub
+  noreply) and the tracked data (only the made-up example profile).

@@ -51,13 +51,17 @@ def load_results(since: str | None) -> list[dict[str, Any]]:
     return [r for r in runs if since is None or str(r.get("created_at", "")) >= since]
 
 
+def matches(result: dict[str, Any], baseline: dict[str, Any]) -> bool:
+    """Whether the gate compares ``result`` with ``baseline``: the same kind, every ``where`` value, and not a run on
+    private (real) offers, which is not comparable and never a baseline. The SDLC report uses it too (specs/016)."""
+    if result.get("kind") != baseline["kind"] or resolve(result, "meta.private"):
+        return False
+    return all(resolve(result, k) == v for k, v in baseline.get("where", {}).items())
+
+
 def newest(results: list[dict[str, Any]], baseline: dict[str, Any]) -> dict[str, Any] | None:
-    for r in results:
-        if r.get("kind") != baseline["kind"] or resolve(r, "meta.private"):
-            continue  # a run with private (real) offers is not comparable and never a baseline
-        if all(resolve(r, k) == v for k, v in baseline.get("where", {}).items()):
-            return r
-    return None
+    """The first matching result of ``results`` (``load_results`` sorts newest first)."""
+    return next((r for r in results if matches(r, baseline)), None)
 
 
 def check(baseline: dict[str, Any], result: dict[str, Any] | None) -> list[dict[str, Any]]:

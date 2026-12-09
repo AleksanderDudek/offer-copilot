@@ -47,7 +47,7 @@ One task at a time: test first, then code, then tick the box and commit.
     GraphQL error, no JSON, network; the token absent from the reason and the logs);
   - `::test_no_token_means_no_request`;
   - `::test_percentiles_interpolate`.
-- [ ] **T4** — `agentkit/sdlc/report.py`, `evals/gate.py`, `scripts/cost_model.py` and `scripts/sdlc_metrics.py`:
+- [x] **T4** — `agentkit/sdlc/report.py`, `evals/gate.py`, `scripts/cost_model.py` and `scripts/sdlc_metrics.py`:
   - the report dataclasses, `to_dict` and `render_markdown`;
   - `gate.matches` extracted and used by `gate.newest`; `FINISHED_STATUSES` extracted and used by `usage_from_db`;
   - `eval_trend` from results and baselines;

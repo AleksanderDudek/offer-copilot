@@ -64,6 +64,18 @@ def test_newest_matching_result_wins(dirs: tuple[Path, Path]) -> None:
     assert gate.newest(gate.load_results("20261202T000000Z"), BASELINE) is None
 
 
+def test_matches_is_what_newest_uses() -> None:
+    """The SDLC report's eval trend picks results with ``matches`` (specs/016 AC5): it must be the gate's rule."""
+    same = {**CHUNKING, "created_at": "20261201T000000Z"}
+    other_config = {**same, "meta": {"embeddings": "fastembed", "max_chars": 800}}
+    private = {**same, "meta": {**same["meta"], "private": True}}
+    other_kind = {**same, "kind": "golden"}
+    assert gate.matches(same, BASELINE)
+    assert not any(gate.matches(r, BASELINE) for r in (other_config, private, other_kind))
+    for r in (same, other_config, private, other_kind):
+        assert (gate.newest([r], BASELINE) is r) == gate.matches(r, BASELINE)
+
+
 def test_gate_passes_fails_and_requires(dirs: tuple[Path, Path], capsys: pytest.CaptureFixture[str]) -> None:
     results, baselines = dirs
     put(baselines, "chunking", BASELINE)

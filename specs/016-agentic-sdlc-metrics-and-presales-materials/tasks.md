@@ -35,7 +35,7 @@ One task at a time: test first, then code, then tick the box and commit.
   - `::test_a_review_fix_without_trailers_is_not_recorded` (and trailers in a paragraph above another one);
   - `::test_partly_recorded_reviews_say_how_many`;
   - `::test_review_fix_needs_fix_review_and_the_spec_number` (parametrised, `fixup!` and `fixture:` included).
-- [ ] **T3** — `agentkit/sdlc/github.py`: GraphQL search pages of merged pull requests, giving lead time p50 and p90,
+- [x] **T3** — `agentkit/sdlc/github.py`: GraphQL search pages of merged pull requests, giving lead time p50 and p90,
   the AI review share, threads addressed or open, and the counts cut short (`not_read`, `truncated`). An
   `Unavailable` reason on non-200 statuses, rate limits, GraphQL errors and transport errors; no request without a
   token. Covers AC4. Tests (`tests/unit/test_sdlc_github.py`, with `respx`):

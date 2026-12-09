@@ -24,3 +24,4 @@ or the `write-adr` skill. Smaller decisions are logged in [`../DECISIONS.md`](..
 | [0017](0017-candidate-only-scope.md) | The tool serves the candidate's own job search, not recruiters (AI Act Annex III 4(a)) | accepted |
 | [0018](0018-kubernetes-deployment.md) | Kubernetes deployment: GKE Autopilot, one API replica, stateless MCP, secrets by reference | accepted |
 | [0019](0019-azure-adapters.md) | Azure adapters behind the existing seams; Postgres stays the system of record, AI Search a synced copy | accepted |
+| [0020](0020-sdlc-metrics-from-the-repository.md) | SDLC metrics from the repository and Postgres; GitHub optional, Langfuse not a source | accepted |

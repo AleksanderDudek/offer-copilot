@@ -463,7 +463,7 @@ Cel: pokazać, jak zespół buduje i utrzymuje system z agentami AI w każdej ro
 `docs/ai-engineering-standards.md`: kiedy „accept all” jest dopuszczalne (testy + mały diff + niekrytyczny moduł), a kiedy wymagany jest ręczny review; zasady wersjonowania promptów; zasady dodawania tasków LLM; checklisty hardeningu.
 
 ### 13.6 Mierzenie efektów (wartość biznesowa AI)
-`scripts/sdlc_metrics.py` (dane z GitHub API + Langfuse): lead time PR, odsetek PR z AI review, uwagi AI review przyjęte/odrzucone, trend metryk eval, koszt LLM per tydzień, koszt per przebieg vs profil. Raport `docs/reports/sdlc-metrics.md`. To odpowiedź na pytanie „jak mierzysz efekt wdrożenia AI?”.
+`scripts/sdlc_metrics.py` (dane z historii git i trailerów commitów, wyników ewaluacji, tabeli `runs` w Postgresie i — opcjonalnie — GitHub API; Langfuse nie jest źródłem, ADR 0020): lead time specyfikacji i PR, odsetek commitów z udziałem agenta, odsetek PR z AI review, uwagi review przyjęte/odrzucone (trailery `Review-Accepted`/`Review-Rejected`), trend metryk eval, koszt LLM per tydzień, koszt per przebieg vs profil i model kosztowy. Część ogólna w `agentkit/sdlc/`. Raport `docs/reports/sdlc-metrics.md`. To odpowiedź na pytanie „jak mierzysz efekt wdrożenia AI?”.
 
 ---
 
@@ -502,7 +502,7 @@ offer-copilot/
 ├── specs/NNN-<feature>/{requirements,design,tasks}.md
 ├── config/{models.yaml, prompts.yaml, retrieval.yaml, guardrails.yaml, alerts.yaml, slo.yaml}
 ├── agentkit/                     # reużywalny pakiet (blueprint/SDK)
-│   ├── llm/, mcp/, tracing/, evals/, context/, prompts.py, cache.py, resilience.py
+│   ├── llm/, mcp/, tracing/, evals/, context/, sdlc/, prompts.py, cache.py, resilience.py
 ├── app/
 │   ├── main.py, api/, graphql/, services/, graph/{state,builder}.py, graph/nodes/, guardrails/, models/schemas.py
 ├── kg/                           # GraphRAG
@@ -518,7 +518,7 @@ offer-copilot/
 └── tests/{unit,integration,contract,e2e}/
 ```
 
-`agentkit` jest wydzielony tak, żeby dało się go użyć w innym projekcie (router modeli, klient MCP, tracing, toolkit ewaluacyjny, context budget) — to „reference implementation / accelerator”.
+`agentkit` jest wydzielony tak, żeby dało się go użyć w innym projekcie (router modeli, klient MCP, tracing, toolkit ewaluacyjny, context budget, metryki SDLC) — to „reference implementation / accelerator”.
 
 ---
 

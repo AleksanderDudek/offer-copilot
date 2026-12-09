@@ -15,4 +15,4 @@ description: Run Offer Copilot evaluations and summarise the difference against 
    (fails below thresholds or > 5 p.p. drop).
 5. Summarise for the PR: metrics vs thresholds and vs baseline (exact numbers), failing golden cases with the
    likely cause (extraction / retrieval / matching / writing), cost and p95 latency per task.
-6. Only when the change is an intended improvement and the user agrees: `uv run python evals/gate.py --update-baseline`.
+6. Only when the change is an intended improvement and the user agrees: `uv run python evals/gate.py --update`.

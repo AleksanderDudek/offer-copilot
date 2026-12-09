@@ -698,3 +698,24 @@ Stages follow `docs/spec.md` §12. Decisions that go beyond the spec are in `doc
   - `--from-db` opens a read-only session with connect and statement timeouts.
   - A bad `--repo`, an empty `--ai-pattern` or a `--github` value that is not owner/repo exits 2.
   - A broken `--mode` value in the standards was found by the new option-value check and fixed.
+
+## v3 · wrap-up
+
+- **README** rewritten for v3:
+  - Architecture with the CLI, the quick-check triage, Azure Foundry, the legacy ATS adapter and tracing.
+  - The reusable `agentkit/` package.
+  - Observability.
+  - The injection guardrail and pseudonymisation.
+  - All the evaluations.
+  - How it is built (spec-first, the constitution, `.claude/`, the SDLC metrics, blueprints, presales).
+  - A status that separates what ran live from what is only checked offline. An independent fact-check against
+    the repository found 16 inaccuracies, all fixed.
+- **The `run-evals` skill** named a gate option that does not exist (`--update-baseline`); it is `--update`.
+- **Gates at the end of v3**, all green:
+  - ruff, ruff format, mypy strict;
+  - the generated rule files, the OpenAPI document and the model card are up to date;
+  - 1 237 tests (unit, integration on Postgres, chart, Terraform; 8 `live` tests need keys);
+  - web: lint, typecheck, 43 unit tests, API types, build;
+  - the keyless evaluations (injection heuristics, chunking) pass the eval gate.
+
+  The golden set and the live tests were not run: no model key with credit.

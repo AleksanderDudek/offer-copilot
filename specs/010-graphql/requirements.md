@@ -1,6 +1,6 @@
 # 010 — GraphQL: requirements
 
-**Status:** accepted  ·  **Spec section:** docs/spec.md §9.2, ADR 0010  ·  **Owner:** maintainer
+**Status:** implemented  ·  **Spec section:** docs/spec.md §9.2, ADR 0010  ·  **Owner:** maintainer
 (accepted autonomously, see specs/001)
 
 ## Problem

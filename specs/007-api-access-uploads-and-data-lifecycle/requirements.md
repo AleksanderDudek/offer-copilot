@@ -1,6 +1,6 @@
 # 007 — API access, uploads and data lifecycle: requirements
 
-**Status:** accepted  ·  **Spec section:** docs/spec.md §9.1, §9.4, §12 (retention), §16 stage 11  ·  **Owner:**
+**Status:** implemented  ·  **Spec section:** docs/spec.md §9.1, §9.4, §12 (retention), §16 stage 11  ·  **Owner:**
 maintainer (accepted autonomously, see specs/001)
 
 ## Problem

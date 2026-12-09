@@ -1,6 +1,6 @@
 # 016 — Agentic SDLC metrics and presales materials: requirements
 
-**Status:** accepted  ·  **Spec section:** docs/spec.md §13.3, §13.5, §13.6, §19, stage 17  ·  **Owner:** Offer Copilot  ·
+**Status:** implemented  ·  **Spec section:** docs/spec.md §13.3, §13.5, §13.6, §19, stage 17  ·  **Owner:** Offer Copilot  ·
 **Depends on:** spec 015 complete (stage 16)
 
 ## Problem

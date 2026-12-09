@@ -1,6 +1,6 @@
 # 009 — latency: live draft, cache, parallel matching: requirements
 
-**Status:** accepted  ·  **Spec section:** docs/spec.md §7 (`draft_delta`), §9.2 (UI "draft pisany na żywo"), §10.1
+**Status:** implemented  ·  **Spec section:** docs/spec.md §7 (`draft_delta`), §9.2 (UI "draft pisany na żywo"), §10.1
 ·  **Owner:** maintainer (accepted autonomously, see specs/001)
 
 ## Problem

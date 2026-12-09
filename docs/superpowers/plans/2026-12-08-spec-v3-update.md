@@ -151,7 +151,7 @@ Each phase: write `specs/NNN-*/` → tests first → implementation → gates �
 - [x] `azure` provider (Foundry OpenAI v1 endpoint), `AzureAISearchRetriever`, `AzureDocumentIntelligenceParser`, `AzureBlobStore`; shared contract tests (Pg vs Azure with SDK fakes). (spec 015; Entra ID besides keys, `MODEL_PROVIDERS` to keep prompts in the tenant, AKS overlay with Workload Identity and Key Vault, `docs/azure.md`, ADR 0019)
 
 ### P14 — SDLC metrics + presales (v3 stage 17)
-- [ ] `scripts/sdlc_metrics.py` + `docs/reports/sdlc-metrics.md`; `docs/{agentic-sdlc,ai-engineering-standards}.md`; `docs/presales/*`; `docs/blueprints/*`.
+- [x] `scripts/sdlc_metrics.py` + `docs/reports/sdlc-metrics.md`; `docs/{agentic-sdlc,ai-engineering-standards}.md`; `docs/presales/*`; `docs/blueprints/*`. (spec 016; generic part in `agentkit.sdlc`, review trailers in the spec template, `cmd:`/`route:`/`dir:` references checked, ADR 0020)
 
 ### P15 — wrap-up
 - [ ] README rewrite (EN), full gates, independent review (subagent), fixes, final CHANGELOG.

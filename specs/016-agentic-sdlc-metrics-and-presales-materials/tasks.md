@@ -117,7 +117,7 @@ One task at a time: test first, then code, then tick the box and commit.
   - put `Review-Accepted` and `Review-Rejected` trailers on every review-fix commit, 0 included, in the block with
     `Co-Authored-By`;
   - regenerate the report.
-- [ ] **T9** — wrap-up:
+- [x] **T9** — wrap-up:
   - specs 007–010: status `implemented` (their tasks are done; the done commit, not this one, ends their lead time);
   - CHANGELOG (v3 · stage 17);
   - README (the SDLC, presales and blueprint links);

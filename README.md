@@ -318,6 +318,19 @@ profile only. The UI renders model output as DOM text, never as HTML.
   sees every run: risk R13), and use the `local` profile or a provider with a zero-retention agreement for real
   profiles.
 
+## How it is built
+
+- [Way of working](docs/agentic-sdlc.md): spec first, one task per commit, reviewer subagents, the conventions the
+  metrics read; [AI engineering standards](docs/ai-engineering-standards.md): when agent output is accepted and
+  which paths always need a person.
+- [SDLC metrics](docs/reports/sdlc-metrics.md), generated from the repository by `scripts/sdlc_metrics.py`: lead time
+  per spec, review findings, the eval trend, and on request pull requests and LLM cost.
+- [Blueprints](docs/blueprints/README.md): the model layer, MCP-only data access, the eval gate and the agentic SDLC
+  kit, as patterns to take to another system.
+- Presales: [discovery template](docs/presales/discovery-template.md),
+  [two-hour architecture workshop](docs/presales/workshop-agenda.md) and an
+  [eleven-minute demo script](docs/presales/demo-script.md).
+
 ## Status
 
 Spec stages 0–12 are implemented (13 is the optional stretch stage: not done), with 124 tests — unit (no keys),

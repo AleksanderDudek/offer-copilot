@@ -642,3 +642,59 @@ Stages follow `docs/spec.md` §12. Decisions that go beyond the spec are in `doc
   - Search falls back to Postgres when the index answers short while it is behind.
   - The parsed-upload cache drops expired entries on every use, and keeps nothing reached through a transient
     fallback.
+
+## v3 · stage 17 — agentic SDLC metrics and presales materials (`specs/016-agentic-sdlc-metrics-and-presales-materials`, ADR 0020)
+
+- **Metrics from the repository** (`scripts/sdlc_metrics.py` → [`docs/reports/sdlc-metrics.md`](docs/reports/sdlc-metrics.md)):
+  - From the history: commits and the agent-assisted share (`Co-Authored-By`), test lines against code lines per
+    UTC ISO week.
+  - Per spec: status, tasks, and lead time from the first commit to the one that ticked the last task. Specs are
+    read from `HEAD`; a merge that brings in the last tick counts.
+  - Review findings from `Review-Accepted` / `Review-Rejected` trailers on review-fix commits: "not recorded" is
+    never shown as zero.
+  - The eval trend per baseline check, using the gate's own result selection and verdicts.
+  - On request: merged pull requests from GitHub GraphQL (`--github`: lead time, the share an AI reviewer looked
+    at, its threads addressed or open) and LLM cost from Postgres (`--from-db`: per week, and per finished run by
+    profile and mode next to the cost model's estimate).
+  - Every source is named with the reason it was or was not used, and the command still exits 0. The same inputs
+    give the same bytes. The token and the database URL never reach the output.
+- **`agentkit/sdlc`**: the generic part (git, specs, GitHub, the report), with no application imports and mypy
+  strict, usable in any repository that follows the conventions.
+- **Way of working:**
+  - [`docs/agentic-sdlc.md`](docs/agentic-sdlc.md) covers the loop, roles, commit conventions and what each number
+    can and cannot say.
+  - [`docs/ai-engineering-standards.md`](docs/ai-engineering-standards.md) covers when agent output is accepted, the
+    paths that always need a person (each one checked to exist), prompts, review findings and the hardening
+    checklists.
+  - The spec template's review task asks for the trailers. The constitution names the metrics command.
+- **Presales** ([`docs/presales/`](docs/presales/)):
+  - A discovery template: process, data, integrations, legal limits including residency and the Azure tenant,
+    success metrics and the token budget, each question with why it matters for the design.
+  - A two-hour architecture workshop.
+  - An eleven-minute demo in seven steps, each with what to show and say, the command or page, and a fallback
+    without a model key or Langfuse. The demo runs on the fictional example profile.
+- **Blueprints** ([`docs/blueprints/`](docs/blueprints/README.md)): the model layer, MCP-only data access, the eval
+  gate and the agentic SDLC kit. Each covers problem, shape, where it lives here, reuse, tests, and pitfalls
+  numbered from DECISIONS.
+- **Checked documents:** `tests/unit/doc_refs.py` resolves `cmd:` (scripts and their options, including option
+  values with written-out choices; `-m` modules found without importing them; make targets; compose files,
+  profiles and services; pnpm scripts), `route:` (the OpenAPI document and the UI's pages) and `dir:`. An inline
+  command or route outside a checked reference fails the document test.
+- **Docs:** ADR 0020 and DECISIONS 81–83 (review trailers in the last paragraph, the done commit, cost by profile).
+  Specs 007–010 are marked implemented, so the report no longer flags their status.
+- **After review** (constitution and security reviews; 23 findings accepted, 1 rejected, recorded in the commit's
+  trailers):
+  - Lead time:
+    - A merge is diffed against its first parent.
+    - "Same commit" compares commits, not seconds.
+    - The first commit is the oldest by date.
+  - The gate's documentation describes its real rule: `min`/`max` bounds and a tolerance for `--update`. There is
+    no five-point drop rule.
+  - GitHub input is checked:
+    - Only GitHub's own error types are echoed.
+    - Odd bodies, malformed tokens and non-slug values make the section unavailable instead of crashing or
+      widening the search.
+    - origin must be on github.com itself.
+  - `--from-db` opens a read-only session with connect and statement timeouts.
+  - A bad `--repo`, an empty `--ai-pattern` or a `--github` value that is not owner/repo exits 2.
+  - A broken `--mode` value in the standards was found by the new option-value check and fixed.

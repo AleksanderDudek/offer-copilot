@@ -1,6 +1,6 @@
 # 008 — quick check, estimates, metrics: requirements
 
-**Status:** accepted  ·  **Spec section:** docs/spec.md §5.2 (triage), §9.1, §9.4, §10, §10.1  ·  **Owner:** maintainer
+**Status:** implemented  ·  **Spec section:** docs/spec.md §5.2 (triage), §9.1, §9.4, §10, §10.1  ·  **Owner:** maintainer
 (accepted autonomously, see specs/001)
 
 ## Problem

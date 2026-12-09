@@ -139,42 +139,53 @@ capabilities:
 {{- end }}
 {{- end -}}
 
-{{/* Settings every app container shares; the database helper migrates only in the API's init container. */}}
+{{/* Settings every app container shares; the database helper migrates only in the API's init container.
+     Called with (dict "ctx" $ "component" <api | mcp-<name> | evals>). */}}
 {{- define "oc.appEnv" -}}
+{{- $v := .ctx.Values -}}
 - name: APPLY_MIGRATIONS
   value: "false"
 - name: LOG_JSON
   value: "true"
-{{- with .Values.modelProfile }}
+{{- with $v.modelProfile }}
 - name: MODEL_PROFILE
   value: {{ . | quote }}
 {{- end }}
-{{- with .Values.embeddings.model }}
+{{- with $v.embeddings.model }}
 - name: EMBEDDINGS_MODEL
   value: {{ . | quote }}
 {{- end }}
 - name: HF_HOME
   value: /models/hf
-{{- if .Values.embeddings.preloaded }}
+{{- if $v.embeddings.preloaded }}
 - name: FASTEMBED_CACHE_DIR
   value: /opt/models
 - name: HF_HUB_OFFLINE
   value: "1"
 {{- end }}
-{{- include "oc.dbTlsEnv" . }}
+{{- include "oc.dbTlsEnv" .ctx }}
 {{- include "oc.azureEnv" . }}
-{{- range $name, $value := .Values.env }}
+{{- range $name, $value := $v.env }}
 - name: {{ $name }}
   value: {{ $value | toString | quote }}
 {{- end }}
 {{- end -}}
 
-{{/* The settings the azure.* switches imply (specs/015): every app container gets the same view. */}}
+{{/* The settings the azure.* switches imply (specs/015), so they cannot disagree.
+     - AZURE_TOKEN_CREDENTIALS pins DefaultAzureCredential to one credential: the workload identity in the pods
+       that have one, the environment (nothing, unless someone sets a secret) in the others. No pod falls back to
+       the node's managed identity through the instance metadata service.
+     - The evals job runs its own database with the MCP servers inside the pod: it keeps the local backends, so it
+       never syncs into, reads or deletes from the deployment's index, container or document service. */}}
 {{- define "oc.azureEnv" -}}
-{{- $az := .Values.azure -}}
+{{- $az := .ctx.Values.azure -}}
+{{- $evals := eq .component "evals" -}}
 {{- if $az.workloadIdentity.enabled }}
 - name: AZURE_TOKEN_CREDENTIALS
-  value: prod
+  value: {{ ternary "WorkloadIdentityCredential" "EnvironmentCredential" (eq (include "oc.azureIdentity" .) "true") }}
+{{- end }}
+{{- if and (eq .ctx.Values.modelProfile "azure") (not $az.models.endpoint) }}
+{{- fail "azure.models.endpoint is required with modelProfile: azure (without it the OpenAI client would call api.openai.com)" }}
 {{- end }}
 {{- with $az.models.endpoint }}
 - name: AZURE_AI_ENDPOINT
@@ -182,6 +193,16 @@ capabilities:
 - name: MODEL_PROVIDERS
   value: azure
 {{- end }}
+{{- if $evals }}
+{{- if or $az.blob.enabled $az.search.enabled $az.documentIntelligence.enabled }}
+- name: BLOB_STORE
+  value: local
+- name: RETRIEVAL_BACKEND
+  value: pg
+- name: DOCUMENT_PARSERS
+  value: builtin
+{{- end }}
+{{- else }}
 {{- if $az.blob.enabled }}
 - name: BLOB_STORE
   value: azure
@@ -195,16 +216,15 @@ capabilities:
   value: azure_ai_search
 - name: AZURE_SEARCH_ENDPOINT
   value: {{ required "azure.search.endpoint is required with azure.search.enabled" $az.search.endpoint | quote }}
-{{- with $az.search.index }}
 - name: AZURE_SEARCH_INDEX
-  value: {{ . | quote }}
-{{- end }}
+  value: {{ required "azure.search.index is required with azure.search.enabled (one index per environment; the app deletes documents its database does not have)" $az.search.index | quote }}
 {{- end }}
 {{- if $az.documentIntelligence.enabled }}
 - name: DOCUMENT_PARSERS
   value: builtin,azure_document_intelligence
 - name: AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT
   value: {{ required "azure.documentIntelligence.endpoint is required with azure.documentIntelligence.enabled" $az.documentIntelligence.endpoint | quote }}
+{{- end }}
 {{- end }}
 {{- end -}}
 

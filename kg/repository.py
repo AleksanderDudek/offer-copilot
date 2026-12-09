@@ -151,14 +151,14 @@ class ProfileRepository:
     async def search_projection(
         conn: AsyncConnection[Any], embedding_model: str
     ) -> tuple[int, list[dict[str, Any]]]:
-        """The index version and, from the same snapshot, every chunk embedded with ``embedding_model`` as an
+        """The chunks version and, from the same snapshot, every chunk embedded with ``embedding_model`` as an
         external search index stores it (id, document id, heading, text, model, vector). On the caller's
         connection: the index sync holds its advisory lock there."""
         async with conn.transaction():
             await conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-            cur = await conn.execute("SELECT version FROM kb_state")
+            cur = await conn.execute("SELECT chunks_version FROM kb_state")
             row = await cur.fetchone()
-            version = int(row["version"]) if row else 0
+            version = int(row["chunks_version"]) if row else 0
             cur = await conn.execute(
                 """SELECT c.id::text AS id, c.doc_id::text AS doc_id, c.heading, c.text, c.embedding_model,
                           c.embedding
@@ -169,27 +169,28 @@ class ProfileRepository:
         return version, rows
 
     @staticmethod
-    async def mark_search_synced(conn: AsyncConnection[Any], synced_version: int) -> int | None:
-        """Record that the search index holds the data of ``synced_version``, bumping the version in the same
-        statement (caches keyed by it then drop results ranked by the old index). Returns the new version, or None
-        when the version moved since (another write landed during the sync: the index is still behind)."""
+    async def mark_search_synced(conn: AsyncConnection[Any], chunks_version: int) -> int | None:
+        """Record that the search index holds the chunks of ``chunks_version``, and bump the profile index version
+        in the same statement (caches keyed by it then drop results ranked by the old index). Returns the synced
+        chunks version, or None when documents or chunks changed since (the index is still behind)."""
         cur = await conn.execute(
-            """UPDATE kb_state SET version = version + 1, changed_at = now(), search_synced_version = version + 1
-               WHERE version = %s RETURNING version""",
-            (synced_version,),
+            """UPDATE kb_state SET version = version + 1, changed_at = now(), search_synced_version = chunks_version
+               WHERE chunks_version = %s RETURNING search_synced_version""",
+            (chunks_version,),
         )
         row = await cur.fetchone()
-        return int(row["version"]) if row else None
+        return int(row["search_synced_version"]) if row else None
 
     async def search_index_state(self) -> tuple[int, int | None] | None:
-        """``(version, search_synced_version)``, or None without a ``kb_state`` row."""
+        """``(chunks_version, search_synced_version)``, or None without a ``kb_state`` row. The index is behind
+        while the second is None or below the first; graph and taxonomy writes move neither (migration 009)."""
         async with self.pool.connection() as conn:
-            cur = await conn.execute("SELECT version, search_synced_version FROM kb_state")
+            cur = await conn.execute("SELECT chunks_version, search_synced_version FROM kb_state")
             row = await cur.fetchone()
         if row is None:
             return None
         synced = row["search_synced_version"]
-        return int(row["version"]), None if synced is None else int(synced)
+        return int(row["chunks_version"]), None if synced is None else int(synced)
 
     async def all_chunks(self) -> list[dict[str, Any]]:
         async with self.pool.connection() as conn:

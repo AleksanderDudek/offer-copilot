@@ -326,6 +326,7 @@ READ_BY = {
     "INDEX_TIMEOUT_S": "scripts/k8s_index.py",
     "EVAL_RESULTS_DIR": "evals/common.py",
     "AZURE_AI_ENDPOINT": "config/models.yaml",  # the azure provider's base_url_env
+    "AZURE_AI_API_KEY": "config/models.yaml",  # the azure provider's api_key_env (the evals job's key)
 }
 
 
@@ -915,7 +916,6 @@ def test_the_backend_settings_follow_the_azure_switches() -> None:
     expected = {
         "MODEL_PROFILE": "azure",
         "MODEL_PROVIDERS": "azure",
-        "AZURE_TOKEN_CREDENTIALS": "prod",
         "AZURE_AI_ENDPOINT": "https://example-foundry.openai.azure.com/openai/v1/",
         "BLOB_STORE": "azure",
         "AZURE_STORAGE_ACCOUNT_URL": "https://examplecopilot.blob.core.windows.net",
@@ -926,11 +926,20 @@ def test_the_backend_settings_follow_the_azure_switches() -> None:
         "DOCUMENT_PARSERS": "builtin,azure_document_intelligence",
         "AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT": "https://example-copilot-di.cognitiveservices.azure.com/",
     }
-    for suffix in ("-api", "-mcp-offers", "-mcp-profile-kb", "-mcp-tracker"):
+    # one credential each: the workload identity where the pod has one, else nothing that reaches the node's
+    # managed identity through the instance metadata service
+    credential = {
+        "-api": "WorkloadIdentityCredential",
+        "-mcp-offers": "WorkloadIdentityCredential",
+        "-mcp-profile-kb": "WorkloadIdentityCredential",
+        "-mcp-tracker": "EnvironmentCredential",
+    }
+    for suffix, cred in credential.items():
         spec = pod_spec(one(docs, "Deployment", suffix))
         main = next(c for c in spec["containers"] if c["name"] in ("api", "mcp"))
         env = env_of(main)
         assert {k: env.get(k) for k in expected} == expected, suffix
+        assert env["AZURE_TOKEN_CREDENTIALS"] == cred, suffix
     only_blob = render(
         "default",
         "--set",
@@ -950,6 +959,61 @@ def test_the_backend_settings_follow_the_azure_switches() -> None:
         assert not [
             k for k in env_of(api_container(render(name))) if k.startswith("AZURE_") or k == "BLOB_STORE"
         ]
+
+
+def test_the_evals_job_keeps_local_backends_and_no_identity() -> None:
+    """It runs its own database with the MCP servers in its pod: syncing it into the deployment's index would delete
+    the real profile's chunks, and without an identity it must not reach the node's through the metadata service."""
+    docs = render("azure", "--set", "evals.enabled=true")
+    job = one(docs, "CronJob", "-evals")
+    container = job["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]
+    env = env_of(container)
+    assert (
+        env["RETRIEVAL_BACKEND"] == "pg"
+        and env["BLOB_STORE"] == "local"
+        and env["DOCUMENT_PARSERS"] == "builtin"
+    )
+    assert not {"AZURE_SEARCH_ENDPOINT", "AZURE_SEARCH_INDEX", "AZURE_STORAGE_ACCOUNT_URL"} & set(env)
+    assert env["AZURE_TOKEN_CREDENTIALS"] == "EnvironmentCredential"
+    assert env["MODEL_PROVIDERS"] == "azure" and "AZURE_AI_API_KEY" in _secret_keys(container)
+    labels = job["spec"]["jobTemplate"]["spec"]["template"]["metadata"]["labels"]
+    assert "azure.workload.identity/use" not in labels
+
+
+@pytest.mark.parametrize(
+    ("extra", "message"),
+    [
+        (("--set", "modelProfile=azure"), "azure.models.endpoint is required with modelProfile: azure"),
+        (
+            ("-f", str(CHART / "values-azure.yaml"), "--set", "azure.search.index="),
+            "azure.search.index is required",
+        ),
+        (
+            (
+                "-f",
+                str(CHART / "values-azure.yaml"),
+                "--set",
+                "evals.enabled=true",
+                "--set",
+                "evals.profile=cheap",
+            ),
+            "evals.profile must be azure",
+        ),
+        (
+            (
+                "-f",
+                str(CHART / "values-azure.yaml"),
+                "--set",
+                "evals.enabled=true",
+                "--set-json",
+                "secrets.providerKeys=[]",
+            ),
+            "add AZURE_AI_API_KEY to secrets.providerKeys",
+        ),
+    ],
+)
+def test_azure_settings_that_would_leak_or_delete_do_not_render(extra: tuple[str, ...], message: str) -> None:
+    assert message in render_error(*extra)
 
 
 @pytest.mark.parametrize(

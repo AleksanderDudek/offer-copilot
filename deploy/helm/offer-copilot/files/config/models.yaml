@@ -17,7 +17,11 @@ providers:
   # Microsoft Foundry through its OpenAI v1 endpoint: https://<resource>.openai.azure.com/openai/v1/ (no api-version).
   # Model ids are deployment names: "azure:<deployment>". Without AZURE_AI_API_KEY the calls carry a Microsoft
   # Entra ID token (DefaultAzureCredential: workload identity, managed identity, az login; docs/azure.md).
-  azure:      { base_url_env: AZURE_AI_ENDPOINT, api_key_env: AZURE_AI_API_KEY, via: openai, max_concurrency: 8, entra_scope: "https://ai.azure.com/.default" }
+  # The endpoint is required and must be on Azure: without it the OpenAI client would call api.openai.com.
+  azure:
+    { base_url_env: AZURE_AI_ENDPOINT, base_url_required: true, api_key_env: AZURE_AI_API_KEY, via: openai,
+      max_concurrency: 8, entra_scope: "https://ai.azure.com/.default",
+      base_url_hosts: [".openai.azure.com", ".services.ai.azure.com", ".cognitiveservices.azure.com"] }
   fake:       {}   # deterministic scripted models for unit tests (no network, no key)
 
 # Catalog: capabilities + prices in USD per 1M tokens.

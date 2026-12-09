@@ -208,6 +208,39 @@ def test_parse_upload_formats() -> None:
         parse_upload(make_pdf([[]]), "scan.pdf")
 
 
+def test_a_parsed_upload_is_reused_for_a_while(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Another run on the same file does not pay for its analysis again (Document Intelligence bills per page)."""
+    from mcp_servers.offers import service
+
+    parsed: list[str] = []
+    real = service.parse_file_bytes
+
+    def counting(data: bytes, filename: str, chain: object) -> object:
+        parsed.append(filename)
+        return real(data, filename, chain)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(service, "parse_file_bytes", counting)
+    pdf = make_pdf([["Senior Data Engineer", "Spark, Airflow, dbt. Remote."]])
+    first, again = parse_upload(pdf, "offer.pdf"), parse_upload(pdf, "offer.pdf")
+    assert parsed == ["offer.pdf"] and first == again and first is not again
+    parse_upload(pdf, "renamed.pdf")  # the name is in the result and its errors: part of the key
+    parse_upload(pdf, "offer.pdf", ("builtin", "builtin"))  # another `parsers.prefer` may read it differently
+    assert parsed == ["offer.pdf", "renamed.pdf", "offer.pdf"]
+
+    monkeypatch.setattr(service, "PARSED_CACHE_SIZE", 1)
+    parse_upload(pdf, "third.pdf")
+    parse_upload(pdf, "renamed.pdf")  # pushed out by the bound
+    monkeypatch.setattr(service, "PARSED_TTL_S", 0.0)
+    parse_upload(pdf, "renamed.pdf")  # expired
+    assert parsed[3:] == ["third.pdf", "renamed.pdf", "renamed.pdf"]
+
+    with pytest.raises(ParseError):
+        parse_upload(make_pdf([[]]), "scan.pdf")
+    with pytest.raises(ParseError):
+        parse_upload(make_pdf([[]]), "scan.pdf")  # a failure is not remembered: tried again
+    assert parsed[-2:] == ["scan.pdf", "scan.pdf"]
+
+
 def test_html_sniffing_is_linear_on_hostile_comments() -> None:
     assert looks_like_html(b"<!-- c --><!-- d -->\n<!DOCTYPE html><html></html>", "offer.txt")
     started = time.monotonic()

@@ -21,9 +21,10 @@ from app.config import ROOT
 from app.services.profile import ProfileService
 from app.services.retention import RetentionService
 from app.services.uploads import UploadService
+from kg.build import build_graph
 from kg.repository import ProfileRepository
 from mcp_servers.profile_kb.service import ProfileKB
-from retrieval.azure.search import AzureSearchIndex, index_definition, sync_index
+from retrieval.azure.search import SYNC_LOCK, AzureSearchIndex, index_definition, sync_index
 from retrieval.blobs import LocalBlobStore
 from retrieval.config import RetrievalConfig, get_retrieval_config
 from retrieval.ingest import ingest_profile, resync_search_index_if_behind
@@ -69,6 +70,14 @@ async def chunk_ids(pool: AsyncConnectionPool[Any]) -> set[str]:
         return {r["id"] for r in await cur.fetchall()}
 
 
+async def cache_version(pool: AsyncConnectionPool[Any]) -> int:
+    async with pool.connection() as conn:
+        cur = await conn.execute("SELECT version FROM kb_state")
+        row = await cur.fetchone()
+    assert row is not None
+    return int(row["version"])
+
+
 async def state(pool: AsyncConnectionPool[Any]) -> tuple[int, int | None]:
     got = await ProfileRepository(pool).search_index_state()
     assert got is not None
@@ -101,6 +110,12 @@ async def test_the_ingest_creates_the_index_and_uploads_every_chunk(
     fields = {f.name: f for f in index.fields}
     assert fields["id"].key and fields["doc_id"].filterable and fields["embedding_model"].filterable
     assert fields["heading"].searchable and fields["text"].analyzer_name == "standard.lucene"
+    assert (
+        fields["text"].hidden
+        and fields["heading"].hidden
+        and fields["embedding"].hidden
+        and not fields["id"].hidden
+    )
     assert fields["embedding"].vector_search_dimensions == 256
     profile = index.vector_search.profiles[0]
     (algorithm,) = index.vector_search.algorithms
@@ -117,6 +132,35 @@ async def test_a_new_embedder_recreates_the_index(
     assert service.indexes.calls == [("get_index", NAME), ("delete_index", NAME), ("create_index", NAME)]
     await sync_index(clean_db, EMB, AZURE, service.open)
     assert service.indexes.calls[3:] == [("get_index", NAME)]  # same dimensions: left alone
+
+
+async def test_an_index_with_other_fields_is_never_deleted(
+    clean_db: AsyncConnectionPool[Any], service: Service
+) -> None:
+    """A mistyped AZURE_SEARCH_INDEX, or a service shared with another application: the sync refuses."""
+    from azure.search.documents.indexes.models import SearchIndex, SimpleField
+
+    foreign = SearchIndex(name=NAME, fields=[SimpleField(name="sku", type="Edm.String", key=True)])
+    service.indexes.indexes[NAME] = foreign
+    await ingest_profile(clean_db, EXAMPLE, EMB)
+    report = await sync_index(clean_db, EMB, AZURE, service.open)
+    assert report.error is not None and "not this app's index" in report.error
+    assert service.indexes.indexes[NAME] is foreign and ("delete_index", NAME) not in service.indexes.calls
+    assert not service.search.documents
+
+
+async def test_an_index_from_before_hidden_fields_is_recreated(
+    clean_db: AsyncConnectionPool[Any], service: Service
+) -> None:
+    old = index_definition(NAME, 256)
+    for f in old.fields:
+        f.hidden = False
+    service.indexes.indexes[NAME] = old
+    await ingest_profile(clean_db, EXAMPLE, EMB)
+    await sync_index(clean_db, EMB, AZURE, service.open)
+    assert ("delete_index", NAME) in service.indexes.calls
+    hidden = {f.name for f in service.indexes.indexes[NAME].fields if f.hidden}
+    assert hidden == {"heading", "text", "embedding"}
 
 
 async def test_uploads_go_in_batches_of_at_most_1000(
@@ -203,8 +247,25 @@ async def test_a_sync_moves_the_version_and_records_it(
     assert (
         synced is None or synced < version
     )  # kb_state outlives clean_db; the ingest moved the version past it
+    caches_before = await cache_version(clean_db)
     report = await sync_index(clean_db, EMB, AZURE, service.open)
-    assert report.synced_version == version + 1 and await state(clean_db) == (version + 1, version + 1)
+    assert report.synced_version == version and await state(clean_db) == (version, version)
+    assert await cache_version(clean_db) > caches_before  # results ranked by the old index leave the caches
+
+
+async def test_a_graph_build_after_the_sync_leaves_the_index_in_step(
+    clean_db: AsyncConnectionPool[Any], service: Service, azure_backend: None
+) -> None:
+    """The index copies chunks only: rebuilding the knowledge graph (every re-index does, after the ingest) moves the
+    caches' version, not the chunks', so /health stays ok and the sweep has nothing to sync."""
+    report = await ingest_profile(clean_db, EXAMPLE, EMB, search_index=service.open)
+    assert report.search_index is not None and report.search_index["error"] is None
+    await build_graph(clean_db, EMB, ROOT / "data" / "taxonomy" / "skills.yaml", extractor="rules")
+    kb = ProfileKB(clean_db, EMB, retriever=_NoSearch())
+    assert await kb.search_index_status() == "ok"
+    opened = service.opened
+    assert await resync_search_index_if_behind(clean_db, EMB, open_index=service.open) is None
+    assert service.opened == opened
 
 
 async def test_a_write_during_the_sync_keeps_the_index_behind(
@@ -277,6 +338,41 @@ async def test_two_syncs_take_turns(clean_db: AsyncConnectionPool[Any]) -> None:
     )
     assert activity.peak == 1  # the advisory lock serialised them
     assert sorted(r.synced_version or 0 for r in reports)[0] > 0 and all(r.error is None for r in reports)
+
+
+async def test_a_sync_gives_up_while_another_holds_the_lock(
+    clean_db: AsyncConnectionPool[Any], service: Service
+) -> None:
+    await ingest_profile(clean_db, EXAMPLE, EMB)
+    async with clean_db.connection() as holder:
+        await holder.execute("SELECT pg_advisory_lock(%s)", (SYNC_LOCK,))
+        try:
+            report = await sync_index(
+                clean_db,
+                EMB,
+                AZURE,
+                lambda: AzureSearchIndex(service.indexes, service.search, NAME, lock_wait_s=0.3),
+            )
+        finally:
+            await holder.execute("SELECT pg_advisory_unlock(%s)", (SYNC_LOCK,))
+    assert report.error is not None and "another sync held the lock" in report.error
+    assert service.indexes.calls == [] and service.search.documents == {}  # nothing touched while waiting
+
+
+async def test_a_hung_sync_times_out_and_the_next_one_runs(
+    clean_db: AsyncConnectionPool[Any], service: Service
+) -> None:
+    await ingest_profile(clean_db, EXAMPLE, EMB)
+    service.search.activity.pause_s = 30  # the upload never answers
+    hung = await sync_index(
+        clean_db, EMB, AZURE, lambda: AzureSearchIndex(service.indexes, service.search, NAME, timeout_s=0.2)
+    )
+    assert hung.error == "TimeoutError" and hung.synced_version is None
+    service.search.activity.pause_s = 0
+    again = await sync_index(
+        clean_db, EMB, AZURE, lambda: AzureSearchIndex(service.indexes, service.search, NAME, lock_wait_s=1)
+    )
+    assert again.error is None and again.synced_version == (await state(clean_db))[0]  # the lock was released
 
 
 async def test_the_postgres_backend_never_calls_azure(clean_db: AsyncConnectionPool[Any]) -> None:

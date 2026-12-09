@@ -81,6 +81,7 @@ class AzureBlobStore:
         return cls(client, credential)
 
     async def put(self, data: bytes, filename: str) -> str:
+        from azure.core.exceptions import AzureError
         from azure.storage.blob import ContentSettings
 
         key = blob_key(data, filename)
@@ -91,12 +92,12 @@ class AzureBlobStore:
                 overwrite=True,  # content-addressed: the same key always holds the same bytes
                 content_settings=ContentSettings(content_type="application/octet-stream"),
             )
-        except Exception as exc:
+        except (AzureError, OSError) as exc:  # the service or the network; a bug propagates
             raise BlobUnavailableError(f"Blob Storage refused the upload: {describe(exc)}") from exc
         return f"{self.scheme}://{key}"
 
     async def get(self, uri: str) -> bytes:
-        from azure.core.exceptions import ResourceNotFoundError
+        from azure.core.exceptions import AzureError, ResourceNotFoundError
 
         key = blob_key_from_uri(uri, self.scheme)
         try:
@@ -104,12 +105,12 @@ class AzureBlobStore:
             data: bytes = await downloader.readall()
         except ResourceNotFoundError as exc:
             raise BlobNotFoundError("the blob is not in the container") from exc
-        except Exception as exc:
+        except (AzureError, OSError) as exc:  # the service or the network; a bug propagates
             raise BlobUnavailableError(f"Blob Storage did not return the file: {describe(exc)}") from exc
         return data
 
     async def delete(self, uri: str) -> bool:
-        from azure.core.exceptions import ResourceNotFoundError
+        from azure.core.exceptions import AzureError, ResourceNotFoundError
 
         if is_foreign(uri, self.scheme):
             log.warning("blob of another store left in place", extra={"scheme": uri.partition("://")[0]})
@@ -119,7 +120,7 @@ class AzureBlobStore:
             await self._container.delete_blob(key)
         except ResourceNotFoundError:
             return False
-        except Exception as exc:
+        except (AzureError, OSError) as exc:  # the service or the network; a bug propagates
             raise BlobUnavailableError(f"Blob Storage did not delete the file: {describe(exc)}") from exc
         return True
 

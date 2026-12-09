@@ -36,7 +36,7 @@ spec:
             - name: mcp
               containerPort: {{ $s.port }}
           env:
-            {{- include "oc.appEnv" $ | trim | nindent 12 }}
+            {{- include "oc.appEnv" (dict "ctx" $ "component" $component) | trim | nindent 12 }}
             # Host headers this server accepts (DNS-rebinding protection): its Service, short and qualified
             - name: MCP_ALLOWED_HOSTS
               value: {{ printf "%s:*,%s.%s:*,%s.%s.svc:*,%s.%s.svc.cluster.local:*" $svc $svc $.Release.Namespace $svc $.Release.Namespace $svc $.Release.Namespace | quote }}

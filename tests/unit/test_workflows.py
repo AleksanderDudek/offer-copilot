@@ -278,6 +278,18 @@ def test_ci_runs_trivy_from_the_image_pinned_by_digest() -> None:
     assert ci.count(pinned) == 2
 
 
+def test_ci_audits_and_scans_the_optional_azure_extra() -> None:
+    ci = load(ROOT / ".github" / "workflows" / "ci.yml")
+    security = "\n".join(step.get("run", "") for step in ci["jobs"]["security"]["steps"])
+    assert "uv export --frozen --no-dev --all-extras" in security  # pip-audit sees the Azure SDKs too
+    docker = "\n".join(step.get("run", "") for step in ci["jobs"]["docker"]["steps"])
+    assert "docker build --build-arg EXTRAS=azure -t offer-copilot:ci-azure ." in docker
+    assert (
+        "for image in offer-copilot:ci offer-copilot:ci-azure" in docker
+        and '--ignore-unfixed "$image"' in docker
+    )
+
+
 def test_deploy_holds_no_stored_credential_and_only_staging_gets_an_oidc_token() -> None:
     workflow = load(DEPLOY)
     assert "secrets." not in DEPLOY.read_text(encoding="utf-8")

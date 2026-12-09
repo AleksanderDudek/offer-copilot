@@ -218,7 +218,8 @@ evals:
 azure:
   workloadIdentity:
     # The azure.workload.identity/use label on the pods that call Azure (the API; mcp-offers with blob or document
-    # intelligence; mcp-profile-kb with search) and AZURE_TOKEN_CREDENTIALS=prod (no developer credentials)
+    # intelligence; mcp-profile-kb with search), with AZURE_TOKEN_CREDENTIALS=WorkloadIdentityCredential there and
+    # EnvironmentCredential in every other pod: no developer credentials, no node identity through IMDS
     enabled: false
   models:
     endpoint: ""           # AZURE_AI_ENDPOINT (https://<resource>.openai.azure.com/openai/v1/); sets MODEL_PROVIDERS=azure

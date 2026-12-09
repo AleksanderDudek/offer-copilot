@@ -413,7 +413,9 @@ up rather than out: raise `api.resources`.
 ### Egress
 
 Egress is limited for Valkey, Postgres, the index job, `mcp-profile-kb` and `mcp-tracker` (see "What runs in the
-cluster"); `mcp-profile-kb` also gets HTTPS when `azure.search.enabled` is on. It stays open for three workloads:
+cluster"); `mcp-profile-kb` also gets HTTPS when `azure.search.enabled` is on. A NetworkPolicy cannot name hosts,
+so that HTTPS rule allows port 443 to any address: a residual risk, closed by private endpoints in the rule or an
+FQDN policy (docs/azure.md, "On AKS"). It stays open for three workloads:
 - the API, which calls the model providers;
 - `mcp-offers`, which fetches offer pages by URL;
 - the evals job, which calls the model providers.

@@ -41,12 +41,16 @@ class ParseError(ValueError):
 class TryNextParser(ParseError):
     """This parser cannot read the file, another one may. ``reason`` goes to the log (never a file name, text or a
     service's response); ``transient`` marks a failure worth retrying later, whose message (try again, or paste
-    the text) the user then gets when no parser succeeds."""
+    the text) the user then gets when no parser succeeds; ``misconfigured`` marks one that retrying will not fix
+    (the service refused the app's credentials), logged as a warning all the same."""
 
-    def __init__(self, message: str, *, reason: str, transient: bool = False) -> None:
+    def __init__(
+        self, message: str, *, reason: str, transient: bool = False, misconfigured: bool = False
+    ) -> None:
         super().__init__(message)
         self.reason = reason
         self.transient = transient
+        self.misconfigured = misconfigured
 
 
 @dataclass
@@ -96,7 +100,8 @@ def _decode(data: bytes, filename: str) -> str:
 
 def clean_text(text: str) -> str:
     text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\u00a0", " ")
-    text = re.sub(r"[ \t]+\n", "\n", text)
+    # line by line: a regex for trailing blanks restarts at every space of a long run (quadratic)
+    text = "\n".join(line.rstrip(" \t") for line in text.split("\n"))
     return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 
@@ -295,7 +300,7 @@ def parse_document(
         except TryNextParser as exc:
             # the format and the reason only: the file name and its text are personal data
             log.log(
-                logging.WARNING if exc.transient else logging.INFO,
+                logging.WARNING if exc.transient or exc.misconfigured else logging.INFO,
                 "parser passed the file on",
                 extra={"parser": parser.name, "format": fmt, "reason": exc.reason},
             )

@@ -16,6 +16,7 @@ from dataclasses import asdict, dataclass
 from types import TracebackType
 from typing import TYPE_CHECKING, Any, Self
 
+import psycopg
 from psycopg_pool import AsyncConnectionPool
 
 from agentkit.llm.embeddings import Embedder
@@ -27,6 +28,8 @@ from retrieval.hybrid import ChunkHit
 from retrieval.retriever import Reranker, Retriever, candidate_count, rerank_hits
 
 if TYPE_CHECKING:
+    from psycopg import AsyncConnection
+
     from retrieval.azure.settings import AzureSettings
 
 log = logging.getLogger(__name__)
@@ -36,6 +39,9 @@ SEARCH_TIMEOUT_S = 10.0  # the whole request, retries included; then Postgres an
 RETRIES = 2  # the SDK's retry policy (429 and 5xx); its default (10) outlasts any useful wait
 BATCH = 1000  # documents per indexing request (the service's limit)
 SYNC_LOCK = 0x0FFE_C0DE_0015  # pg_advisory_lock key: one sync at a time across processes
+SYNC_TIMEOUT_S = 300.0  # one whole sync; past it the sync is reported failed and the lock released
+LOCK_WAIT_S = SYNC_TIMEOUT_S + 30  # waiting for another sync: it either finishes or times out within this
+LOCK_POLL_S = 0.25
 PROFILE = "hnsw-cosine"
 
 
@@ -115,6 +121,11 @@ class AzureAISearchRetriever:
             for pos, (cid, score) in enumerate(ranked, start=1)
             if (row := rows.get(cid)) is not None  # an id the index still has after a delete: dropped
         ]
+        if dropped := len(ranked) - len(hits):
+            # a sync that has not run yet, or an index holding another database's chunks (a shared name)
+            log.warning("search index returned chunks postgres does not have", extra={"dropped": dropped})
+            if len(hits) < min(k, len(ranked)):  # too few left to answer: Postgres has every current chunk
+                return await self.fallback.search(query, k)
         return await rerank_hits(self.reranker, query, hits, k)
 
     async def _rank(self, query: str, top: int) -> list[tuple[str, float]]:
@@ -152,7 +163,9 @@ class SearchSyncReport:
     index: str
     uploaded: int = 0
     deleted: int = 0
-    synced_version: int | None = None  # None: not recorded as synced (an error, or a write landed meanwhile)
+    synced_version: int | None = (
+        None  # the chunks version synced; None: an error, or chunks changed meanwhile
+    )
     error: str | None = None  # error type and HTTP status only
 
     def as_dict(self) -> dict[str, Any]:
@@ -161,7 +174,9 @@ class SearchSyncReport:
 
 def index_definition(name: str, dimensions: int) -> Any:
     """The index: the chunk id as key, the document id and embedding model filterable, heading and text searchable
-    (``standard.lucene``: profile text mixes Polish and English), the vector with HNSW and cosine."""
+    (``standard.lucene``: profile text mixes Polish and English), the vector with HNSW and cosine. Heading, text and
+    vector are never returned (``hidden``): queries select the id, and a reader of the index cannot page through
+    the profile's text with it."""
     from azure.search.documents.indexes.models import (
         HnswAlgorithmConfiguration,
         HnswParameters,
@@ -183,13 +198,14 @@ def index_definition(name: str, dimensions: int) -> Any:
         fields=[
             SimpleField(name="id", type=string, key=True),
             SimpleField(name="doc_id", type=string, filterable=True),
-            SearchableField(name="heading", analyzer_name=lucene),
-            SearchableField(name="text", analyzer_name=lucene),
+            SearchableField(name="heading", analyzer_name=lucene, hidden=True),
+            SearchableField(name="text", analyzer_name=lucene, hidden=True),
             SimpleField(name="embedding_model", type=string, filterable=True),
             SearchField(
                 name=VECTOR_FIELD,
                 type=SearchFieldDataType.Collection(SearchFieldDataType.SINGLE),
                 searchable=True,
+                hidden=True,
                 vector_search_dimensions=dimensions,
                 vector_search_profile_name=PROFILE,
             ),
@@ -205,18 +221,35 @@ def index_definition(name: str, dimensions: int) -> Any:
     )
 
 
-def _dimensions(index: Any) -> int | None:
-    return next((f.vector_search_dimensions for f in index.fields or [] if f.name == VECTOR_FIELD), None)
+FIELDS = frozenset({"id", "doc_id", "heading", "text", "embedding_model", VECTOR_FIELD})
+HIDDEN = frozenset({"heading", "text", VECTOR_FIELD})
+
+
+def _shape(index: Any) -> tuple[int | None, frozenset[str]]:
+    """What :func:`index_definition` decides and an index keeps: the vector's dimensions, the hidden fields."""
+    fields = index.fields or []
+    dimensions = next((f.vector_search_dimensions for f in fields if f.name == VECTOR_FIELD), None)
+    return dimensions, frozenset(f.name for f in fields if getattr(f, "hidden", False))
 
 
 class AzureSearchIndex:
     """The index as a projection of Postgres: :meth:`sync` makes it hold exactly the chunks embedded with the
     current model. Open it with ``async with`` (the clients close on exit)."""
 
-    def __init__(self, index_client: Any, search_client: Any, name: str, credential: Any = None) -> None:
+    def __init__(
+        self,
+        index_client: Any,
+        search_client: Any,
+        name: str,
+        credential: Any = None,
+        *,
+        timeout_s: float = SYNC_TIMEOUT_S,
+        lock_wait_s: float = LOCK_WAIT_S,
+    ) -> None:
         """``index_client``: an aio ``SearchIndexClient``; ``search_client``: an aio ``SearchClient`` on ``name``."""
         self.index_client, self.search_client, self.name = index_client, search_client, name
         self._credential = credential
+        self.timeout_s, self.lock_wait_s = timeout_s, lock_wait_s
 
     @classmethod
     def from_settings(cls, config: RetrievalConfig, s: AzureSettings) -> AzureSearchIndex:
@@ -229,7 +262,11 @@ class AzureSearchIndex:
         name = config.azure_ai_search.index
         timeout = int(s.azure_timeout_s)
         credential = credential_for_async(s.azure_search_api_key)
-        opts: dict[str, Any] = {"connection_timeout": timeout, "read_timeout": timeout}
+        opts: dict[str, Any] = {
+            "connection_timeout": timeout,
+            "read_timeout": timeout,
+            "retry_total": RETRIES,
+        }
         return cls(
             SearchIndexClient(s.azure_search_endpoint, credential, **opts),
             SearchClient(s.azure_search_endpoint, name, credential, **opts),
@@ -249,18 +286,25 @@ class AzureSearchIndex:
             await self._credential.close()
 
     async def ensure_index(self, dimensions: int) -> bool:
-        """Create the index, or recreate it when its vector dimensions differ (a new embedder). True if created."""
+        """Create the index, or recreate this app's index when its shape changed (a new embedder's dimensions, or
+        fields made hidden since). True if created. An index with other fields is not this app's copy: it is left
+        alone and the sync fails (a mistyped or shared name must never delete someone's index)."""
         from azure.core.exceptions import ResourceNotFoundError
 
         try:
             existing = await self.index_client.get_index(self.name)
         except ResourceNotFoundError:
             existing = None
-        if existing is not None and _dimensions(existing) == dimensions:
-            return False
         if existing is not None:
+            if {f.name for f in existing.fields or []} != FIELDS:
+                raise SearchSyncError(
+                    f"index {self.name!r} has other fields: it is not this app's index and is left alone "
+                    "(set AZURE_SEARCH_INDEX to a name of its own)"
+                )
+            if _shape(existing) == (dimensions, HIDDEN):
+                return False
             log.warning(
-                "search index dimensions changed, recreating it",
+                "search index definition changed, recreating it",
                 extra={"index": self.name, "dimensions": dimensions},
             )
             await self.index_client.delete_index(self.name)
@@ -280,26 +324,52 @@ class AzureSearchIndex:
             raise SearchSyncError(f"{failed} of {len(documents)} documents failed ({op})")
         return len(documents)
 
+    async def _lock(self, conn: AsyncConnection[Any]) -> None:
+        """Take the sync lock, waiting at most ``lock_wait_s`` for another sync (never blocking in Postgres, where
+        a lock left behind would hold every later sync)."""
+        deadline = asyncio.get_running_loop().time() + self.lock_wait_s
+        while True:
+            row = await (
+                await conn.execute("SELECT pg_try_advisory_lock(%s) AS got", (SYNC_LOCK,))
+            ).fetchone()
+            if row is not None and row["got"]:
+                return
+            if asyncio.get_running_loop().time() >= deadline:
+                raise SearchSyncError(f"another sync held the lock for {self.lock_wait_s:.0f} s")
+            await asyncio.sleep(LOCK_POLL_S)
+
     async def sync(self, pool: AsyncConnectionPool[Any], embedder: Embedder) -> SearchSyncReport:
         """Under a Postgres advisory lock (one sync at a time, across processes): ensure the index, upload every
         chunk embedded with the current model, delete the keys Postgres no longer has, then record the version the
-        upload was read at as synced, unless a write landed meanwhile."""
+        upload was read at as synced, unless a write landed meanwhile. The whole sync gets ``timeout_s``
+        (``TimeoutError``); the lock is released however it ends."""
         report = SearchSyncReport(index=self.name)
         async with (
             pool.connection() as conn
         ):  # a session lock lives on one connection: the sync's queries use it
-            await conn.execute("SELECT pg_advisory_lock(%s)", (SYNC_LOCK,))
+            await self._lock(conn)
             try:
-                await self.ensure_index(len(await embedder.embed_query("dimension probe")))
-                version, rows = await ProfileRepository.search_projection(conn, embedder.model_id)
-                report.uploaded = await self._batches("merge_or_upload_documents", rows)
-                stale = sorted(await self._index_keys() - {r["id"] for r in rows})
-                report.deleted = await self._batches("delete_documents", [{"id": k} for k in stale])
-                report.synced_version = await ProfileRepository.mark_search_synced(conn, version)
+                async with asyncio.timeout(self.timeout_s):
+                    await self.ensure_index(len(await embedder.embed_query("dimension probe")))
+                    version, rows = await ProfileRepository.search_projection(conn, embedder.model_id)
+                    report.uploaded = await self._batches("merge_or_upload_documents", rows)
+                    stale = sorted(await self._index_keys() - {r["id"] for r in rows})
+                    report.deleted = await self._batches("delete_documents", [{"id": k} for k in stale])
+                    report.synced_version = await ProfileRepository.mark_search_synced(conn, version)
             finally:
-                await conn.execute("SELECT pg_advisory_unlock(%s)", (SYNC_LOCK,))
+                await _unlock(conn)
         log.info("search index synced", extra=report.as_dict())
         return report
+
+
+async def _unlock(conn: AsyncConnection[Any]) -> None:
+    """Release the sync lock. If the connection cannot (a query cut off by the timeout), close it: the session
+    ends and Postgres drops its locks, instead of a pooled connection keeping the lock for good."""
+    try:
+        await conn.execute("SELECT pg_advisory_unlock(%s)", (SYNC_LOCK,))
+    except psycopg.Error:  # cut off mid-query, broken or busy: the session cannot be trusted with the lock
+        log.warning("search sync lock not released, closing its connection")
+        await conn.close()
 
 
 async def sync_index(

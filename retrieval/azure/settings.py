@@ -12,10 +12,12 @@ from functools import lru_cache
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from retrieval.config import ENV_FILE
+
 
 class AzureSettings(BaseSettings):
     # env_ignore_empty: `AZURE_SEARCH_API_KEY=` in .env means "no key" (Entra ID), not an empty key
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore", env_ignore_empty=True)
+    model_config = SettingsConfigDict(env_file=ENV_FILE, extra="ignore", env_ignore_empty=True)
 
     # Blob Storage (BLOB_STORE=azure): account URL + container with Entra ID, or a connection string with a key
     azure_storage_account_url: str | None = None

@@ -111,7 +111,9 @@ def _load_parsed(path: Path, root: Path) -> Doc:
         metadata={k: v for k, v in meta.items() if v is not None},
         content=parsed.text,
         body=parsed.text,
-        content_hash=hashlib.sha256(data).hexdigest(),
+        # what is stored, not the file's bytes: switching DOCUMENT_PARSERS (or a fallback while a service is
+        # down) re-chunks the file the next ingest, instead of keeping the other parser's text for good
+        content_hash=sha256(f"{parsed.parser}\n{parsed.text}"),
     )
 
 

@@ -16,6 +16,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from agentkit.settings import get_agentkit_settings
 
+# the repository's .env, as app.config reads it: a process started from another directory sees the same settings
+ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
+
 ChunkStrategy = Literal["markdown_headers", "fixed", "semantic"]
 ParserName = Literal["builtin", "docling", "azure_document_intelligence"]
 RetrievalBackend = Literal["pg", "azure_ai_search"]
@@ -72,7 +75,7 @@ class RetrievalConfig(BaseModel):
 class RetrievalEnv(BaseSettings):
     """Environment (or ``.env``) overrides of ``retrieval.yaml``."""
 
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore", env_ignore_empty=True)
+    model_config = SettingsConfigDict(env_file=ENV_FILE, extra="ignore", env_ignore_empty=True)
 
     # parsers.prefer, comma-separated: e.g. builtin,azure_document_intelligence
     document_parsers: str | None = None

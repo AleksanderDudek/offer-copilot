@@ -244,7 +244,9 @@ Newest last. Each entry: what, why.
 70. **A parser passes a file on with `TryNextParser`** (`retrieval/parsers.py`). pypdf on a scan without a text layer
     and Document Intelligence when it is unreachable raise it, and the next parser in `parsers.prefer` takes the
     file. When every parser fails, the first transient error is raised, so the user reads "try again in a few
-    minutes" rather than the last parser's "no text". Only a transient pass-on is logged as a warning.
+    minutes" rather than the last parser's "no text". Only timeouts, network errors, 408, 429 and 5xx are transient;
+    a refused credential is not (retrying will not fix it), but it is logged as a warning like a transient one,
+    because an operator has to act on it.
 71. **Azure AI Search gets 10 seconds, retries included, then Postgres answers** (`retrieval/azure/search.py`,
     `SEARCH_TIMEOUT_S`, `RETRIES = 2`). The SDK's default of ten retries would hold a matching run for minutes, and
     the Postgres retriever has the same chunks. Document Intelligence gets three retries. Blob Storage keeps its
@@ -252,7 +254,9 @@ Newest last. Each entry: what, why.
     upload during an outage gets its 503 in seconds, not after a minute.
 72. **A change of embedding dimensions recreates the search index** (`AzureSearchIndex.ensure_index`). A vector
     field's dimensions cannot change, and the index is a copy that the next sync refills, so dropping it costs
-    nothing. Every sync re-uploads every chunk; diffing by content was not worth it for one profile.
+    nothing. Every sync re-uploads every chunk; diffing by content was not worth it for one profile. Only an index
+    with exactly this app's fields is ever dropped: one with other fields fails the sync, because a mistyped or
+    shared `AZURE_SEARCH_INDEX` must never delete someone else's index.
 73. **`.env.example` leaves `RETRIEVAL_BACKEND` and `DOCUMENT_PARSERS` commented out.** They override
     `config/retrieval.yaml`; a copied `.env` that set them would silently win over a later edit of the file.
     `BLOB_STORE` has no file to override, so it is set to its default.
@@ -260,3 +264,27 @@ Newest last. Each entry: what, why.
     resource but no search service can still check the model call. The search test syncs an index named for the
     run, never the one in `AZURE_SEARCH_INDEX`, and drops it in fixture teardown so a failed cleanup does not hide
     the test's own failure.
+75. **The `azure` provider has no default endpoint** (`config/models.yaml`, `base_url_required`, `base_url_hosts`).
+    The OpenAI client falls back to `api.openai.com` without a base URL, so a missing `AZURE_AI_ENDPOINT` would send
+    the tenant's prompts outside it. The router refuses before building a client, and accepts only https URLs on the
+    Foundry and Azure OpenAI hosts, so a typo cannot point the calls elsewhere either.
+76. **`AZURE_TOKEN_CREDENTIALS` names one credential per pod** (`templates/_helpers.tpl`, `oc.azureEnv`). `prod`
+    still includes the managed identity credential, which on AKS reaches the node's identity through IMDS from any
+    pod. Pods with a workload identity get `WorkloadIdentityCredential`; the others get `EnvironmentCredential`,
+    which finds nothing unless someone sets its variables.
+77. **The search index is compared with a chunks version, not the cache version** (migration 009,
+    `kb_state.chunks_version`). `kb_state.version` moves on every graph write too, because it keys the profile
+    caches; comparing the index with it showed the index as behind after every graph build, which sent operators to
+    rebuild an index that was in step. Only writes to `documents` and `chunks` move the new counter.
+78. **The index sync waits for its lock with a deadline** (`AzureSearchIndex._lock`, `LOCK_WAIT_S`, `SYNC_TIMEOUT_S`).
+    The pool is autocommit, so a transaction-scoped lock would be released after its own statement; the sync keeps a
+    session lock, polls `pg_try_advisory_lock` instead of blocking in Postgres, runs under a timeout, and closes a
+    connection that cannot release the lock, so a lock left on a pooled connection cannot stop every later sync.
+79. **A parsed file's change check hashes the parser and its text, not the bytes** (`retrieval/chunking.py`). The
+    stored document is the text; with a hash of the bytes, switching `DOCUMENT_PARSERS`, or a fallback while Document
+    Intelligence was down, kept the other parser's text until the file itself changed. The first ingest after the
+    change re-chunks PDF and DOCX files once.
+80. **`mcp-offers` reuses a parsed upload for an hour** (`mcp_servers/offers/service.py`, `PARSED_TTL_S`,
+    `PARSED_CACHE_SIZE`). Document Intelligence bills per page, and a second run on the same file (a retry, another
+    profile) would pay again. The cache is per process and bounded; failures are not kept, so a transient one is
+    tried again. Redis was not used: the saving is small and the text of an offer would then outlive the process.

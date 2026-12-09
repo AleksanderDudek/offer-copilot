@@ -137,7 +137,7 @@ async def test_layout_analysis_of_a_pdf() -> None:
         doc = await asyncio.to_thread(parser.parse, pdf, "live-test.pdf")
     finally:
         parser.client.close()
-    assert doc.parser == "azure_document_intelligence" and doc.pages == 1
+    assert doc.parser == "azure-document-intelligence" and doc.pages == 1
     assert "Senior AI Engineer" in doc.text and "LangGraph" in doc.text
 
 

@@ -12,6 +12,7 @@ from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from typing import Literal
 
+from agentkit.llm import provider_features
 from agentkit.llm.config import ConfigError, ModelsConfig, TaskConfig, split_model_id
 from agentkit.settings import declared_tasks, get_agentkit_settings
 
@@ -28,14 +29,29 @@ class ConfigIssue:
         return asdict(self)
 
 
-def has_credentials(cfg: ModelsConfig, model_id: str, env: Mapping[str, str] | None = None) -> bool:
-    """True when the provider needs no key, the key is optional, or its env var is set."""
+def credentials_problem(cfg: ModelsConfig, model_id: str, env: Mapping[str, str] | None = None) -> str | None:
+    """Why ``model_id`` cannot be called with this environment, or None: a missing key, a missing or foreign
+    endpoint for a provider without a default one, or Microsoft Entra ID without the Azure SDK."""
     env = os.environ if env is None else env
     provider, _ = split_model_id(model_id)
     pcfg = cfg.providers.get(provider)
     if pcfg is None:
-        return False
-    return pcfg.has_credentials(env)
+        return f"unknown provider {provider!r}"
+    if url_problem := pcfg.base_url_problem(env):
+        return url_problem
+    if not pcfg.has_credentials(env):
+        return f"{pcfg.api_key_env} is not set"
+    if pcfg.uses_entra(env) and not provider_features.entra_sdk_available():
+        return (
+            f"Microsoft Entra ID needs the Azure SDK (`uv sync --extra azure`, image: `--build-arg EXTRAS=azure`), "
+            f"or set {pcfg.api_key_env}"
+        )
+    return None
+
+
+def has_credentials(cfg: ModelsConfig, model_id: str, env: Mapping[str, str] | None = None) -> bool:
+    """True when the model can be called: see :func:`credentials_problem`."""
+    return credentials_problem(cfg, model_id, env) is None
 
 
 def check_task(
@@ -76,9 +92,8 @@ def check_task(
                     profile,
                 )
             )
-        if not has_credentials(cfg, model_id, env):
-            key_env = cfg.providers[provider].api_key_env
-            issues.append(ConfigIssue("warning", f"{key_env} is not set", name, model_id, profile))
+        if problem := credentials_problem(cfg, model_id, env):
+            issues.append(ConfigIssue("warning", problem, name, model_id, profile))
     return issues
 
 

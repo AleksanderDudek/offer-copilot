@@ -127,9 +127,9 @@ jobs:
           enable-cache: true
       - name: bandit (Python SAST)
         run: uvx 'bandit[toml]' -q -c pyproject.toml -r agentkit app kg retrieval mcp_servers -ll
-      - name: pip-audit (known vulnerabilities in locked dependencies)
+      - name: pip-audit (known vulnerabilities in locked dependencies, optional extras included)
         run: |
-          uv export --frozen --no-dev --no-hashes --no-emit-project -q > requirements.audit.txt
+          uv export --frozen --no-dev --all-extras --no-hashes --no-emit-project -q > requirements.audit.txt
           uvx pip-audit -r requirements.audit.txt --disable-pip --no-deps
       - name: gitleaks (secrets in history)
         run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:latest git /repo --redact --no-banner
@@ -151,8 +151,13 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - run: docker build -t offer-copilot:ci .
-      - name: trivy (image)
-        run: >-
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock docker.io/aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 image
-          --severity CRITICAL --exit-code 1 --ignore-unfixed offer-copilot:ci
+      - name: build the image, without and with the azure extra (values-azure.yaml runs the latter)
+        run: |
+          docker build -t offer-copilot:ci .
+          docker build --build-arg EXTRAS=azure -t offer-copilot:ci-azure .
+      - name: trivy (both images)
+        run: |
+          for image in offer-copilot:ci offer-copilot:ci-azure; do
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock docker.io/aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 image \
+              --severity CRITICAL --exit-code 1 --ignore-unfixed "$image"
+          done

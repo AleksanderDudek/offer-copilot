@@ -85,3 +85,24 @@ async def test_kb_state_records_the_search_sync(pool: AsyncConnectionPool[Any]) 
         )
         row = await cur.fetchone()
     assert row == {"data_type": "bigint", "is_nullable": "YES"}
+
+
+async def test_only_document_and_chunk_writes_move_the_chunks_version(pool: AsyncConnectionPool[Any]) -> None:
+    """Migration 009 (specs/015 review): the search index is behind only when what it copies changed."""
+
+    async def versions() -> tuple[int, int]:
+        async with pool.connection() as conn:
+            cur = await conn.execute("SELECT version, chunks_version FROM kb_state")
+            row = await cur.fetchone()
+        assert row is not None
+        return int(row["version"]), int(row["chunks_version"])
+
+    version, chunks = await versions()
+    async with pool.connection() as conn:
+        await conn.execute(
+            "DELETE FROM kg_communities WHERE false"
+        )  # a statement trigger fires on no rows too
+    assert await versions() == (version + 1, chunks)
+    async with pool.connection() as conn:
+        await conn.execute("DELETE FROM chunks WHERE false")
+    assert await versions() == (version + 2, chunks + 1)

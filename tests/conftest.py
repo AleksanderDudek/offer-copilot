@@ -94,3 +94,13 @@ def fakes(fake_config: ModelsConfig) -> dict[str, FakeChatModel]:
         "backup": register_fake("backup", FakeChatModel()),
         "json-only": register_fake("json-only", FakeChatModel()),
     }
+
+
+@pytest.fixture(autouse=True)
+def _fresh_parsed_uploads() -> Iterator[None]:
+    """mcp-offers reuses parsed uploads within a process: no test sees another's."""
+    from mcp_servers.offers.service import clear_parsed_uploads
+
+    clear_parsed_uploads()
+    yield
+    clear_parsed_uploads()

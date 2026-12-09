@@ -11,6 +11,7 @@ from collections.abc import Mapping
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -36,6 +37,11 @@ class ProviderConfig(BaseModel):
     max_concurrency: int | None = Field(default=None, ge=1)  # calls in flight per process; None = unlimited
     # Microsoft Entra ID (Azure): with a scope, the key is optional; without it, a token for this scope is sent
     entra_scope: str | None = None
+    # A provider with no endpoint of its own (Azure): without its base URL the client library would fall back to
+    # its default (api.openai.com), so a missing or foreign URL is a configuration problem, never a default.
+    base_url_required: bool = False
+    # Host suffixes the base URL must end with (https only), e.g. [".openai.azure.com"]; empty = any host
+    base_url_hosts: list[str] = Field(default_factory=list)
 
     def has_credentials(self, env: Mapping[str, str] | None = None) -> bool:
         """No key needed, the key optional or set, or Entra ID available instead of it."""
@@ -46,6 +52,27 @@ class ProviderConfig(BaseModel):
             or bool(env.get(self.api_key_env))
             or bool(self.entra_scope)
         )
+
+    def base_url_problem(self, env: Mapping[str, str] | None = None) -> str | None:
+        """Why this provider's base URL cannot be used (missing although required, not https, or a host outside
+        ``base_url_hosts``), or None. Names the variable, never its value's secrets (a URL holds none)."""
+        url = self.resolved_base_url(env)
+        where = self.base_url_env or "base_url"
+        if not url:
+            return (
+                f"{where} is not set (this provider has no default endpoint)"
+                if self.base_url_required
+                else None
+            )
+        if not self.base_url_hosts:
+            return None
+        parsed = urlsplit(url)
+        host = (parsed.hostname or "").lower()
+        if parsed.scheme != "https" or not any(
+            host.endswith(suffix.lower()) for suffix in self.base_url_hosts
+        ):
+            return f"{where} must be an https URL on {', '.join(self.base_url_hosts)}"
+        return None
 
     def uses_entra(self, env: Mapping[str, str] | None = None) -> bool:
         env = os.environ if env is None else env

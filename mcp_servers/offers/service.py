@@ -8,10 +8,14 @@ addresses refused (SSRF), body streamed and capped, short timeout.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import ipaddress
 import json
 import re
 import socket
+import threading
+import time
+from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -353,12 +357,55 @@ def looks_like_html(data: bytes, filename: str) -> bool:
     return filename.lower().endswith((".html", ".htm")) or bool(_HTML_START.match(data[:2048]))
 
 
+PARSED_CACHE_SIZE = 32
+PARSED_TTL_S = 3600.0
+# Parsed documents by (content hash, file name, parser order): a second run on the same upload does not pay for its
+# analysis (Azure Document Intelligence bills per page) again. Bounded, an hour at most, in this process only.
+_parsed: OrderedDict[tuple[str, str, tuple[str, ...]], tuple[float, ParsedOffer]] = OrderedDict()
+_parsed_lock = threading.Lock()  # parse_upload runs in worker threads
+
+
+def clear_parsed_uploads() -> None:
+    with _parsed_lock:
+        _parsed.clear()
+
+
+def _cached(key: tuple[str, str, tuple[str, ...]]) -> ParsedOffer | None:
+    with _parsed_lock:
+        hit = _parsed.get(key)
+        if hit is None:
+            return None
+        if time.monotonic() - hit[0] > PARSED_TTL_S:
+            del _parsed[key]
+            return None
+        _parsed.move_to_end(key)
+        return hit[1].model_copy(deep=True)
+
+
+def _remember(key: tuple[str, str, tuple[str, ...]], offer: ParsedOffer) -> None:
+    with _parsed_lock:
+        _parsed[key] = (time.monotonic(), offer.model_copy(deep=True))
+        _parsed.move_to_end(key)
+        while len(_parsed) > PARSED_CACHE_SIZE:
+            _parsed.popitem(last=False)
+
+
 def parse_upload(data: bytes, filename: str, prefer: tuple[str, ...] = ("builtin",)) -> ParsedOffer:
     """An uploaded offer file: saved web pages go through :func:`parse_offer` (JSON-LD first), PDF / DOCX /
-    Markdown / text through the document parsers. Raises :class:`retrieval.parsers.ParseError`."""
+    Markdown / text through the document parsers (a recent result of the same file is reused). Raises
+    :class:`retrieval.parsers.ParseError`."""
     if looks_like_html(data, filename):
         offer = parse_offer(data.decode("utf-8", errors="replace"))
         return offer.model_copy(update={"filename": filename})
+    key = (hashlib.sha256(data).hexdigest(), filename, prefer)
+    if (hit := _cached(key)) is not None:
+        return hit
+    offer = _parse_document_upload(data, filename, prefer)
+    _remember(key, offer)
+    return offer
+
+
+def _parse_document_upload(data: bytes, filename: str, prefer: tuple[str, ...]) -> ParsedOffer:
     doc = parse_file_bytes(data, filename, build_parsers(prefer))
     text, truncated = _truncate(_clean_text(doc.text))
     if not text.strip():

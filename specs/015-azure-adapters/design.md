@@ -47,10 +47,11 @@ answers instead (AC12).
 
 **One credential rule for every Azure client.** A key (or connection string) when its setting is set, otherwise
 Microsoft Entra ID through `DefaultAzureCredential`: workload identity on AKS, managed identity on a VM, `az login` on
-a laptop. `AZURE_TOKEN_CREDENTIALS=prod` (an azure-identity setting) restricts the chain to the deployed
-credentials; the overlay sets it. Async clients (Blob, Search) get `azure.identity.aio` credentials, the sync
-Document Intelligence client and the model token provider get sync ones; credentials are created once per process
-and closed with their clients. Keys are `SecretStr` and never logged; start-up logs `key` or `entra` per backend.
+a laptop. `AZURE_TOKEN_CREDENTIALS` (an azure-identity setting) pins the chain to one credential; the chart sets
+`WorkloadIdentityCredential` in the pods with an identity and `EnvironmentCredential` in the others, so no pod tries
+developer credentials or the node's managed identity (after review: `prod` still allowed the IMDS probe). Async
+clients (Blob, Search) get `azure.identity.aio` credentials, the sync Document Intelligence client and the model
+token provider get sync ones; credentials are created once per process and closed with their clients. Keys are `SecretStr` and never logged; start-up logs `key` or `entra` per backend.
 
 **The SDKs are an optional extra.** `azure-identity`, `azure-storage-blob`, `azure-search-documents` (12.x, the
 TypeSpec-generated major), `azure-ai-documentintelligence` and `aiohttp` (the async transport of `azure-core`):
@@ -210,7 +211,7 @@ configuration is what the profile KB's cache fingerprint hashes.
 
 ### Kubernetes overlay — `deploy/helm/offer-copilot/values-azure.yaml`
 - New chart values: `azure.workloadIdentity.enabled` (the pod label `azure.workload.identity/use: "true"` on the API,
-  `mcp-offers` and `mcp-profile-kb`; `AZURE_TOKEN_CREDENTIALS=prod`), `azure.blob.{enabled,accountUrl,container}`,
+  `mcp-offers` and `mcp-profile-kb`; `AZURE_TOKEN_CREDENTIALS` per pod), `azure.blob.{enabled,accountUrl,container}`,
   `azure.search.{enabled,endpoint,index}`, `azure.documentIntelligence.{enabled,endpoint}`, `azure.models.endpoint`.
   The templates derive `BLOB_STORE`, `RETRIEVAL_BACKEND`, `DOCUMENT_PARSERS`, `AZURE_*` endpoints and
   `MODEL_PROVIDERS=azure` from them, so the switches cannot disagree.
@@ -288,6 +289,31 @@ configuration is what the profile KB's cache fingerprint hashes.
   configuration, never from a request.
 - The RBAC role for Foundry inference differs by resource kind (Foundry User on a Foundry resource, Cognitive
   Services OpenAI User on an Azure OpenAI resource) → `docs/azure.md` names both; the live test confirms.
+
+## After review (T10)
+The reviewer and the security reviewer read T1–T9. What changed, each with its test:
+- **Models.** The `azure` provider has no default endpoint: without `AZURE_AI_ENDPOINT`, or with one that is not an
+  https URL on an Azure host, the router refuses before building a client and the start-up check reports it,
+  instead of the OpenAI client calling `api.openai.com`. Entra ID without `azure-identity` is reported before any run.
+- **Credentials per pod.** `AZURE_TOKEN_CREDENTIALS` is `WorkloadIdentityCredential` in the pods with an identity and
+  `EnvironmentCredential` in the others (the chart's `oc.azureEnv` takes the component).
+- **The evals job** keeps the local backends (its own database must never sync into, or delete from, the deployment's
+  index or container) and, with the `azure` profile, reads `AZURE_AI_API_KEY` from the Secret.
+- **Index safety.** `AZURE_SEARCH_INDEX` is required by the chart; an existing index with other fields is never
+  deleted (the sync fails naming the setting); `heading`, `text` and `embedding` are not retrievable; an index from
+  before that is recreated.
+- **Behind, precisely.** Migration 009 adds `kb_state.chunks_version`, moved only by writes to `documents` and
+  `chunks`; a graph build no longer shows the index as behind.
+- **Search.** Hits for chunks Postgres does not have are logged, and when fewer than asked remain, Postgres answers.
+- **Sync.** The lock is taken with `pg_try_advisory_lock` and a deadline, the whole sync has a timeout, and a
+  connection that cannot release the lock is closed; the index clients get the short retry policy.
+- **Parsing.** `normalise` strips tags with `_`, `:` or `.` in the name and escapes a tag that forms after one pass;
+  `clean_text` is linear on long runs of blanks; only timeouts, network errors, 408, 429 and 5xx are transient (a
+  refused credential is logged as a warning, and the user is not told to try again later); the change check hashes
+  the parser and its text, so switching parsers re-chunks a file; mcp-offers reuses a parsed upload for an hour.
+- **Blob Storage** reports service and network errors as unavailable; any other exception propagates.
+- **Settings** read the repository's `.env` from any directory; CI audits the `azure` extra and scans an image built
+  with it.
 
 ## ADRs
 - `docs/adr/0019-azure-adapters.md`: Postgres as system of record with Azure AI Search as a ranking projection; one

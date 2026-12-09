@@ -60,7 +60,7 @@ spec:
             - name: http
               containerPort: 8000
           env:
-            {{- include "oc.appEnv" . | trim | nindent 12 }}
+            {{- include "oc.appEnv" (dict "ctx" . "component" "api") | trim | nindent 12 }}
             # the MCP servers run as their own Deployments; the API reaches them over streamable HTTP
             - name: MCP_TRANSPORT
               value: streamable_http

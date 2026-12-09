@@ -9,6 +9,7 @@ import subprocess
 import sys
 from collections.abc import Iterator
 from importlib.abc import MetaPathFinder
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -24,6 +25,7 @@ from retrieval.azure.common import (
 )
 from retrieval.azure.settings import AzureSettings
 from retrieval.backends import ALL_BACKENDS, BackendConfigError, validate_backends
+from retrieval.config import RetrievalEnv
 
 
 class BlockAzure(MetaPathFinder):
@@ -209,3 +211,18 @@ print("ok")
     )
     assert out.returncode == 0, out.stderr[-2000:]
     assert out.stdout.strip().endswith("ok")
+
+
+def test_settings_read_the_repository_env_from_any_directory(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Like ``app.config``: an MCP server or script started from another directory sees the same ``.env``."""
+    for name in ("AZURE_SEARCH_ENDPOINT", "DOCUMENT_PARSERS"):
+        monkeypatch.delenv(name, raising=False)
+    (tmp_path / ".env").write_text(
+        "AZURE_SEARCH_ENDPOINT=https://from-another-directory.search.windows.net\nDOCUMENT_PARSERS=from-another-directory\n"
+    )
+    monkeypatch.chdir(tmp_path)
+    assert AzureSettings.model_config["env_file"] == RetrievalEnv.model_config["env_file"] == ROOT / ".env"
+    assert AzureSettings().azure_search_endpoint != "https://from-another-directory.search.windows.net"
+    assert RetrievalEnv().document_parsers != "from-another-directory"

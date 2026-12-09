@@ -9,6 +9,7 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
+from azure.core.exceptions import ServiceRequestError
 
 from retrieval.azure.blobs import AzureBlobStore
 from retrieval.blobs import (
@@ -111,6 +112,32 @@ async def test_azure_service_failures_are_unavailable_without_the_service_text(s
         message = str(info.value)
         assert f"HTTP {status}" in message
         assert "secret-detail" not in message and "blob-name" not in message and "offer.pdf" not in message
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [ServiceRequestError("connection reset at secret-detail"), ConnectionResetError("secret-detail")],
+    ids=["sdk-network", "socket"],
+)
+async def test_azure_network_failures_are_unavailable(failure: Exception) -> None:
+    fake = FakeContainerClient()
+    store = AzureBlobStore(fake)
+    uri = await store.put(PDF, "offer.pdf")
+    fake.fail_with = failure
+    for call in (store.put(PDF, "offer.pdf"), store.get(uri), store.delete(uri)):
+        with pytest.raises(BlobUnavailableError) as info:
+            await call
+        assert "secret-detail" not in str(info.value)
+
+
+async def test_a_bug_in_the_adapter_is_not_reported_as_an_outage() -> None:
+    fake = FakeContainerClient()
+    store = AzureBlobStore(fake)
+    uri = await store.put(PDF, "offer.pdf")
+    fake.fail_with = TypeError("unexpected keyword argument")
+    for call in (store.put(PDF, "offer.pdf"), store.get(uri), store.delete(uri)):
+        with pytest.raises(TypeError):
+            await call
 
 
 @pytest.mark.parametrize("auth", ["key", "entra"])

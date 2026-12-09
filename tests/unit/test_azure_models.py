@@ -17,7 +17,7 @@ from pydantic import BaseModel
 
 from agentkit.llm import provider_features
 from agentkit.llm.agents import TaskAgent
-from agentkit.llm.capabilities import has_credentials, validate_models_config
+from agentkit.llm.capabilities import credentials_problem, has_credentials, validate_models_config
 from agentkit.llm.config import ConfigError, ModelsConfig, load_models_config, set_models_config
 from agentkit.llm.registry import (
     MissingCredentialsError,
@@ -223,6 +223,47 @@ def test_an_entra_only_profile_counts_as_having_credentials(shipped_config: Mode
     assert has_credentials(shipped_config, "azure:gpt-5.4", env)
     issues = validate_models_config(shipped_config, profile="azure", env=env)
     assert not [i for i in issues if "AZURE_AI_API_KEY" in i.message]  # /health shows no missing key
+
+
+@pytest.mark.parametrize(
+    ("env", "why"),
+    [
+        ({}, "AZURE_AI_ENDPOINT is not set"),
+        ({"AZURE_AI_API_KEY": KEY}, "AZURE_AI_ENDPOINT is not set"),
+        (
+            {"AZURE_AI_ENDPOINT": "https://api.openai.com/v1/", "AZURE_AI_API_KEY": KEY},
+            "must be an https URL",
+        ),
+        ({"AZURE_AI_ENDPOINT": "http://contoso-ai.openai.azure.com/openai/v1/"}, "must be an https URL"),
+        ({"AZURE_AI_ENDPOINT": "https://openai.azure.com.example.net/v1/"}, "must be an https URL"),
+    ],
+)
+def test_azure_never_falls_back_to_a_default_or_foreign_endpoint(
+    shipped_config: ModelsConfig, env: dict[str, str], why: str
+) -> None:
+    """Without its endpoint the OpenAI client would call api.openai.com, and the azure provider skips
+    pseudonymisation: refused before a client exists, and reported by the validation /health shows."""
+    task = get_task_config("review", profile="azure")
+    with pytest.raises(MissingCredentialsError, match=why):
+        build_chat_model("azure:gpt-5.4-mini", task, env=env)
+    with pytest.raises(MissingCredentialsError, match=why):
+        build_pydantic_ai_model("azure:gpt-5.4-mini", task, env=env)
+    assert not has_credentials(shipped_config, "azure:gpt-5.4-mini", env)
+    issues = validate_models_config(shipped_config, profile="azure", env=env)
+    assert any(why in i.message for i in issues)
+
+
+def test_entra_without_the_sdk_is_reported_before_any_run(
+    shipped_config: ModelsConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(provider_features, "entra_sdk_available", lambda: False)
+    env = {"AZURE_AI_ENDPOINT": ENDPOINT}
+    problem = credentials_problem(shipped_config, "azure:gpt-5.4", env)
+    assert problem and "uv sync --extra azure" in problem and "AZURE_AI_API_KEY" in problem
+    assert not has_credentials(shipped_config, "azure:gpt-5.4", env)
+    assert has_credentials(
+        shipped_config, "azure:gpt-5.4", {**env, "AZURE_AI_API_KEY": KEY}
+    )  # a key needs no SDK
 
 
 def test_runs_accept_the_entra_only_profile(shipped_config: ModelsConfig) -> None:

@@ -148,6 +148,8 @@ def _credentials(provider: str, model_id: str, env: Mapping[str, str]) -> _Crede
     if allowed is not None and provider not in allowed:
         raise ProviderNotAllowedError(f"{model_id}: {not_allowed_message(provider, allowed)}")
     pcfg = get_models_config().providers[provider]
+    if url_problem := pcfg.base_url_problem(env):  # never let the client library pick its default endpoint
+        raise MissingCredentialsError(f"{url_problem} (needed for {model_id})")
     base_url = pcfg.resolved_base_url(env)
     if pcfg.uses_entra(env):
         return _Credentials(None, pcfg.entra_scope, base_url)

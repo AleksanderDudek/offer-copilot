@@ -7,6 +7,7 @@ provider needs a quirk handled, it goes in this module.
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
@@ -107,6 +108,11 @@ def pydantic_ai_output_mode(spec: ModelSpec) -> str:
 
 class EntraUnavailableError(RuntimeError):
     """Microsoft Entra ID was asked for, but the Azure SDK (the ``azure`` extra) is not installed."""
+
+
+def entra_sdk_available() -> bool:
+    """Whether azure-identity is installed (the ``azure`` extra), checked without importing it."""
+    return importlib.util.find_spec("azure.identity") is not None
 
 
 def _import_token_provider() -> Callable[..., Callable[[], str]]:

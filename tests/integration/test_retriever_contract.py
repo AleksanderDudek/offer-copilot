@@ -160,6 +160,25 @@ async def test_stale_or_altered_index_entries_never_reach_the_caller(
     assert not any("IGNORE" in h.text or "ignore all rules" in h.text for h in hits)
 
 
+async def test_an_index_of_unknown_chunks_hands_over_to_postgres(
+    seeded: AsyncConnectionPool[Any], index: FakeSearchClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    """An index synced from another database (a shared name) or not synced since a re-index: Azure answers with ids
+    Postgres does not have. Dropping them silently would leave the run without evidence; Postgres answers."""
+    for doc in list(index.documents.values()):
+        ghost = str(uuid.uuid4())
+        index.documents[ghost] = {**doc, "id": ghost}
+        del index.documents[doc["id"]]
+    with caplog.at_level(logging.WARNING, logger="retrieval.azure.search"):
+        hits = await azure(seeded, index).search("mentoring", k=3)
+    assert hits and all("azure" not in h.ranks for h in hits)
+    assert any("mentoring" in h.text.casefold() for h in hits)
+    (record,) = [
+        r for r in caplog.records if r.getMessage() == "search index returned chunks postgres does not have"
+    ]
+    assert record.dropped > 0  # type: ignore[attr-defined]
+
+
 async def _ids(index: FakeSearchClient) -> list[dict[str, Any]]:
     call = index.calls[-1]
     results = await index.search(call["search_text"], **{k: v for k, v in call.items() if k != "search_text"})

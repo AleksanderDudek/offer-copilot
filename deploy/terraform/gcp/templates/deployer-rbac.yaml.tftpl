@@ -1,0 +1,91 @@
+# What the deploy workflow's identity may do in the cluster (deploy/terraform/gcp/github.tf). Apply once, as the
+# cluster's administrator: terraform output -raw deployer_rbac | kubectl apply -f -
+# The verbs cover the kinds the chart renders with the GKE values (tests/unit/test_helm_chart.py checks the list); no
+# Secrets, since the deploy job keeps Helm's release records in ConfigMaps (HELM_DRIVER=configmap) and the chart
+# renders none, and no PersistentVolumeClaims or StatefulSets (kind only; a delete there would lose data).
+# Whoever may create pods here can still mount the Secret's keys: the deployer is as trusted as the secrets.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: ${name}-deployer
+  namespace: ${namespace}
+rules:
+  - apiGroups: [""]
+    resources: [configmaps, services, serviceaccounts]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [""]
+    resources: [pods, events]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [apps]
+    resources: [replicasets]
+    verbs: [get, list, watch]
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [autoscaling]
+    resources: [horizontalpodautoscalers]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [policy]
+    resources: [poddisruptionbudgets]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies, ingresses]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [networking.gke.io]
+    resources: [managedcertificates, frontendconfigs]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [cloud.google.com]
+    resources: [backendconfigs]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [external-secrets.io]
+    resources: [secretstores, externalsecrets]
+    verbs: [get, list, watch, create, update, patch, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ${name}-deployer
+  namespace: ${namespace}
+subjects:
+  - kind: User
+    name: ${deployer}
+    apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: Role
+  name: ${name}-deployer
+  apiGroup: rbac.authorization.k8s.io
+---
+# No pod may run as the account External Secrets authenticates as: its Google identity reads every app secret.
+# Cluster-scoped, so the deployer's Role cannot change it.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: ${namespace}-${name}-secrets-identity
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: ${namespace}
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  validations:
+    # both names: a pod may still set the deprecated serviceAccount field
+    - expression: >-
+        !(has(object.spec.serviceAccountName) && object.spec.serviceAccountName == '${name}-secrets')
+        && !(has(object.spec.serviceAccount) && object.spec.serviceAccount == '${name}-secrets')
+      message: "${name}-secrets is for External Secrets only; no pod may run as it"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: ${namespace}-${name}-secrets-identity
+spec:
+  policyName: ${namespace}-${name}-secrets-identity
+  validationActions: [Deny]

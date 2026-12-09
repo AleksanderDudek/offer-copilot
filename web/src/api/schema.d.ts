@@ -307,7 +307,8 @@ export interface paths {
         /**
          * Readyz
          * @description Readiness for probes (specs/014 AC8): 200 when the database answers within ``READYZ_TIMEOUT_S``, 503 otherwise.
-         *     No authentication, so the body says nothing more; ``/health`` (with a key) has the details.
+         *     No authentication, so the body says nothing more; ``/health`` (with a key) has the details. Concurrent probes
+         *     share one query and its answer is reused for ``READYZ_CACHE_S`` (``app.api.readiness``).
          */
         get: operations["readyz_readyz_get"];
         put?: never;

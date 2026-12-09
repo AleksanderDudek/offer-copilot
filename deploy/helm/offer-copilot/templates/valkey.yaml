@@ -16,6 +16,7 @@ spec:
       labels:
         {{- include "oc.labels" (dict "ctx" . "component" "valkey") | nindent 8 }}
     spec:
+      serviceAccountName: {{ include "oc.serviceAccountName.internal" $ }}
       automountServiceAccountToken: false
       enableServiceLinks: false
       securityContext:

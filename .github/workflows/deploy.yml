@@ -74,10 +74,12 @@ jobs:
         with:
           tflint_version: ${{ env.TFLINT_VERSION }}
       - run: uv sync --frozen
+      # the token only where it is needed: the ruleset download from GitHub releases (the rate limit)
+      - run: tflint --chdir=deploy/terraform/gcp --init
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       # fmt, validate, `terraform test` against mock providers, tflint: no backend, no cloud credentials
       - run: make tf-check
-        env:
-          GITHUB_TOKEN: ${{ github.token }} # tflint --init fetches its Google ruleset from GitHub releases
 
   scan:
     runs-on: ubuntu-latest
@@ -112,7 +114,7 @@ jobs:
         name: Does the change touch what runs in the cluster?
         run: |
           changed="$(git diff --name-only HEAD^1 HEAD)"
-          if grep -qE '^(deploy/|app/|agentkit/|kg/|retrieval/|mcp_servers/|config/|db/|scripts/|Dockerfile$|\.dockerignore$|Makefile$|pyproject\.toml$|uv\.lock$|\.github/workflows/deploy\.yml$)' <<< "$changed"; then
+          if grep -qE '^(deploy/|app/|agentkit/|kg/|retrieval/|mcp_servers/|config/|db/|scripts/|data/|prompts/|Dockerfile$|\.dockerignore$|Makefile$|pyproject\.toml$|uv\.lock$|\.github/workflows/deploy\.yml$)' <<< "$changed"; then
             echo "kind=true" >> "$GITHUB_OUTPUT"
           else
             echo "kind=false" >> "$GITHUB_OUTPUT"
@@ -139,6 +141,8 @@ jobs:
       - run: make k8s-up
         env:
           HELM_ARGS: --set embeddings.model=hash:256 # no model download in CI
+      # the image staging runs: the embedding model baked in, used offline on a read-only root
+      - run: make image-preload-check
       - name: Cluster state on failure
         if: failure()
         run: |
@@ -162,10 +166,40 @@ jobs:
       id-token: write # the GitHub OIDC token, exchanged for the deployer's short-lived credentials
     env:
       IMAGE_REPOSITORY: ${{ vars.IMAGE_REPOSITORY }}
+      RELEASE: ${{ vars.HELM_RELEASE }}
+      NAMESPACE: ${{ vars.K8S_NAMESPACE }}
+      # Helm keeps its release records in ConfigMaps: the deployer's Role has no access to Secrets
+      HELM_DRIVER: configmap
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - name: The repository variables are set
+        env:
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_DEPLOYER_SERVICE_ACCOUNT: ${{ vars.GCP_DEPLOYER_SERVICE_ACCOUNT }}
+          GKE_CLUSTER: ${{ vars.GKE_CLUSTER }}
+          GKE_LOCATION: ${{ vars.GKE_LOCATION }}
+          HELM_VALUES_GKE: ${{ vars.HELM_VALUES_GKE }}
+        run: |
+          missing=""
+          for name in GCP_PROJECT_ID GCP_DEPLOYER_SERVICE_ACCOUNT GKE_CLUSTER GKE_LOCATION IMAGE_REPOSITORY \
+                      HELM_VALUES_GKE RELEASE NAMESPACE; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error title=Staging variables missing::$missing (terraform output github_variables, docs/deploy.md)"
+            exit 1
+          fi
+      # Built and scanned before any credential exists in the workspace: google-github-actions/auth writes a
+      # credentials file there, which a later `docker build .` would copy into the image (.dockerignore excludes
+      # it as well)
+      - name: Build the image (the embedding model baked in)
+        run: docker build --build-arg PRELOAD_EMBEDDINGS=1 -t "$IMAGE_REPOSITORY:$GITHUB_SHA" .
+      - name: trivy (image)
+        run: >-
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE" image
+          --severity CRITICAL --exit-code 1 --ignore-unfixed "$IMAGE_REPOSITORY:$GITHUB_SHA"
       # Workload Identity Federation: no service account key exists (deploy/terraform/gcp/github.tf)
       - id: auth
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
@@ -178,14 +212,13 @@ jobs:
         env:
           TOKEN: ${{ steps.auth.outputs.access_token }}
         run: printf '%s' "$TOKEN" | docker login -u oauth2accesstoken --password-stdin "https://${IMAGE_REPOSITORY%%/*}"
-      - name: Build and push the image (the embedding model baked in)
+      - name: Push the image
         run: |
           image="$IMAGE_REPOSITORY:$GITHUB_SHA"
           # tags are immutable in the registry: a re-run deploys the image the first run pushed
           if docker manifest inspect "$image" > /dev/null 2>&1; then
             echo "$image already exists"
           else
-            docker build --build-arg PRELOAD_EMBEDDINGS=1 -t "$image" .
             docker push "$image"
           fi
       # The control plane's DNS endpoint: reached through Google's front end with IAM, no IP allowlist

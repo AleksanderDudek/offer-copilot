@@ -12,6 +12,9 @@ metadata:
     kubernetes.io/ingress.class: gce
     kubernetes.io/ingress.allow-http: "false"
     networking.gke.io/managed-certificates: {{ $fullname }}
+    {{- if $gke.sslPolicy }}
+    networking.gke.io/v1beta1.FrontendConfig: {{ $fullname }}
+    {{- end }}
     {{- with $gke.staticIpName }}
     kubernetes.io/ingress.global-static-ip-name: {{ . }}
     {{- end }}
@@ -67,5 +70,27 @@ spec:
     type: HTTP
     requestPath: /readyz
     port: 8000
+  {{- with $gke.securityPolicy }}
+  # Cloud Armor (deploy/terraform/gcp/edge.tf): /admin is not public, and a flooding address is banned
+  securityPolicy:
+    name: {{ . }}
+  {{- end }}
+  {{- if $gke.hsts }}
+  customResponseHeaders:
+    headers:
+      - "Strict-Transport-Security: max-age=31536000"
+  {{- end }}
+{{- with $gke.sslPolicy }}
+---
+# TLS 1.2 or later with modern ciphers at the load balancer (an SSL policy Terraform creates)
+apiVersion: networking.gke.io/v1beta1
+kind: FrontendConfig
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "oc.labels" (dict "ctx" $ "component" "api") | nindent 4 }}
+spec:
+  sslPolicy: {{ . }}
+{{- end }}
 {{- end }}
 {{- end }}

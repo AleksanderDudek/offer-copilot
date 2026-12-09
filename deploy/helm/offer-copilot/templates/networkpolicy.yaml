@@ -1,6 +1,7 @@
 {{- if .Values.networkPolicy.enabled }}
-{{- /* Default-deny ingress for the release's pods, then the allowed paths (specs/014 AC5). Egress stays open:
-       the API calls model providers and mcp-offers fetches offers; plain NetworkPolicy cannot name FQDNs. */}}
+{{- /* Default-deny ingress for the release's pods, then the allowed paths (specs/014 AC5). Egress is closed for the
+       pods that need no internet (below); the API, mcp-offers and the evals job keep it open: they call model
+       providers or fetch offer pages, which have no fixed addresses (plain NetworkPolicy cannot name FQDNs). */}}
 {{- $fullname := include "oc.fullname" . }}
 {{- $base := dict "app.kubernetes.io/name" (include "oc.name" .) "app.kubernetes.io/instance" .Release.Name }}
 apiVersion: networking.k8s.io/v1
@@ -108,5 +109,82 @@ spec:
       ports:
         - port: 5432
           protocol: TCP
+{{- end }}
+{{- if .Values.networkPolicy.egress.enabled }}
+{{- $np := .Values.networkPolicy.egress }}
+{{- $dns := dict "ports" (list (dict "port" 53 "protocol" "UDP") (dict "port" 53 "protocol" "TCP")) }}
+{{- $db := dict }}
+{{- if .Values.postgresql.enabled }}
+{{- $db = dict "to" (list (dict "podSelector" (dict "matchLabels" (include "oc.selectorLabels" (dict "ctx" . "component" "postgres") | fromYaml)))) "ports" (list (dict "port" 5432 "protocol" "TCP")) }}
+{{- else if $np.databaseCidr }}
+{{- $db = dict "to" (list (dict "ipBlock" (dict "cidr" $np.databaseCidr))) "ports" (list (dict "port" 5432 "protocol" "TCP")) }}
+{{- end }}
+---
+# Valkey and Postgres open no connection of their own
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fullname }}-egress-none
+  labels:
+    {{- include "oc.labels" (dict "ctx" . "component" "network") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- toYaml $base | nindent 6 }}
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: In
+        values: [valkey, postgres]
+  policyTypes: [Egress]
+---
+# The index job: DNS and the API, nothing else
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fullname }}-egress-index
+  labels:
+    {{- include "oc.labels" (dict "ctx" . "component" "network") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "oc.selectorLabels" (dict "ctx" . "component" "index") | nindent 6 }}
+  policyTypes: [Egress]
+  egress:
+    - {{- toYaml $dns | nindent 6 }}
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "oc.selectorLabels" (dict "ctx" . "component" "api") | nindent 14 }}
+      ports:
+        - port: 8000
+          protocol: TCP
+{{- if $db }}
+{{- $download := and (not .Values.embeddings.preloaded) (not (hasPrefix "hash:" (toString .Values.embeddings.model))) }}
+{{- range $name, $s := .Values.mcp.servers }}
+{{- if not $s.uploads }}
+---
+# mcp-{{ $name }}: DNS and the database{{ if and $s.embeddings $download }}, and HTTPS for the embedding model's first download (embeddings.preloaded removes it){{ end }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "oc.mcpName" (dict "ctx" $ "name" $name) }}-egress
+  labels:
+    {{- include "oc.labels" (dict "ctx" $ "component" "network") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "oc.selectorLabels" (dict "ctx" $ "component" (printf "mcp-%s" $name)) | nindent 6 }}
+  policyTypes: [Egress]
+  egress:
+    - {{- toYaml $dns | nindent 6 }}
+    - {{- toYaml $db | nindent 6 }}
+    {{- if and $s.embeddings $download }}
+    - ports:
+        - port: 443
+          protocol: TCP
+    {{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
 {{- end }}
 {{- end }}

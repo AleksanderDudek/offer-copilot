@@ -135,7 +135,7 @@ jobs:
         run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:latest git /repo --redact --no-banner
       - name: trivy (filesystem + IaC misconfiguration)
         run: >-
-          docker run --rm -v "$PWD:/src" aquasec/trivy:latest fs --scanners vuln,misconfig,secret
+          docker run --rm -v "$PWD:/src" docker.io/aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 fs --scanners vuln,misconfig,secret
           --severity HIGH,CRITICAL --exit-code 1 --ignore-unfixed --skip-dirs /src/.venv /src
       - name: SBOM (syft, SPDX)
         run: docker run --rm -v "$PWD:/src" anchore/syft:latest dir:/src -o spdx-json > sbom.spdx.json
@@ -154,5 +154,5 @@ jobs:
       - run: docker build -t offer-copilot:ci .
       - name: trivy (image)
         run: >-
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:latest image
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock docker.io/aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 image
           --severity CRITICAL --exit-code 1 --ignore-unfixed offer-copilot:ci

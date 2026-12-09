@@ -74,7 +74,9 @@ def wait_for_index(
         if status == "done" and not progress.get("pending"):
             say(f"re-index done: ingest {progress.get('ingest')}, graph {progress.get('graph')}")
             return 0
-        if status == "error":
+        if status == "error" and progress.get("pending"):  # the API runs the pending pass next
+            say(f"a pass failed; the pending one runs next ({str(progress.get('error', ''))[:200]})")
+        elif status == "error":
             return fail(f"re-index failed: {str(progress.get('error', 'no reason given'))[:300]}")
         if status == "idle":  # the API restarted and the pass went with it
             say("the API restarted and lost the re-index; starting it again")

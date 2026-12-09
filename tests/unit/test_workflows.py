@@ -176,6 +176,20 @@ def test_kind_runs_on_pull_requests_that_change_what_runs_in_the_cluster() -> No
         assert touches.search(path), path
     for path in ("docs/deploy.md", "README.md", "web/src/app/page.tsx", "tests/unit/test_workflows.py"):
         assert not touches.search(path), path
+    # the index job reads data/ and the image ships prompts/: both change what runs in the cluster
+    for path in ("data/profile/cv.md", "prompts/writing/v1.md"):
+        assert touches.search(path), path
+    runs = [s.get("run", "") for s in kind["steps"]]
+    assert "make image-preload-check" in runs, "the image staging runs is built and used offline on a PR"
+    assert runs.index("make image-preload-check") > next(i for i, r in enumerate(runs) if "make k8s-up" in r)
+
+
+def test_the_tflint_ruleset_download_alone_gets_the_github_token() -> None:
+    terraform = load(DEPLOY)["jobs"]["terraform"]
+    with_token = [s for s in terraform["steps"] if "GITHUB_TOKEN" in (s.get("env") or {})]
+    assert [s["run"] for s in with_token] == ["tflint --chdir=deploy/terraform/gcp --init"]
+    check = next(s for s in terraform["steps"] if s.get("run") == "make tf-check")
+    assert "env" not in check
 
 
 def test_staging_deploys_main_keylessly_after_the_checks() -> None:
@@ -208,10 +222,60 @@ def test_staging_deploys_main_keylessly_after_the_checks() -> None:
         assert flag in helm, flag
     assert "--atomic" not in runs, "Helm 4 renamed it --rollback-on-failure"
 
+    # Helm's release records hold the rendered values: in ConfigMaps, the deployer's Role needs no Secrets
+    assert staging["env"]["HELM_DRIVER"] == "configmap"
+    assert staging["env"]["RELEASE"] == "${{ vars.HELM_RELEASE }}"
+    assert staging["env"]["NAMESPACE"] == "${{ vars.K8S_NAMESPACE }}"
+
     warning = jobs["staging-not-configured"]
     assert "vars.GCP_WORKLOAD_IDENTITY_PROVIDER == ''" in condition(warning)
     assert "::warning" in run_text(warning)
     assert warning["permissions"] == {}
+
+
+def test_staging_builds_and_scans_the_image_before_any_credential_exists() -> None:
+    staging = load(DEPLOY)["jobs"]["staging"]
+    names = [str(s.get("uses") or s.get("run") or "") for s in staging["steps"]]
+
+    def first(needle: str) -> int:
+        return next(i for i, name in enumerate(names) if needle in name)
+
+    auth = first("google-github-actions/auth")
+    # the auth action writes gha-creds-*.json into the workspace: a later `docker build .` would copy it in
+    assert first("docker build") < auth
+    assert first("--severity CRITICAL") < auth
+    assert first("docker build") < first("--severity CRITICAL")
+    assert auth < first("docker login") < first("docker push") < first("helm upgrade")
+    for ignore in (".dockerignore", ".gitignore"):
+        assert "gha-creds-*.json" in (ROOT / ignore).read_text(encoding="utf-8").splitlines(), ignore
+
+
+def test_staging_stops_early_when_a_repository_variable_is_missing() -> None:
+    staging = load(DEPLOY)["jobs"]["staging"]
+    check = next(s for s in staging["steps"] if "missing" in s.get("run", ""))
+    assert staging["steps"].index(check) == 1, "right after checkout, before the build"
+    listed = set(re.findall(r"[A-Z][A-Z_]+", check["run"].split("; do")[0]))
+    required = {
+        "GCP_PROJECT_ID",
+        "GCP_DEPLOYER_SERVICE_ACCOUNT",
+        "GKE_CLUSTER",
+        "GKE_LOCATION",
+        "IMAGE_REPOSITORY",
+        "HELM_VALUES_GKE",
+        "RELEASE",
+        "NAMESPACE",
+    }
+    assert required <= listed
+    env = {**staging["env"], **check["env"]}
+    assert required <= set(env), "each name is set from a repository variable"
+    assert "exit 1" in check["run"]
+
+
+def test_ci_runs_trivy_from_the_image_pinned_by_digest() -> None:
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    pinned = load(DEPLOY)["env"]["TRIVY_IMAGE"]
+    assert "aquasec/trivy:latest" not in ci
+    assert ci.count(pinned) == 2
 
 
 def test_deploy_holds_no_stored_credential_and_only_staging_gets_an_oidc_token() -> None:

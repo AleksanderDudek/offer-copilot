@@ -58,26 +58,39 @@ by a GitHub workflow through **Workload Identity Federation**.
 - **Stateless MCP over HTTP** (`stateless_http=True`). The gateway keeps no idle connections, so a call can land
   on any replica. Each server runs at least two replicas with an HPA and a PodDisruptionBudget. Sticky sessions
   would tie a run to one pod and fail with it.
-- **GCS FUSE** keeps the app's file code unchanged: the bucket is mounted at the same paths, as uid 1000. Filestore
+- **GCS FUSE** keeps the app's file code unchanged: the buckets are mounted at the same paths, as uid 1000. There
+  is one bucket per folder (profile, uploads), so each identity can be granted only the bucket it reads. Filestore
   costs a fixed minimum each month; rewriting file access for the GCS API is more change than the stage needs.
 - **Secrets by reference**. Terraform creates the Secret Manager secrets with no versions and the Cloud SQL
-  instance with no users. The operator adds the values. ESO writes the Kubernetes Secret the chart reads,
-  authenticating as the chart's service account through Workload Identity. The CSI driver would mount files,
-  but the app reads environment variables. A Secret made by the pipeline would put values in CI.
-- **Keyless deploys**. The OIDC provider admits only tokens for this repository's id, `refs/heads/main` and the
-  `staging` environment. The deployer service account may push images and deploy, and nothing else. No JSON key
-  exists.
+  instance with no users. The operator adds the values. ESO writes the Kubernetes Secret the chart reads.
+  - It authenticates through Workload Identity as a service account of its own, which no pod runs as. That
+    account's Google identity may read the app's secrets and nothing else.
+  - The CSI driver would mount files, but the app reads environment variables.
+  - A Secret made by the pipeline would put values in CI.
+- **An identity per need**. Only the API's identity may write the buckets. The offers server may read the uploads
+  bucket. Every other pod runs as an account with no Google identity and no Kubernetes API token.
+- **Keyless deploys**. The OIDC provider admits only tokens for:
+  - this repository's id, `refs/heads/main` and the `staging` environment;
+  - `.github/workflows/deploy.yml` started by a push.
+
+  No JSON key exists. On the project, the deployer service account may push images and connect to the cluster
+  (a custom role with `container.clusters.get` and `connect`), and nothing else. In the cluster, a namespaced Role
+  allows it the kinds the chart renders and no Secrets; Helm keeps its release records in ConfigMaps.
 
 ### Consequences
 - Good: the same chart runs on kind and on GKE. `make k8s-up` installs it end to end with the network policies
   enforced, and CI runs it on pull requests that change what the cluster runs.
-- Good: nothing secret is stored in git, values, state or CI. A leaked workflow cannot deploy from a fork or
-  another branch.
+- Good: nothing secret is stored in git, values, state or CI. A workflow cannot deploy from a fork, another
+  branch, or any file but `deploy.yml`. The deployer cannot read the app's Secrets, and the image is built and
+  scanned before any credential exists in the job.
 - Good: the MCP servers scale and roll without dropping in-flight runs.
 - Bad / trade-off: the API is a single point of failure and has a throughput ceiling until F1 is fixed. A rollout
   briefly takes it down (`Recreate`).
-- Bad / trade-off: egress stays open. The API calls model providers and mcp-offers fetches offers by URL. FQDN
-  egress policies are the documented hardening step.
+- Bad / trade-off: egress stays open for the API, mcp-offers and the evals job. The API and the evals job call
+  model providers; mcp-offers fetches offers by URL. The other pods' egress is limited to DNS and what they call.
+  FQDN egress policies are the documented next step.
+- Bad / trade-off: a new kind in the chart needs the deployer's Role applied again by the cluster's administrator.
+  A test keeps the Role and the chart in step.
 - Bad / trade-off: a failed upgrade rolls back pods, not the schema. Migrations must stay forward-only and
   additive (docs/deploy.md).
 - Bad / trade-off: the GKE path is checked offline (plan-mode tests with mock providers, policy scans), not by an

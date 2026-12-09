@@ -12,12 +12,17 @@ embeddings:
 
 serviceAccount:
   annotations:
-    iam.gke.io/gcp-service-account: offer-copilot-workload@example-project.iam.gserviceaccount.com
+    iam.gke.io/gcp-service-account: offer-copilot-api@example-project.iam.gserviceaccount.com
+  offers:
+    annotations:
+      iam.gke.io/gcp-service-account: offer-copilot-offers@example-project.iam.gserviceaccount.com
 
 persistence:
   mode: gcsfuse
   gcsfuse:
-    bucket: example-project-offer-copilot-files
+    buckets:
+      profile: example-project-offer-copilot-profile
+      uploads: example-project-offer-copilot-uploads
 
 api:
   # Google's front ends and the load balancer's own address (it appends both to X-Forwarded-For)
@@ -29,8 +34,14 @@ ingress:
   gke:
     enabled: true
     staticIpName: offer-copilot-ingress
+    # Cloud Armor and the TLS policy (deploy/terraform/gcp/edge.tf)
+    securityPolicy: offer-copilot-edge
+    sslPolicy: offer-copilot-tls
 
 externalSecrets:
   enabled: true
   gcp:
     projectID: example-project
+  serviceAccount:
+    annotations:
+      iam.gke.io/gcp-service-account: offer-copilot-secrets@example-project.iam.gserviceaccount.com

@@ -49,7 +49,7 @@ pinned in the Makefile and the workflow.
   `tests/unit/test_deploy_scans.py` (every skip has a reason)
 - [x] **T8** — `docs/deploy.md`, ADR 0018 · AC12 · test: `tests/unit/test_deploy_docs.py` (every `make` target, values
   key and path the guide names exists)
-- [ ] **T9** — reviewer + security-reviewer subagents; fix findings
+- [x] **T9** — reviewer + security-reviewer subagents; fix findings
 - [ ] **T10** — CHANGELOG (stage 15), README (deployment), `docs/spec.md` row 15 (its criterion "terraform plan
   czysty" reworded to what is checked: validate, lint, policy scan and plan-mode tests with mock providers),
   DECISIONS, plan P12 ticked, this spec's status `implemented`

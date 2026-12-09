@@ -1,5 +1,7 @@
-# Keyless deploys from GitHub Actions (Workload Identity Federation): only this repository's main branch, in the
-# staging environment, may act as the deployer, which can push images and deploy to the cluster, nothing else.
+# Keyless deploys from GitHub Actions (Workload Identity Federation): only the deploy workflow of this repository,
+# run by a push to main in the staging environment, may act as the deployer. The deployer may push images, reach
+# the cluster's control plane, and change the release's objects in its namespace (Kubernetes RBAC, output
+# deployer_rbac); nothing else.
 resource "google_iam_workload_identity_pool" "github" {
   workload_identity_pool_id = "${var.name}-github"
   display_name              = "GitHub Actions"
@@ -28,6 +30,10 @@ resource "google_iam_workload_identity_pool_provider" "github" {
     "assertion.repository_id == '${var.github_repository_id}'",
     "assertion.ref == 'refs/heads/main'",
     "assertion.environment == '${var.github_environment}'",
+    # only .github/workflows/deploy.yml as it is on main, started by a push: no other workflow that enters the
+    # environment (a manual dispatch, workflow_run, pull_request_target) gets the deployer
+    "assertion.job_workflow_ref == '${var.github_repository}/.github/workflows/deploy.yml@refs/heads/main'",
+    "assertion.event_name == 'push'",
   ])
 
   oidc {
@@ -53,9 +59,19 @@ resource "google_artifact_registry_repository_iam_member" "deployer" {
   member     = google_service_account.deployer.member
 }
 
+# The deployer finds the cluster and connects through its DNS endpoint; IAM grants nothing inside the cluster.
+# What it may change there comes from a Role in the release's namespace (output deployer_rbac, applied once by the
+# operator): the kinds the chart renders and nothing else, no Secrets (Helm keeps its releases in ConfigMaps,
+# HELM_DRIVER=configmap), no exec into pods, no other namespace.
+resource "google_project_iam_custom_role" "deployer" {
+  role_id     = "${replace(var.name, "-", "_")}_deployer"
+  title       = "Offer Copilot deployer"
+  description = "Get the GKE cluster and connect to its DNS endpoint; in-cluster rights come from Kubernetes RBAC."
+  permissions = ["container.clusters.get", "container.clusters.connect"]
+}
+
 resource "google_project_iam_member" "deployer" {
-  # project-wide: GKE grants namespace-level access through Kubernetes RBAC, not through IAM conditions
   project = var.project_id
-  role    = "roles/container.developer"
+  role    = google_project_iam_custom_role.deployer.id
   member  = google_service_account.deployer.member
 }

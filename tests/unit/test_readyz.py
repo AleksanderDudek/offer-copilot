@@ -21,9 +21,11 @@ POD = "http://10.244.0.17:8000"  # the kubelet addresses the pod by IP
 class _Conn:
     def __init__(self, fail: BaseException | None, delay: float) -> None:
         self.fail, self.delay = fail, delay
+        self.queries = 0
 
     async def execute(self, sql: str) -> None:
         assert sql == "SELECT 1"
+        self.queries += 1
         await asyncio.sleep(self.delay)
         if self.fail:
             raise self.fail
@@ -77,6 +79,49 @@ async def test_probes_are_never_rate_limited() -> None:
     ) as c:
         statuses = {(await c.get("/readyz")).status_code for _ in range(5)}
     assert statuses == {200}
+
+
+async def test_concurrent_probes_share_one_database_query() -> None:
+    """No key is needed, so without this anyone could turn requests into database connections."""
+    pool = _Pool(delay=0.05)
+    async with _client(pool) as c:
+        responses = await asyncio.gather(*(c.get("/readyz") for _ in range(20)))
+    assert {r.status_code for r in responses} == {200}
+    assert pool.conn.queries == 1
+
+
+async def test_the_answer_is_reused_for_a_moment_then_checked_again() -> None:
+    pool = _Pool()
+    async with _client(pool, readyz_cache_s=10) as c:
+        for _ in range(3):
+            assert (await c.get("/readyz")).status_code == 200
+    assert pool.conn.queries == 1
+
+    pool = _Pool()
+    async with _client(pool, readyz_cache_s=0) as c:
+        for _ in range(3):
+            assert (await c.get("/readyz")).status_code == 200
+    assert pool.conn.queries == 3
+
+
+async def test_probes_that_waited_share_the_query_even_without_a_cache() -> None:
+    """READYZ_CACHE_S=0 must not turn N waiting probes into N queries, one after the other."""
+    pool = _Pool(delay=0.05)
+    async with _client(pool, readyz_cache_s=0) as c:
+        responses = await asyncio.gather(*(c.get("/readyz") for _ in range(10)))
+    assert {r.status_code for r in responses} == {200}
+    assert pool.conn.queries == 1
+
+
+async def test_a_failed_check_is_reused_too_and_recovery_is_seen_after_the_moment() -> None:
+    pool = _Pool(fail=OSError("down"))
+    async with _client(pool, readyz_cache_s=0.05) as c:
+        assert (await c.get("/readyz")).status_code == 503
+        pool.conn.fail = None
+        assert (await c.get("/readyz")).status_code == 503, "within the moment: the cached answer"
+        await asyncio.sleep(0.06)
+        assert (await c.get("/readyz")).status_code == 200
+    assert pool.conn.queries == 2
 
 
 def test_the_image_healthcheck_uses_the_probe_that_needs_no_key() -> None:

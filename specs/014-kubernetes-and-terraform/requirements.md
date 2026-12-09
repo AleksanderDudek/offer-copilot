@@ -49,14 +49,18 @@ providers: no cloud credentials anywhere.
   Service spreads calls across replicas, a new one included (a test counts the connections); the HPA's minimum of
   2 is for availability first.
 - **AC5 (network policies)** — Given the chart, when it renders, then a policy denies ingress to every chart pod by
-  default; MCP pods admit traffic only from API pods (and the index job does not reach them); Redis admits only the
-  API; the in-cluster Postgres (kind) admits only the app's pods and jobs; the API admits traffic on its port. On
-  kind, the smoke test shows a pod without the API's label cannot open a connection to an MCP server while the API
-  can.
+  default; MCP pods admit traffic only from API pods (and the index job does not reach them); Valkey admits only the
+  API; the in-cluster Postgres (kind) admits only the app's pods and jobs; the API admits traffic on its port. Egress
+  (after review) is denied to Valkey and Postgres, limited to DNS and the API for the index job, and to DNS and the
+  database for the MCP servers that fetch nothing (HTTPS only for a first model download when the image lacks it);
+  the API, mcp-offers and the evals job keep open egress. On kind, the smoke test shows that a connection from a pod
+  without the API's label to an MCP server times out (dropped by the policy) while the API's connects.
 - **AC6 (secrets and configuration)** — Given the chart, when it renders with default values, then it contains no
   `Secret` with data (pods take secrets from `secrets.existingSecret`, or, when `externalSecrets.enabled`, from an
-  `ExternalSecret` read through a `SecretStore` the chart renders, which authenticates to GCP Secret Manager as the
-  chart's Kubernetes service account through Workload Identity; the External Secrets Operator is a prerequisite);
+  `ExternalSecret` read through a `SecretStore` the chart renders, which authenticates to GCP Secret Manager through
+  Workload Identity as a Kubernetes service account of its own that no pod runs as; the External Secrets Operator
+  is a prerequisite); only the API's and mcp-offers' service accounts carry a Google identity, every other pod runs
+  as an internal account without one, and no pod mounts a Kubernetes API token;
   the Secret Manager secret ids the Terraform module creates are exactly the keys the chart maps; each container
   gets only the secret keys it uses (MCP servers: `DATABASE_URL`, `MCP_AUTH_TOKEN`; never a provider key);
   `values*.yaml` hold no secret values; the ConfigMap carries
@@ -69,17 +73,20 @@ providers: no cloud credentials anywhere.
   operator chooses to, with `ADMIN_TOKEN` from the Secret, never an API key) and waits until it is done or failed;
   and, when `evals.enabled`, a CronJob runs the golden smoke set nightly (`concurrencyPolicy: Forbid`, a spend cap,
   the case ids of `evals/baseline/golden-smoke.json`, MCP over stdio inside the pod, results in an emptyDir, and
-  `DATABASE_URL` taken from the Secret's `EVAL_DATABASE_URL` key, so the pod never holds the user's database). The
-  index job's client exits 0 on `done` and 1 on `error` or its deadline, retries a refused connection, starts the
-  re-index again if the API restarted and reports `idle`, and never writes the token to its output.
+  `DATABASE_URL` taken from the Secret's `EVAL_DATABASE_URL` key, a user of its own that cannot connect to the
+  user's database, so the pod never holds the user's data; the cap is a number above 0 and at most 20 USD). The
+  index job's client exits 0 on `done` and 1 on `error` or its deadline (an error with another pass pending is not
+  final), retries a refused connection, starts the re-index again if the API restarted and reports `idle`, and
+  never writes the token to its output.
 - **AC8 (probes the kubelet can use)** — Given the API, when the kubelet calls `GET /readyz` without credentials,
   then it answers 200 when the database answers within `READYZ_TIMEOUT_S` and 503 otherwise, and the body says no
-  more than that; the image's `HEALTHCHECK` uses it; `/healthz`
+  more than that; concurrent probes share one database query, whose answer is reused for `READYZ_CACHE_S`; the
+  image's `HEALTHCHECK` uses it; `/healthz`
   stays the liveness probe.
 - **AC9 (local cluster)** — Given Docker, `kind`, `helm` and `kubectl`, when `make k8s-up` runs, then it creates a
   kind cluster from `deploy/kind/cluster.yaml`, builds and loads the image, creates the Secret with generated values
   (never printed, never on a command line; the API key and the admin token go to git-ignored files
-  `deploy/kind/.api-key` and `deploy/kind/.admin-token`), installs the chart with `values-kind.yaml`, waits for
+  `deploy/kind/.api-key` and `deploy/kind/.admin-token`; a failing step stops the target), installs the chart with `values-kind.yaml`, waits for
   every rollout and the index job, and runs the smoke test (`/healthz` 200; `/health` with the API key: status `ok`,
   every MCP server ok, the knowledge base not empty; the network-policy check of AC5); `make k8s-down` deletes the
   cluster. CI runs the same target on the pull requests AC11 names, with the hash embedder (no model download).
@@ -89,12 +96,16 @@ providers: no cloud credentials anywhere.
   through the DNS-based endpoint (so a GitHub-hosted runner can deploy without a public IP endpoint); Cloud SQL
   Postgres 16 with a private IP only, SSL required, deletion protection, backups with point-in-time recovery, and a
   second database for the evaluations; Secret Manager secrets created without values, one per key the chart maps;
-  an Artifact Registry Docker repository; a bucket with uniform access and public access prevention for the
-  profile and upload files; a workload service account bound through Workload Identity with only the roles it needs
-  (secret accessor on its own secrets, object user on its bucket); and a GitHub Workload Identity Federation pool
-  and provider whose `attribute_condition` admits only this repository's `main` branch in the `staging`
-  environment, impersonating a deployer service account that may only push to the repository and deploy to the
-  cluster (`artifactregistry.writer` on the repository, `container.developer`).
+  an Artifact Registry Docker repository; two buckets (profile, uploads) with uniform access and public access
+  prevention; three Google service accounts bound through Workload Identity, each to the one Kubernetes service
+  account the chart names, with only the roles it needs (the API: object user on both buckets; mcp-offers: object
+  viewer on uploads; External Secrets: secret accessor on the app's secrets); and a GitHub Workload Identity
+  Federation pool and provider whose `attribute_condition` admits only this repository's `main` branch in the
+  `staging` environment, from `deploy.yml` started by a push, impersonating a deployer service account that may
+  only push to the repository and connect to the cluster (`artifactregistry.writer` on the repository; a custom
+  role with `container.clusters.get` and `connect`). Its rights in the cluster are a namespaced Role
+  (`deployer_rbac` output) with no access to Secrets, covering every kind the chart renders. After review the
+  module also adds Cloud Armor and a TLS policy for the Ingress, Data Access audit logs and `pgaudit`.
 - **AC11 (pipeline)** — Given `.github/workflows/deploy.yml`, when its test runs (`tests/unit/test_workflows.py`),
   then on every pull request and every push to `main` the workflow lints, renders and tests the chart with
   `REQUIRE_HELM=1`, checks the Terraform (fmt, validate, test, tflint) and scans `deploy/` with checkov and
@@ -102,9 +113,11 @@ providers: no cloud credentials anywhere.
   the cluster runs (`deploy/`, the `Dockerfile`, the Python packages, `config/`, `db/`, `scripts/`, the dependencies,
   the `Makefile` or the workflow) it runs `make k8s-up` on kind; and on a push to
   `main`, after the chart, Terraform and scan jobs, a `staging` job (GitHub environment `staging`, one deploy at a
-  time) builds and pushes the image to Artifact Registry and runs `helm upgrade --install --rollback-on-failure` on
+  time) checks its variables, builds the image and scans it with trivy before it authenticates, then pushes it to
+  Artifact Registry and runs `helm upgrade --install --rollback-on-failure` (release records in ConfigMaps) on
   staging through keyless OIDC (Workload Identity Federation, no JSON key), only when the GCP variables exist; when
-  they do not, a separate job says so with a warning. Actions are pinned and checkouts keep no credentials.
+  they do not, a separate job says so with a warning. The kind job also builds the preloaded image and embeds a
+  query offline. Actions are pinned and checkouts keep no credentials.
 - **AC12 (documentation)** — Given `docs/deploy.md` (kind, GKE with the Terraform module, the values files, where
   secrets come from and the External Secrets prerequisite, the first deploy, the F1 constraint, egress, forward-only
   migrations) and ADR 0018 (GKE Autopilot as the main target and AWS as a stretch, the single API replica, the

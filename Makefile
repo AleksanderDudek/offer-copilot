@@ -5,12 +5,17 @@
 #   make k8s-down     delete the kind cluster
 #   make helm-check   lint, render and validate the chart (kubeconform), chart tests
 #   make tf-check     format, validate, test (mock providers) and lint the Terraform module; creates nothing
+#   make image-preload-check  the image with the embedding model baked in works offline on a read-only root
+#
+# Recipe lines that run several commands start with $(STRICT): macOS ships GNU Make 3.81, which ignores
+# .SHELLFLAGS, so a failed step would otherwise not stop the line.
 #
 # Pinned tools (CI installs the same versions): kind v0.33.0, Helm 4 (v4.3.3), kubeconform v0.8.0,
 # Terraform 1.17.3, tflint 0.66.0.
 
 SHELL := /bin/bash
 .SHELLFLAGS := -euo pipefail -c
+STRICT := set -euo pipefail;
 
 CLUSTER ?= offer-copilot
 NAMESPACE ?= copilot
@@ -28,7 +33,7 @@ CONTEXT := kind-$(CLUSTER)
 SCHEMAS := deploy/helm/schemas/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json
 TF_DIR := deploy/terraform/gcp
 
-.PHONY: k8s-up k8s-smoke k8s-down helm-check tf-check
+.PHONY: k8s-up k8s-smoke k8s-down helm-check tf-check image-preload-check
 
 k8s-up:
 	@for tool in docker kind helm kubectl; do command -v $$tool > /dev/null || { echo "$$tool is required" >&2; exit 1; }; done
@@ -36,7 +41,7 @@ k8s-up:
 	  kind create cluster --name '$(CLUSTER)' --config deploy/kind/cluster.yaml --image '$(KIND_NODE_IMAGE)' --wait 120s
 	docker build $(DOCKER_BUILD_ARGS) -t '$(IMAGE_REPO):dev' .
 	@# a tag per image content, so `helm upgrade` rolls the pods when the image changed
-	tag="dev-$$(docker image inspect -f '{{.Id}}' '$(IMAGE_REPO):dev' | cut -d: -f2 | cut -c1-12)"; \
+	$(STRICT) tag="dev-$$(docker image inspect -f '{{.Id}}' '$(IMAGE_REPO):dev' | cut -d: -f2 | cut -c1-12)"; \
 	  docker tag '$(IMAGE_REPO):dev' "$(IMAGE_REPO):$$tag"; \
 	  kind load docker-image "$(IMAGE_REPO):$$tag" --name '$(CLUSTER)'; \
 	  kubectl --context '$(CONTEXT)' create namespace '$(NAMESPACE)' --dry-run=client -o yaml \
@@ -57,11 +62,11 @@ k8s-down:
 helm-check:
 	@for tool in helm kubeconform uv; do command -v $$tool > /dev/null || { echo "$$tool is required" >&2; exit 1; }; done
 	uv run python scripts/sync_chart_config.py --check
-	for values in "" values-kind.yaml values-gke.yaml; do \
+	$(STRICT) for values in "" values-kind.yaml values-gke.yaml; do \
 	  args=(); if [ -n "$$values" ]; then args=(-f "$(CHART)/$$values"); fi; \
 	  echo "== $${values:-values.yaml}"; \
-	  helm lint --strict '$(CHART)' "$${args[@]}"; \
-	  helm template '$(RELEASE)' '$(CHART)' "$${args[@]}" --set evals.enabled=true \
+	  helm lint --strict '$(CHART)' $${args[@]+"$${args[@]}"}; \
+	  helm template '$(RELEASE)' '$(CHART)' $${args[@]+"$${args[@]}"} --set evals.enabled=true \
 	    | kubeconform -strict -summary -kubernetes-version '$(K8S_VERSION)' \
 	        -schema-location default -schema-location '$(SCHEMAS)' -; \
 	done
@@ -77,3 +82,11 @@ tf-check:
 	tflint --chdir='$(TF_DIR)' --init
 	tflint --chdir='$(TF_DIR)' --format=compact
 	uv run pytest -q tests/unit/test_terraform_contract.py
+
+# The image staging runs: built with PRELOAD_EMBEDDINGS=1, it must embed with no network, a read-only root and the
+# chart's settings for a preloaded model (embeddings.preloaded).
+image-preload-check:
+	docker build $(DOCKER_BUILD_ARGS) --build-arg PRELOAD_EMBEDDINGS=1 -t '$(IMAGE_REPO):preload' .
+	docker run --rm --network none --read-only --user 1000:1000 --tmpfs /tmp \
+	  -e FASTEMBED_CACHE_DIR=/opt/models -e HF_HUB_OFFLINE=1 -e HF_HOME=/tmp/hf '$(IMAGE_REPO):preload' \
+	  python -c 'import asyncio; from agentkit.llm.embeddings import get_embedder; v = asyncio.run(get_embedder().embed_query("ok")); assert len(v) > 0; print("ok: the preloaded model embeds offline, dimension", len(v))'

@@ -21,6 +21,7 @@ spec:
         {{- include "oc.labels" (dict "ctx" . "component" "index") | nindent 8 }}
     spec:
       restartPolicy: Never
+      serviceAccountName: {{ include "oc.serviceAccountName.internal" $ }}
       automountServiceAccountToken: false
       enableServiceLinks: false
       securityContext:

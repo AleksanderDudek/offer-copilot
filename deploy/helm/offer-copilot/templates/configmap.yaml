@@ -22,3 +22,16 @@ data:
   {{ $name }}: |
     {{- (get $overrides $name | default ($.Files.Get $path)) | trimSuffix "\n" | nindent 4 }}
 {{- end }}
+{{- with .Values.database.serverCaCert }}
+---
+# The database server's CA certificate (public; Cloud SQL's server_ca_cert, from Terraform's helm_values)
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "oc.fullname" $ }}-db-ca
+  labels:
+    {{- include "oc.labels" (dict "ctx" $ "component" "config") | nindent 4 }}
+data:
+  ca.pem: |
+    {{- . | nindent 4 }}
+{{- end }}

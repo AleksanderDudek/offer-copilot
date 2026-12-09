@@ -52,7 +52,7 @@ flowchart LR
   connection: each call opens one, which costs far less inside the cluster than the call itself. (httpx's default
   5-second idle expiry is not enough: under steady load a connection never idles.) Recorded in
   `docs/mcp-standards.md`.
-- `templates/redis.yaml` — Valkey Deployment + Service, no persistence (`--save ""`), `/data` on an emptyDir.
+- `templates/valkey.yaml` — Valkey Deployment + Service, no persistence (`--save ""`), `/data` on an emptyDir.
 - `templates/postgres.yaml` — when `postgresql.enabled` (kind): pgvector StatefulSet with a PVC, `PGDATA` in a
   subdirectory of the mount (initdb refuses a non-empty directory, and a fresh volume can hold `lost+found`),
   `/var/run/postgresql` and `/tmp` on emptyDirs, password from the Secret.
@@ -237,6 +237,6 @@ container has migrated.
   cover what can be checked offline.
 
 ## ADRs
-- `docs/adr/0018-kubernetes-on-gke-autopilot.md` — GKE Autopilot + Cloud SQL as the main target, AWS as stretch; the
+- `docs/adr/0018-kubernetes-deployment.md` — GKE Autopilot + Cloud SQL as the main target, AWS as stretch; the
   API as a singleton until F1; the stateless MCP transport; files on GCS FUSE on GKE; secrets only by reference
   through the External Secrets Operator; keyless deploys through Workload Identity Federation.

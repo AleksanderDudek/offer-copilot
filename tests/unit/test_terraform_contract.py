@@ -22,15 +22,23 @@ EVAL_KEY = "EVAL_DATABASE_URL"
 # The values the module's `helm_values` output sets, as paths into the chart's values.yaml
 HELM_VALUE_PATHS = [
     ("image", "repository"),
+    ("fullnameOverride",),
     ("serviceAccount", "annotations"),
-    ("persistence", "gcsfuse", "bucket"),
+    ("serviceAccount", "offers", "annotations"),
+    ("persistence", "gcsfuse", "buckets"),
+    ("database", "serverCaCert"),
+    ("networkPolicy", "egress", "databaseCidr"),
     ("api", "forwardedAllowIps"),
     ("ingress", "host"),
     ("ingress", "gke", "staticIpName"),
+    ("ingress", "gke", "securityPolicy"),
+    ("ingress", "gke", "sslPolicy"),
     ("externalSecrets", "prefix"),
     ("externalSecrets", "gcp", "projectID"),
+    ("externalSecrets", "serviceAccount", "annotations"),
     ("externalSecrets", "keys"),
 ]
+HELPERS = ROOT / "deploy" / "helm" / "offer-copilot" / "templates" / "_helpers.tpl"
 
 
 def _tf() -> dict[str, str]:
@@ -82,7 +90,26 @@ def test_workload_identity_names_the_service_account_the_makefile_installs() -> 
     assert release and namespace
     assert _variable_default("name") == f'"{release.group(1)}"'
     assert _variable_default("namespace") == f'"{namespace.group(1)}"'
-    assert "svc.id.goog[${var.namespace}/${var.name}]" in _tf()["main.tf"]
+    assert "svc.id.goog[${var.namespace}/%s]" in _tf()["main.tf"]
+
+
+def test_each_google_identity_is_bound_to_the_service_account_the_chart_names() -> None:
+    # helm_values sets fullnameOverride = var.name, so the chart's names are var.name plus its suffixes
+    assert re.search(r"^\s*fullnameOverride\s*=\s*var\.name$", _tf()["outputs.tf"], re.M)
+    helpers = HELPERS.read_text()
+    suffixes = {
+        name: re.search(rf'define "oc\.serviceAccountName\.{name}".*?printf "%s(-[a-z-]+)"', helpers, re.S)
+        for name in ("offers", "secrets")
+    }
+    bindings = re.search(r'"workload_identity" \{\s*for_each = \{(.*?)\n  \}', _tf()["iam.tf"], re.S)
+    assert bindings
+    ksas = dict(re.findall(r'(\w+)\s*=\s*\{[^\n]*ksa = ("[^"]*"|[\w.]+)', bindings.group(1)))
+    assert ksas["api"] == "var.name"
+    for name, suffix in suffixes.items():
+        assert suffix, name
+        assert ksas[name] == f'"${{var.name}}{suffix.group(1)}"', name
+    # the internal account (the other pods) has no Google identity
+    assert set(ksas) == {"api", "offers", "secrets"}
 
 
 @pytest.mark.parametrize("resource", ["google_secret_manager_secret_version", "google_sql_user"])

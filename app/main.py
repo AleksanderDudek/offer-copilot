@@ -30,6 +30,7 @@ from app.api.bodylimit import BodyLimit
 from app.api.errors import install_error_handlers
 from app.api.headers import SecurityHeaders
 from app.api.ratelimit import Limiter, MemoryLimiter, RedisLimiter
+from app.api.readiness import Readiness
 from app.api.routes import STATIC, router
 from app.api.web import web_files
 from app.config import Settings, get_settings
@@ -138,6 +139,7 @@ def create_app(settings: Settings | None = None, overrides: Overrides | None = N
     limiter, redis_client = _limiter(settings)
     app.state.settings, app.state.limiter = settings, limiter
     app.state.authenticator = authenticator_from_settings(settings)
+    app.state.readiness = Readiness(settings.readyz_timeout_s, settings.readyz_cache_s)
     install_error_handlers(app)
     app.add_middleware(
         BodyLimit, upload_paths=("/uploads", "/profile/documents"), upload_max_bytes=settings.upload_max_bytes

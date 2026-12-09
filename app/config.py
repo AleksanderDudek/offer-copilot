@@ -44,6 +44,8 @@ class Settings(BaseSettings):
     apply_migrations: bool = True
     # GET /readyz (specs/014): how long the readiness probe waits for the database before answering 503
     readyz_timeout_s: float = Field(default=2.0, gt=0)
+    # ... and how long its answer is reused: probes need no key, so a burst of them costs one query
+    readyz_cache_s: float = Field(default=1.0, ge=0, le=10)
 
     models_config_path: Path = ROOT / "config" / "models.yaml"
     model_profile: str | None = None

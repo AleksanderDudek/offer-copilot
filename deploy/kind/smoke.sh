@@ -33,7 +33,7 @@ problems = []
 if not h["database"]["ok"]: problems.append("database")
 if not mcp or not all(mcp.values()): problems.append("mcp")
 if not kb.get("chunks"): problems.append("knowledge base is empty")
-if h["status"] != "ok" and h["models"]["valid"]: problems.append("status " + h["status"])
+if h["status"] != "ok": problems.append("status " + h["status"])  # models without keys still count as valid
 if problems: sys.exit("smoke: /health: " + ", ".join(problems))
 '
 echo "ok: /health"
@@ -50,7 +50,8 @@ outsider=$(k run np-probe-$$ --image="$IMAGE" --image-pull-policy=Never --restar
   --overrides='{"spec":{"automountServiceAccountToken":false,"securityContext":{"runAsNonRoot":true,"runAsUser":1000,"seccompProfile":{"type":"RuntimeDefault"}}}}' \
   --command -- python -c "$probe" "$target" 8101 2>&1 || true)
 case "$outsider" in
-  *BLOCKED*) echo "ok: a pod without the API's labels cannot reach $target ($outsider)" ;;
+  # dropped by the policy: the connection times out (a refused connection or a DNS failure proves nothing)
+  *"BLOCKED TimeoutError"*) echo "ok: a pod without the API's labels cannot reach $target ($outsider)" ;;
   *) echo "smoke: network policy not enforced: a stray pod reached $target ($outsider)" >&2; exit 1 ;;
 esac
 inside=$(k exec "deploy/$FULLNAME-api" -c api -- python -c "$probe" "$target" 8101)

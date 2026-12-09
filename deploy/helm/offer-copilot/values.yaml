@@ -10,16 +10,27 @@ image:
 nameOverride: ""
 fullnameOverride: ""
 
+# One service account per need (templates/serviceaccount.yaml): the API's (this one), mcp-offers'
+# (<fullname>-mcp-offers), <fullname>-internal for every pod that needs no cloud identity, and <fullname>-secrets
+# for the SecretStore only. On GKE the annotations link them to Google service accounts (Workload Identity).
 serviceAccount:
   create: true
   name: ""
-  annotations: {}          # GKE: iam.gke.io/gcp-service-account: <workload service account email>
+  annotations: {}          # GKE: iam.gke.io/gcp-service-account: <app GSA> (both file buckets, read-write)
+  offers:
+    annotations: {}        # GKE: iam.gke.io/gcp-service-account: <offers GSA> (the uploads bucket, read-only)
 
 secrets:
   # One Secret with the keys DATABASE_URL, MCP_AUTH_TOKEN, API_KEYS, ADMIN_TOKEN (required), the provider keys
-  # below (optional, API only), POSTGRES_PASSWORD (in-cluster Postgres) and EVAL_DATABASE_URL (evals).
+  # below (optional; the API and the evals job), POSTGRES_PASSWORD and POSTGRES_EVALS_PASSWORD (in-cluster
+  # Postgres) and EVAL_DATABASE_URL (evals: its own user and database).
   existingSecret: offer-copilot
   providerKeys: [ANTHROPIC_API_KEY, OPENAI_API_KEY, GOOGLE_API_KEY]
+
+database:
+  # PEM of the database server's CA (Cloud SQL: Terraform's helm_values sets it). When set, every connection checks
+  # the server's certificate (PGSSLMODE=verify-ca); without it, connections follow DATABASE_URL's sslmode.
+  serverCaCert: ""
 
 # MODEL_PROFILE for every app container ("" = the default profile of config/models.yaml)
 modelProfile: ""
@@ -54,7 +65,10 @@ persistence:
     accessMode: ReadWriteOnce
     size: 1Gi
   gcsfuse:
-    bucket: ""
+    # two buckets, so a pod that may read uploads cannot see the profile
+    buckets:
+      profile: ""
+      uploads: ""
 
 api:
   replicaCount: 1          # must stay 1 (finding F1); the chart refuses anything else
@@ -123,7 +137,8 @@ postgresql:
   enabled: false
   image: docker.io/pgvector/pgvector:pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
   database: copilot
-  evalsDatabase: copilot_evals   # created on first start, for the evals CronJob
+  evalsDatabase: copilot_evals   # created on first start, for the evals CronJob, owned by evalsUser
+  evalsUser: copilot_evals       # its password is the Secret's POSTGRES_EVALS_PASSWORD
   user: copilot
   storage: 2Gi
   storageClassName: ""
@@ -133,8 +148,15 @@ postgresql:
 
 networkPolicy:
   # Default-deny ingress for every pod of the release, then one rule per allowed path (specs/014 AC5).
-  # Egress stays open: the API calls model providers and mcp-offers fetches offers (docs/deploy.md).
   enabled: true
+  # Egress: Valkey and Postgres open no connection; the index job reaches DNS and the API; mcp-tracker and
+  # mcp-profile-kb reach DNS and the database (profile-kb also HTTPS while it must download the embedding model).
+  # The API, mcp-offers and the evals job keep open egress: model providers and offer pages have no fixed addresses.
+  egress:
+    enabled: true
+    # The database's range when it runs outside the cluster (Cloud SQL: the Private Service Access range, set by
+    # Terraform's helm_values). Left empty with postgresql.enabled=false, the MCP servers keep open egress.
+    databaseCidr: ""
 
 ingress:
   enabled: false
@@ -148,13 +170,18 @@ ingress:
     enabled: false
     staticIpName: ""
     timeoutSec: 3600
+    securityPolicy: ""     # a Cloud Armor policy on the backend (Terraform's helm_values sets it)
+    sslPolicy: ""          # an SSL policy through a FrontendConfig (Terraform's helm_values sets it)
+    hsts: true             # Strict-Transport-Security on every response (HTTP is disabled on the GKE Ingress)
 
 externalSecrets:
   # The External Secrets Operator (installed by the operator, docs/deploy.md) writes `secrets.existingSecret`
-  # from GCP Secret Manager secrets named <prefix><KEY>, authenticating as this chart's service account.
+  # from GCP Secret Manager secrets named <prefix><KEY>, authenticating as <fullname>-secrets (no pod runs as it).
   enabled: false
   refreshInterval: 1h
   prefix: offer-copilot-
+  serviceAccount:
+    annotations: {}        # GKE: iam.gke.io/gcp-service-account: <secrets GSA> (reads these secrets only)
   gcp:
     projectID: ""
   # Keys to sync; Terraform creates a secret for each (and EVAL_DATABASE_URL, synced when evals are enabled).

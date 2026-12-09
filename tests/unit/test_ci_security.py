@@ -15,14 +15,16 @@ import yaml
 from app.config import ROOT
 
 WORKFLOWS = sorted((ROOT / ".github" / "workflows").glob("*.yml"))
+# trivy runs from one image pinned by digest; deploy.yml names it, ci.yml uses the same reference
+TRIVY = yaml.safe_load((ROOT / ".github" / "workflows" / "deploy.yml").read_text())["env"]["TRIVY_IMAGE"]
 EXPECTED = {
     "locked Python install": "uv sync --frozen",
     "locked web install": "pnpm install --frozen-lockfile",
     "known vulnerabilities in the locked dependencies": "pip-audit -r requirements.audit.txt",
     "Python SAST": "bandit",
     "secrets in the history": "gitleaks",
-    "dependencies, misconfiguration and secrets in the tree": "trivy:latest fs --scanners vuln,misconfig,secret",
-    "the built image": "trivy:latest image",
+    "dependencies, misconfiguration and secrets in the tree": f"{TRIVY} fs --scanners vuln,misconfig,secret",
+    "the built image": f"{TRIVY} image",
     "SBOM": "syft",
 }
 

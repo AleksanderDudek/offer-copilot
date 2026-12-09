@@ -20,7 +20,7 @@ spec:
       annotations:
         {{- include "oc.podAnnotations" (dict "ctx" $ "data" $s.uploads) | nindent 8 }}
     spec:
-      serviceAccountName: {{ include "oc.serviceAccountName" $ }}
+      serviceAccountName: {{ ternary (include "oc.serviceAccountName.offers" $) (include "oc.serviceAccountName.internal" $) (default false $s.uploads) }}
       automountServiceAccountToken: false
       enableServiceLinks: false
       securityContext:

@@ -40,3 +40,5 @@ deploy/kind/.*
 *.tfstate
 *.tfstate.*
 *.tfplan
+# google-github-actions/auth writes short-lived credentials into the workspace
+gha-creds-*.json

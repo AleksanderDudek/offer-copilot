@@ -3,8 +3,11 @@
 {{- $e := .Values.evals }}
 {{- /* everything that reaches the shell line is checked first */}}
 {{- if not (regexMatch "^[a-z0-9_-]+$" $e.profile) }}{{ fail "evals.profile must be a profile name" }}{{ end }}
-{{- $cap := float64 $e.maxCostUsd }}
-{{- if not (gt $cap 0.0) }}{{ fail "evals.maxCostUsd must be a positive number of USD" }}{{ end }}
+{{- /* digits only: float64 also reads "Inf", which would lift the cap */}}
+{{- $capText := toString $e.maxCostUsd }}
+{{- if not (regexMatch "^[0-9]+(\\.[0-9]+)?$" $capText) }}{{ fail "evals.maxCostUsd must be a number of USD, like 1 or 0.5" }}{{ end }}
+{{- $cap := float64 $capText }}
+{{- if or (not (gt $cap 0.0)) (gt $cap 20.0) }}{{ fail "evals.maxCostUsd must be more than 0 and at most 20 (USD a night)" }}{{ end }}
 {{- $only := list }}
 {{- range $e.only }}
 {{- if not (regexMatch "^[a-z0-9-]+$" .) }}{{ fail (printf "evals.only: %q is not a golden case id" .) }}{{ end }}
@@ -33,6 +36,7 @@ spec:
             {{- include "oc.labels" (dict "ctx" . "component" "evals") | nindent 12 }}
         spec:
           restartPolicy: Never
+          serviceAccountName: {{ include "oc.serviceAccountName.internal" $ }}
           automountServiceAccountToken: false
           enableServiceLinks: false
           securityContext:

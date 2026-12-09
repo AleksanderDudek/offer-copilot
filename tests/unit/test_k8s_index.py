@@ -146,6 +146,15 @@ def test_a_pass_with_another_one_pending_is_not_done_yet(output: Callable[[], st
     output()
 
 
+def test_a_failed_pass_with_another_one_pending_is_not_the_end(output: Callable[[], str]) -> None:
+    # the API runs the pending pass next (app/services/profile.py): its result is the one that counts
+    failed = {"status": "error", "error": "OperationalError: database is down", "pending": True}
+    api = FakeAPI(posts=[{**RUNNING, "pending": True}], gets=[failed, RUNNING, DONE])
+    assert run(api)[0] == 0
+    assert api.methods == ["POST", "GET", "GET", "GET"]
+    assert "re-index done" in output()
+
+
 @pytest.mark.parametrize("missing", ["API_URL", "ADMIN_TOKEN"])
 def test_missing_settings_exit_1_without_a_request(missing: str, capsys: pytest.CaptureFixture[str]) -> None:
     env = {"API_URL": "http://api:8000", "ADMIN_TOKEN": TOKEN}

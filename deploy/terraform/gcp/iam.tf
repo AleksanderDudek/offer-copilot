@@ -17,29 +17,55 @@ resource "google_artifact_registry_repository_iam_member" "nodes" {
   member     = google_service_account.nodes.member
 }
 
-# The app's identity: the chart's Kubernetes service account acts as this Google service account (Workload
-# Identity). It reads its own secrets and uses its bucket, nothing else; it connects to Cloud SQL by private IP
-# with a password, so it needs no Cloud SQL role.
-resource "google_service_account" "workload" {
-  account_id   = "${var.name}-workload"
-  display_name = "Offer Copilot workload (GKE Workload Identity)"
+# One Google identity per need (specs/014 AC6), each acted as by one of the chart's Kubernetes service accounts
+# through Workload Identity (the chart's names, with fullnameOverride = var.name):
+# - api (<name>): the profile and uploads buckets, read-write. It connects to Cloud SQL by private IP with a
+#   password, so it needs no Cloud SQL role, and it reads its keys from the Kubernetes Secret, not Secret Manager.
+# - offers (<name>-mcp-offers): the uploads bucket, read-only. mcp-offers parses untrusted pages and files.
+# - secrets (<name>-secrets): reads the app's Secret Manager secrets. Only the SecretStore uses it; no pod does.
+# Every other pod runs as <name>-internal, which has no Google identity.
+resource "google_service_account" "api" {
+  account_id   = "${var.name}-api"
+  display_name = "Offer Copilot API (GKE Workload Identity)"
+}
+
+resource "google_service_account" "offers" {
+  account_id   = "${var.name}-offers"
+  display_name = "Offer Copilot mcp-offers (GKE Workload Identity)"
+}
+
+resource "google_service_account" "secrets" {
+  account_id   = "${var.name}-secrets"
+  display_name = "Offer Copilot External Secrets (GKE Workload Identity)"
 }
 
 resource "google_service_account_iam_member" "workload_identity" {
-  service_account_id = google_service_account.workload.name
+  for_each = {
+    api     = { account = google_service_account.api.name, ksa = var.name }
+    offers  = { account = google_service_account.offers.name, ksa = "${var.name}-mcp-offers" }
+    secrets = { account = google_service_account.secrets.name, ksa = "${var.name}-secrets" }
+  }
+  service_account_id = each.value.account
   role               = "roles/iam.workloadIdentityUser"
-  member             = local.workload_principal
+  member             = format(local.k8s_principal, each.value.ksa)
 }
 
-resource "google_secret_manager_secret_iam_member" "workload" {
+resource "google_secret_manager_secret_iam_member" "secrets" {
   for_each  = google_secret_manager_secret.app
   secret_id = each.value.id
   role      = "roles/secretmanager.secretAccessor"
-  member    = google_service_account.workload.member
+  member    = google_service_account.secrets.member
 }
 
-resource "google_storage_bucket_iam_member" "workload" {
-  bucket = google_storage_bucket.files.name
-  role   = "roles/storage.objectUser"
-  member = google_service_account.workload.member
+resource "google_storage_bucket_iam_member" "api" {
+  for_each = google_storage_bucket.files
+  bucket   = each.value.name
+  role     = "roles/storage.objectUser"
+  member   = google_service_account.api.member
+}
+
+resource "google_storage_bucket_iam_member" "offers" {
+  bucket = google_storage_bucket.files["uploads"].name
+  role   = "roles/storage.objectViewer"
+  member = google_service_account.offers.member
 }

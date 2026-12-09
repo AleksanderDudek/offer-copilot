@@ -36,6 +36,7 @@ SECRET_KEYS = {
     "OPENAI_API_KEY",
     "GOOGLE_API_KEY",
     "POSTGRES_PASSWORD",
+    "POSTGRES_EVALS_PASSWORD",
     "EVAL_DATABASE_URL",
 }
 POD_KINDS = {"Deployment", "StatefulSet", "Job", "CronJob"}
@@ -271,8 +272,10 @@ def test_kind_keeps_the_files_on_one_claim() -> None:
     assert mounts["/app/data/uploads"]["subPath"] == "uploads"
 
 
-def test_gke_mounts_the_bucket_through_gcs_fuse_as_the_app_user() -> None:
+def test_gke_mounts_a_bucket_per_folder_through_gcs_fuse_as_the_app_user() -> None:
+    """One bucket each, so the offers server's identity can be granted the uploads bucket alone."""
     docs = render("gke")
+    buckets = yaml.safe_load((CHART / "values-gke.yaml").read_text())["persistence"]["gcsfuse"]["buckets"]
     assert not [d for d in docs if d["kind"] == "PersistentVolumeClaim"]
     api = one(docs, "Deployment", "-api")
     assert api["spec"]["template"]["metadata"]["annotations"]["gke-gcsfuse/volumes"] == "true"
@@ -280,8 +283,16 @@ def test_gke_mounts_the_bucket_through_gcs_fuse_as_the_app_user() -> None:
     for folder in ("profile", "uploads"):
         csi = volumes[f"data-{folder}"]["csi"]
         assert csi["driver"] == "gcsfuse.csi.storage.gke.io"
+        assert csi["volumeAttributes"]["bucketName"] == buckets[folder]
         options = csi["volumeAttributes"]["mountOptions"].split(",")
-        assert f"only-dir={folder}" in options and "uid=1000" in options and "gid=1000" in options
+        assert {"uid=1000", "gid=1000", "file-mode=0640", "dir-mode=0750"} <= set(options)
+        assert not [o for o in options if o.startswith("only-dir")]
+    offers = {v["name"]: v for v in pod_spec(one(docs, "Deployment", "-mcp-offers"))["volumes"]}
+    assert offers["data-uploads"]["csi"]["volumeAttributes"]["bucketName"] == buckets["uploads"]
+    assert "data-profile" not in offers
+    assert "persistence.gcsfuse.buckets.uploads is required" in render_error(
+        "-f", str(CHART / "values-gke.yaml"), "--set", "persistence.gcsfuse.buckets.uploads="
+    )
 
 
 def test_forwarded_headers_are_trusted_only_from_the_load_balancer() -> None:
@@ -394,7 +405,7 @@ def test_each_container_gets_only_the_secrets_it_uses(name: str) -> None:
         assert not _secret_keys(pod_spec(one(docs, kind, suffix))["containers"][0])
     if name == "kind":
         pg = pod_spec(one(docs, "StatefulSet", "-postgres"))["containers"][0]
-        assert _secret_keys(pg) == {"POSTGRES_PASSWORD"}
+        assert _secret_keys(pg) == {"POSTGRES_PASSWORD", "POSTGRES_EVALS_PASSWORD"}
 
 
 def test_only_offers_reads_the_uploads_and_only_read_only() -> None:
@@ -515,11 +526,13 @@ def test_secret_manager_feeds_the_secret_through_workload_identity() -> None:
     docs = render("gke")
     values = yaml.safe_load((CHART / "values.yaml").read_text())
     store = one(docs, "SecretStore", "-gcp")
-    sa = one(docs, "ServiceAccount", "")
+    sa = one(docs, "ServiceAccount", "-secrets")
     assert store["spec"]["provider"]["gcpsm"]["auth"]["workloadIdentity"]["serviceAccountRef"] == {
         "name": sa["metadata"]["name"]
     }
     assert "iam.gke.io/gcp-service-account" in sa["metadata"]["annotations"]
+    # only the operator's controller authenticates as it: no pod of the release can read Secret Manager
+    assert all(spec["serviceAccountName"] != sa["metadata"]["name"] for _, spec in pods(docs))
     es = next(d for d in docs if d["kind"] == "ExternalSecret")
     assert es["spec"]["target"]["name"] == values["secrets"]["existingSecret"]
     assert es["spec"]["secretStoreRef"] == {"kind": "SecretStore", "name": store["metadata"]["name"]}
@@ -638,11 +651,20 @@ def test_the_evals_cronjob_runs_the_smoke_cases_on_its_own_database() -> None:
     assert "emptyDir" in volumes[results["name"]]
 
 
-def test_kind_postgres_creates_the_evals_database() -> None:
+def test_kind_postgres_gives_the_evals_their_own_user_and_database() -> None:
     docs = render("kind")
     init = one(docs, "ConfigMap", "-postgres-init")
-    assert "CREATE DATABASE copilot_evals;" in init["data"]["10-evals-database.sql"]
+    script = init["data"]["10-evals-database.sh"]
+    # the password comes from the environment (psql's \\getenv), never from the ConfigMap
+    assert "\\getenv evals_password POSTGRES_EVALS_PASSWORD" in script
+    assert "CREATE ROLE copilot_evals LOGIN PASSWORD :'evals_password';" in script
+    assert "CREATE DATABASE copilot_evals OWNER copilot_evals;" in script
+    assert "REVOKE CONNECT ON DATABASE copilot FROM PUBLIC;" in script, (
+        "the evals user cannot open the user's data"
+    )
+    assert "CREATE EXTENSION IF NOT EXISTS vector;" in script.split("\\connect copilot_evals", 1)[1]
     c = pod_spec(one(docs, "StatefulSet", "-postgres"))["containers"][0]
+    assert env_of(c)["POSTGRES_EVALS_PASSWORD"]["secretKeyRef"]["key"] == "POSTGRES_EVALS_PASSWORD"
     assert {m["mountPath"]: m["readOnly"] for m in c["volumeMounts"] if m["name"] == "init"} == {
         "/docker-entrypoint-initdb.d": True
     }
@@ -652,4 +674,175 @@ def test_evals_inputs_cannot_reach_the_shell() -> None:
     assert "not a golden case id" in render_error(
         "--set", "evals.enabled=true", "--set", "evals.only[0]=x;rm -rf /"
     )
-    assert "maxCostUsd" in render_error("--set", "evals.enabled=true", "--set", "evals.maxCostUsd=0")
+    for cap in ("0", "21", "Inf", "1e9", "-1", "1;id"):
+        assert "maxCostUsd" in render_error(
+            "--set", "evals.enabled=true", "--set-string", f"evals.maxCostUsd={cap}"
+        )
+    for name in ("evalsUser", "evalsDatabase", "database", "user"):
+        assert "must be a plain lower-case identifier" in render_error(
+            "-f", str(CHART / "values-kind.yaml"), "--set", f"postgresql.{name}=x;drop"
+        ), name
+
+
+# ---- after review: identities, egress, the database's certificate, the edge, the deployer's Role -------------
+
+
+def test_only_the_api_and_the_offers_server_have_a_google_identity() -> None:
+    """Workload Identity per pod: the API (both buckets), mcp-offers (the uploads bucket, read-only); every other pod
+    runs as the internal account, which has no Google identity and no Kubernetes API token."""
+    docs = render("gke")
+    accounts = {d["metadata"]["name"]: d for d in docs if d["kind"] == "ServiceAccount"}
+    annotated = {name for name, sa in accounts.items() if (sa["metadata"].get("annotations") or {})}
+    assert annotated == {"oc-offer-copilot", "oc-offer-copilot-mcp-offers", "oc-offer-copilot-secrets"}
+    assert all(sa["automountServiceAccountToken"] is False for sa in accounts.values())
+    expected = {
+        "api": "oc-offer-copilot",
+        "mcp-offers": "oc-offer-copilot-mcp-offers",
+        "mcp-profile-kb": "oc-offer-copilot-internal",
+        "mcp-tracker": "oc-offer-copilot-internal",
+        "valkey": "oc-offer-copilot-internal",
+        "index": "oc-offer-copilot-internal",
+        "evals": "oc-offer-copilot-internal",
+    }
+    for doc, spec in pods([*docs, *render("gke", "--set", "evals.enabled=true")]):
+        component = doc["metadata"]["labels"]["app.kubernetes.io/component"]
+        assert spec["serviceAccountName"] == expected[component], component
+        assert spec["serviceAccountName"] in accounts, component
+    for doc, spec in pods(render("kind")):
+        if doc["metadata"]["labels"]["app.kubernetes.io/component"] == "postgres":
+            assert spec["serviceAccountName"] == "oc-offer-copilot-internal"
+
+
+def _egress(docs: list[dict[str, Any]], labels: dict[str, str]) -> list[dict[str, Any]] | None:
+    """The egress rules that apply to a pod: None when no policy restricts its egress (all is allowed)."""
+    rules: list[dict[str, Any]] | None = None
+    for pol in _policies(docs).values():
+        if "Egress" in pol["spec"].get("policyTypes", []) and _selects(pol["spec"]["podSelector"], labels):
+            rules = [*(rules or []), *pol["spec"].get("egress", [])]
+    return rules
+
+
+def _ports(rules: list[dict[str, Any]]) -> set[int]:
+    return {p["port"] for rule in rules for p in rule.get("ports", [])}
+
+
+@pytest.mark.parametrize("name", ["kind", "gke"])
+def test_egress_is_limited_for_every_pod_that_needs_no_internet(name: str) -> None:
+    # gke: the address Terraform passes; kind: as CI installs it (no model download)
+    extra = {
+        "gke": ("--set", "networkPolicy.egress.databaseCidr=10.20.0.0/16"),
+        "kind": ("--set", "embeddings.model=hash:256"),
+    }[name]
+    docs = render(name, *extra)
+    labels = {
+        d["metadata"]["labels"]["app.kubernetes.io/component"]: _pod_labels(d)
+        for d in docs
+        if d["kind"] in POD_KINDS
+    }
+    for component in ("valkey", "postgres"):
+        if component in labels:
+            assert _egress(docs, labels[component]) == [], component
+    index = _egress(docs, labels["index"])
+    assert index is not None and _ports(index) == {53, 8000}
+    peers = [peer for rule in index for peer in rule.get("to", [])]
+    assert peers and all(_selects(peer["podSelector"], labels["api"]) for peer in peers)
+    for server in ("profile-kb", "tracker"):
+        rules = _egress(docs, labels[f"mcp-{server}"])
+        assert rules is not None, server
+        db = next(r for r in rules if 5432 in _ports([r]))
+        if name == "kind":
+            assert _selects(db["to"][0]["podSelector"], labels["postgres"]), server
+        else:
+            assert db["to"] == [{"ipBlock": {"cidr": "10.20.0.0/16"}}], server
+        # the image has the model (gke) or the model is hash: (CI): no HTTPS needed
+        assert 443 not in _ports(rules), server
+    # the API calls model providers and the offers server fetches offer pages: no egress policy
+    assert _egress(docs, labels["api"]) is None
+    assert _egress(docs, labels["mcp-offers"]) is None
+
+
+def test_an_embeddings_server_may_download_its_model_only_when_the_image_lacks_it() -> None:
+    docs = render("kind", "--set", "embeddings.model=BAAI/bge-small-en-v1.5")
+    pod = _pod_labels(one(docs, "Deployment", "-mcp-profile-kb"))
+    rules = _egress(docs, pod)
+    assert rules is not None and 443 in _ports(rules)
+    tracker = _egress(docs, _pod_labels(one(docs, "Deployment", "-mcp-tracker")))
+    assert tracker is not None and 443 not in _ports(tracker), "the tracker embeds nothing"
+
+
+def test_without_a_database_address_gke_renders_no_mcp_egress_policy_rather_than_a_broken_one() -> None:
+    names = set(_policies(render("gke")))
+    assert not [n for n in names if n.startswith("oc-offer-copilot-mcp-") and n.endswith("-egress")]
+
+
+CA = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----"
+
+
+def test_database_connections_check_the_servers_certificate_when_its_ca_is_given() -> None:
+    docs = render("gke", "--set", f"database.serverCaCert={CA}")
+    (cm,) = [d for d in docs if d["kind"] == "ConfigMap" and d["metadata"]["name"].endswith("-db-ca")]
+    assert cm["data"]["ca.pem"].strip() == CA
+    checked = 0
+    with_evals = render("gke", "--set", f"database.serverCaCert={CA}", "--set", "evals.enabled=true")
+    for where, c in app_containers(with_evals):
+        if not ({"DATABASE_URL", "EVAL_DATABASE_URL"} & _secret_keys(c)):
+            continue
+        env = env_of(c)
+        assert env["PGSSLMODE"] == "verify-ca", where
+        mount = next(m for m in c["volumeMounts"] if env["PGSSLROOTCERT"].startswith(m["mountPath"] + "/"))
+        assert mount["readOnly"] is True, where
+        checked += 1
+    assert checked >= 6, "api, migrate, three MCP servers, evals"
+    for where, c in app_containers(render("gke")):
+        assert "PGSSLMODE" not in env_of(c), where
+
+
+def test_the_gke_edge_has_its_tls_policy_armor_and_hsts() -> None:
+    docs = render(
+        "gke", "--set", "ingress.gke.sslPolicy=edge-tls", "--set", "ingress.gke.securityPolicy=edge-armor"
+    )
+    ing = one(docs, "Ingress", "")
+    fc = one(docs, "FrontendConfig", "")
+    assert (
+        ing["metadata"]["annotations"]["networking.gke.io/v1beta1.FrontendConfig"] == fc["metadata"]["name"]
+    )
+    assert fc["spec"]["sslPolicy"] == "edge-tls"
+    bc = one(docs, "BackendConfig", "-api")
+    assert bc["spec"]["securityPolicy"] == {"name": "edge-armor"}
+    assert "Strict-Transport-Security: max-age=31536000" in bc["spec"]["customResponseHeaders"]["headers"]
+    plain = render("gke", "--set", "ingress.gke.sslPolicy=", "--set", "ingress.gke.securityPolicy=")
+    assert not [d for d in plain if d["kind"] == "FrontendConfig"]
+    assert "securityPolicy" not in one(plain, "BackendConfig", "-api")["spec"]
+
+
+RBAC = ROOT / "deploy" / "terraform" / "gcp" / "templates" / "deployer-rbac.yaml.tftpl"
+
+
+def test_the_deployers_role_covers_every_kind_the_chart_renders_and_no_secrets() -> None:
+    role = next(d for d in yaml.safe_load_all(RBAC.read_text()) if d and d["kind"] == "Role")
+    writable = {
+        (group, resource)
+        for rule in role["rules"]
+        if {"create", "update", "patch", "delete"} <= set(rule["verbs"])
+        for group in rule["apiGroups"]
+        for resource in rule["resources"]
+    }
+    plural = {"NetworkPolicy": "networkpolicies", "Ingress": "ingresses"}
+    every = render(
+        "gke",
+        *(
+            "--set",
+            "evals.enabled=true",
+            "--set",
+            f"database.serverCaCert={CA}",
+            "--set",
+            "ingress.gke.sslPolicy=p",
+        ),
+        *("--set", "networkPolicy.egress.databaseCidr=10.0.0.0/16"),
+    )
+    for doc in every:
+        group = doc["apiVersion"].rpartition("/")[0]
+        resource = plural.get(doc["kind"], doc["kind"].lower() + "s")
+        assert (group, resource) in writable, f"{doc['kind']} ({doc['apiVersion']})"
+    resources = {r for rule in role["rules"] for r in rule["resources"]}
+    assert "secrets" not in resources and "pods/exec" not in resources and "*" not in resources

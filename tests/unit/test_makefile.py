@@ -27,7 +27,7 @@ def recipe(target: str) -> str:
 def test_the_kubernetes_targets_exist_and_are_phony() -> None:
     phony = re.search(r"^\.PHONY:(.*)$", MAKEFILE, re.M)
     assert phony
-    for target in ("k8s-up", "k8s-smoke", "k8s-down", "helm-check", "tf-check"):
+    for target in ("k8s-up", "k8s-smoke", "k8s-down", "helm-check", "tf-check", "image-preload-check"):
         assert recipe(target).strip(), target
         assert target in phony.group(1).split(), target
 
@@ -78,6 +78,7 @@ def test_the_kind_node_and_the_validated_kubernetes_version_match() -> None:
         "deploy/kind/.admin-token",
         "deploy/kind/.mcp-token",
         "deploy/kind/.postgres-password",
+        "deploy/kind/.evals-password",
         "deploy/terraform/gcp/.terraform/providers.lock",
         "deploy/terraform/gcp/terraform.tfstate",
         "deploy/terraform/gcp/terraform.tfstate.backup",
@@ -115,7 +116,9 @@ def run_secrets(tmp_path: Path) -> tuple[subprocess.CompletedProcess[str], list[
     kind = tmp_path / "deploy" / "kind"
     kind.mkdir(parents=True, exist_ok=True)
     shutil.copy2(KIND / "secrets.sh", kind / "secrets.sh")
-    (tmp_path / ".env").write_text("ANTHROPIC_API_KEY='sk-ant-fake-provider-key'\nOTHER=x\n")
+    (tmp_path / ".env").write_text(
+        "export ANTHROPIC_API_KEY='sk-ant-fake-provider-key'\r\nOTHER=x\n"  # `export` and CRLF are accepted
+    )
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
     (bin_dir / "kubectl").write_text(FAKE_KUBECTL)
@@ -145,7 +148,7 @@ def test_secrets_sh_keeps_every_value_off_command_lines_and_output(tmp_path: Pat
     assert out.returncode == 0, out.stderr
     stored = {
         name: (kind / name).read_text().strip()
-        for name in (".api-key", ".admin-token", ".mcp-token", ".postgres-password")
+        for name in (".api-key", ".admin-token", ".mcp-token", ".postgres-password", ".evals-password")
     }
     for name in stored:
         assert stat.S_IMODE((kind / name).stat().st_mode) == 0o600, name
@@ -159,7 +162,13 @@ def test_secrets_sh_keeps_every_value_off_command_lines_and_output(tmp_path: Pat
     assert env_lines["MCP_AUTH_TOKEN"] == stored[".mcp-token"]
     pg = stored[".postgres-password"]
     assert env_lines["DATABASE_URL"] == f"postgresql://copilot:{pg}@offer-copilot-postgres:5432/copilot"
-    assert env_lines["EVAL_DATABASE_URL"].endswith("/copilot_evals")
+    evals = stored[".evals-password"]
+    # the evals job's own user: it cannot reach the app's database (the chart's Postgres init revokes CONNECT)
+    assert (
+        env_lines["EVAL_DATABASE_URL"]
+        == f"postgresql://copilot_evals:{evals}@offer-copilot-postgres:5432/copilot_evals"
+    )
+    assert env_lines["POSTGRES_EVALS_PASSWORD"] == evals and evals != pg
     assert env_lines["ANTHROPIC_API_KEY"] == "sk-ant-fake-provider-key"
     assert "OTHER" not in env_lines and "OPENAI_API_KEY" not in env_lines
     secrets = [*stored.values(), "sk-ant-fake-provider-key"]
@@ -179,3 +188,69 @@ def test_the_smoke_test_sends_the_key_from_a_file() -> None:
     assert "-H @<(" in smoke and ".api-key" in smoke
     assert "X-API-Key" in smoke
     assert not re.search(r"echo[^\n]*api-key", smoke)
+
+
+def test_the_smoke_test_accepts_only_a_healthy_api_and_a_dropped_connection() -> None:
+    smoke = (KIND / "smoke.sh").read_text()
+    assert 'if h["status"] != "ok": problems.append' in smoke
+    # a policy drops the packets, so the probe times out; a refusal or a DNS failure would prove nothing
+    blocked = re.findall(r"^\s*(\*[^)]*BLOCKED[^)]*)\)", smoke, re.M)
+    assert blocked == ['*"BLOCKED TimeoutError"*']
+
+
+FAKE_TOOL = """#!/usr/bin/env python3
+import json, os, sys
+name = os.path.basename(sys.argv[0])
+with open(os.environ["FAKE_LOG"], "a") as f:
+    f.write(json.dumps([name, *sys.argv[1:]]) + "\\n")
+if not sys.stdin.isatty():
+    sys.stdin.read()
+fail = os.environ.get("FAKE_FAIL", "")
+if fail and " ".join([name, *sys.argv[1:]]).startswith(fail):
+    sys.exit(1)
+if name == "docker" and sys.argv[1:3] == ["image", "inspect"]:
+    print("sha256:" + "ab" * 32)
+if name == "kind" and sys.argv[1:3] == ["get", "clusters"]:
+    print("offer-copilot")
+"""
+
+
+def run_make(tmp_path: Path, target: str, fail: str) -> tuple[int, list[list[str]]]:
+    """Run a Makefile target with fake tools that record their calls; the call starting with `fail` fails."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    for tool in ("docker", "kind", "kubectl", "helm", "kubeconform", "uv"):
+        (bin_dir / tool).write_text(FAKE_TOOL)
+        (bin_dir / tool).chmod(0o755)
+    log = tmp_path / "calls.log"
+    env = {
+        "PATH": f"{bin_dir}{os.pathsep}/usr/bin{os.pathsep}/bin",
+        "HOME": str(tmp_path),
+        "FAKE_LOG": str(log),
+        "FAKE_FAIL": fail,
+    }
+    out = subprocess.run(
+        ["make", "--no-print-directory", "-C", str(ROOT), target],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    calls = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+    return out.returncode, calls
+
+
+@pytest.mark.skipif(shutil.which("make") is None, reason="needs make")
+def test_helm_check_stops_at_the_first_failing_lint(tmp_path: Path) -> None:
+    # make 3.81 (macOS) ignores .SHELLFLAGS: without $(STRICT) the loop would go on and the target pass
+    code, calls = run_make(tmp_path, "helm-check", fail="helm lint")
+    assert code != 0
+    assert [c[:2] for c in calls if c[0] == "helm"] == [["helm", "lint"]]
+
+
+@pytest.mark.skipif(shutil.which("make") is None, reason="needs make")
+def test_k8s_up_stops_when_loading_the_image_fails(tmp_path: Path) -> None:
+    code, calls = run_make(tmp_path, "k8s-up", fail="kind load")
+    assert code != 0
+    assert not [c for c in calls if c[0] == "helm"], "the chart is not installed after a failed step"

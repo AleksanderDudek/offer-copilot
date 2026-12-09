@@ -14,14 +14,38 @@ mock_provider "google" {
   mock_resource "google_iam_workload_identity_pool" {
     defaults = { name = "projects/123456/locations/global/workloadIdentityPools/offer-copilot-github" }
   }
+  mock_resource "google_sql_database_instance" {
+    defaults = { server_ca_cert = [{ cert = "-----BEGIN CERTIFICATE-----\nMOCK\n-----END CERTIFICATE-----\n" }] }
+  }
+  mock_resource "google_compute_global_address" {
+    defaults = { address = "10.20.0.0" }
+  }
 }
 
 override_resource {
-  target = google_service_account.workload
+  target = google_service_account.api
   values = {
-    email  = "offer-copilot-workload@test-project.iam.gserviceaccount.com"
-    member = "serviceAccount:offer-copilot-workload@test-project.iam.gserviceaccount.com"
-    name   = "projects/test-project/serviceAccounts/offer-copilot-workload@test-project.iam.gserviceaccount.com"
+    email  = "offer-copilot-api@test-project.iam.gserviceaccount.com"
+    member = "serviceAccount:offer-copilot-api@test-project.iam.gserviceaccount.com"
+    name   = "projects/test-project/serviceAccounts/offer-copilot-api@test-project.iam.gserviceaccount.com"
+  }
+}
+
+override_resource {
+  target = google_service_account.offers
+  values = {
+    email  = "offer-copilot-offers@test-project.iam.gserviceaccount.com"
+    member = "serviceAccount:offer-copilot-offers@test-project.iam.gserviceaccount.com"
+    name   = "projects/test-project/serviceAccounts/offer-copilot-offers@test-project.iam.gserviceaccount.com"
+  }
+}
+
+override_resource {
+  target = google_service_account.secrets
+  values = {
+    email  = "offer-copilot-secrets@test-project.iam.gserviceaccount.com"
+    member = "serviceAccount:offer-copilot-secrets@test-project.iam.gserviceaccount.com"
+    name   = "projects/test-project/serviceAccounts/offer-copilot-secrets@test-project.iam.gserviceaccount.com"
   }
 }
 
@@ -110,6 +134,10 @@ run "database" {
     error_message = "SSL required"
   }
   assert {
+    condition     = google_sql_database_instance.main.settings[0].ip_configuration[0].server_ca_mode == "GOOGLE_MANAGED_INTERNAL_CA"
+    error_message = "a CA of this instance alone, so verify-ca accepts no other instance's certificate"
+  }
+  assert {
     condition     = google_sql_database_instance.main.deletion_protection && google_sql_database_instance.main.settings[0].deletion_protection_enabled
     error_message = "deletion protection, in Terraform and in the API"
   }
@@ -142,8 +170,19 @@ run "secrets_registry_bucket" {
     error_message = "a Docker repository with immutable tags"
   }
   assert {
-    condition     = google_storage_bucket.files.uniform_bucket_level_access && google_storage_bucket.files.public_access_prevention == "enforced"
-    error_message = "the bucket has uniform access and public access prevention"
+    condition = alltrue([
+      for b in google_storage_bucket.files : b.uniform_bucket_level_access && b.public_access_prevention == "enforced"
+    ]) && sort(keys(google_storage_bucket.files)) == tolist(["profile", "uploads"])
+    error_message = "two buckets, profile and uploads, with uniform access and public access prevention"
+  }
+  assert {
+    condition     = sort(keys(google_project_iam_audit_config.data_access)) == tolist(["secretmanager.googleapis.com", "storage.googleapis.com"])
+    error_message = "Data Access audit logs for the files and the secrets"
+  }
+
+  assert {
+    condition     = alltrue([for c in google_project_iam_audit_config.data_access : toset([for l in c.audit_log_config : l.log_type]) == toset(["ADMIN_READ", "DATA_READ", "DATA_WRITE"])])
+    error_message = "every read and write of the files and the secrets is logged"
   }
 }
 
@@ -151,19 +190,59 @@ run "workload_identity" {
   command = apply
 
   assert {
-    condition     = google_service_account_iam_member.workload_identity.member == "serviceAccount:test-project.svc.id.goog[copilot/offer-copilot]"
-    error_message = "only the chart's service account in its namespace acts as the workload"
+    condition = (
+      google_service_account_iam_member.workload_identity["api"].member == "serviceAccount:test-project.svc.id.goog[copilot/offer-copilot]" &&
+      google_service_account_iam_member.workload_identity["offers"].member == "serviceAccount:test-project.svc.id.goog[copilot/offer-copilot-mcp-offers]" &&
+      google_service_account_iam_member.workload_identity["secrets"].member == "serviceAccount:test-project.svc.id.goog[copilot/offer-copilot-secrets]"
+    )
+    error_message = "each Google identity is acted as by the chart's matching service account only"
   }
   assert {
     condition = alltrue([
-      for m in google_secret_manager_secret_iam_member.workload :
-      m.role == "roles/secretmanager.secretAccessor" && m.member == google_service_account.workload.member
-    ]) && length(google_secret_manager_secret_iam_member.workload) == length(var.secret_keys)
-    error_message = "the workload reads each of its secrets, one grant per secret"
+      for m in google_secret_manager_secret_iam_member.secrets :
+      m.role == "roles/secretmanager.secretAccessor" && m.member == google_service_account.secrets.member
+    ]) && length(google_secret_manager_secret_iam_member.secrets) == length(var.secret_keys)
+    error_message = "only the secrets identity (the SecretStore's) reads the secrets, one grant per secret"
   }
   assert {
-    condition     = google_storage_bucket_iam_member.workload.role == "roles/storage.objectUser" && google_storage_bucket_iam_member.workload.bucket == google_storage_bucket.files.name
-    error_message = "the workload uses objects in its bucket only"
+    condition = alltrue([
+      for k, m in google_storage_bucket_iam_member.api :
+      m.role == "roles/storage.objectUser" && m.bucket == google_storage_bucket.files[k].name
+    ]) && length(google_storage_bucket_iam_member.api) == 2
+    error_message = "the API reads and writes both file buckets"
+  }
+  assert {
+    condition = (
+      google_storage_bucket_iam_member.offers.role == "roles/storage.objectViewer" &&
+      google_storage_bucket_iam_member.offers.bucket == google_storage_bucket.files["uploads"].name
+    )
+    error_message = "mcp-offers reads uploads only, never the profile"
+  }
+}
+
+run "renamed_release" {
+  command = apply
+
+  variables {
+    name      = "copilot-stg"
+    namespace = "stg"
+  }
+
+  assert {
+    condition     = google_service_account_iam_member.workload_identity["secrets"].member == "serviceAccount:test-project.svc.id.goog[stg/copilot-stg-secrets]"
+    error_message = "the bindings follow the name and namespace"
+  }
+  assert {
+    condition     = yamldecode(output.helm_values).fullnameOverride == "copilot-stg"
+    error_message = "the chart's names (its service accounts) follow the name, whatever the release is called"
+  }
+  assert {
+    condition     = output.github_variables.HELM_RELEASE == "copilot-stg" && output.github_variables.K8S_NAMESPACE == "stg"
+    error_message = "the pipeline deploys the release and namespace the bindings name"
+  }
+  assert {
+    condition     = strcontains(output.deployer_rbac, "namespace: stg") && output.secret_prefix == "copilot-stg-"
+    error_message = "the deployer's Role is in the release's namespace"
   }
 }
 
@@ -181,9 +260,11 @@ run "github_federation" {
         "assertion.repository_id == '123456789'",
         "assertion.ref == 'refs/heads/main'",
         "assertion.environment == 'staging'",
+        "assertion.job_workflow_ref == 'octo-org/offer-copilot/.github/workflows/deploy.yml@refs/heads/main'",
+        "assertion.event_name == 'push'",
       ] : strcontains(google_iam_workload_identity_pool_provider.github.attribute_condition, part)
     ])
-    error_message = "tokens only from this repository's main branch in the staging environment"
+    error_message = "tokens only from this repository's deploy workflow, on a push to main, in the staging environment"
   }
   assert {
     condition     = endswith(google_service_account_iam_member.deployer_federation.member, "/attribute.repository_id/123456789")
@@ -192,9 +273,29 @@ run "github_federation" {
   assert {
     condition = (
       google_artifact_registry_repository_iam_member.deployer.role == "roles/artifactregistry.writer" &&
-      google_project_iam_member.deployer.role == "roles/container.developer"
+      google_project_iam_member.deployer.role == google_project_iam_custom_role.deployer.id &&
+      sort(google_project_iam_custom_role.deployer.permissions) == tolist(["container.clusters.connect", "container.clusters.get"])
     )
-    error_message = "the deployer pushes images and deploys, nothing else"
+    error_message = "the deployer pushes images and reaches the control plane; IAM grants it nothing inside the cluster"
+  }
+  assert {
+    condition = (
+      yamldecode(split("\n---\n", output.deployer_rbac)[1]).subjects[0].name == google_service_account.deployer.email &&
+      yamldecode(split("\n---\n", output.deployer_rbac)[0]).metadata.namespace == "copilot" &&
+      !anytrue([for r in yamldecode(split("\n---\n", output.deployer_rbac)[0]).rules : contains(r.resources, "secrets")]) &&
+      !anytrue([for r in yamldecode(split("\n---\n", output.deployer_rbac)[0]).rules : contains(r.resources, "pods/exec")])
+    )
+    error_message = "in the cluster, the deployer gets a Role in the release's namespace, without Secrets"
+  }
+  assert {
+    condition = (
+      !anytrue([for r in yamldecode(split("\n---\n", output.deployer_rbac)[0]).rules : contains(r.resources, "persistentvolumeclaims") || contains(r.resources, "statefulsets")]) &&
+      yamldecode(split("\n---\n", output.deployer_rbac)[2]).kind == "ValidatingAdmissionPolicy" &&
+      strcontains(yamldecode(split("\n---\n", output.deployer_rbac)[2]).spec.validations[0].expression, "'offer-copilot-secrets'") &&
+      yamldecode(split("\n---\n", output.deployer_rbac)[2]).spec.matchConstraints.namespaceSelector.matchLabels["kubernetes.io/metadata.name"] == "copilot" &&
+      yamldecode(split("\n---\n", output.deployer_rbac)[3]).spec.validationActions == ["Deny"]
+    )
+    error_message = "no data-holding kinds for the deployer; no pod may run as the secrets identity"
   }
 }
 
@@ -224,6 +325,38 @@ run "helm_values" {
   assert {
     condition     = output.github_variables.GCP_DEPLOYER_SERVICE_ACCOUNT == google_service_account.deployer.email
     error_message = "the pipeline impersonates the deployer"
+  }
+  assert {
+    condition = (
+      yamldecode(output.helm_values).serviceAccount.annotations["iam.gke.io/gcp-service-account"] == google_service_account.api.email &&
+      yamldecode(output.helm_values).serviceAccount.offers.annotations["iam.gke.io/gcp-service-account"] == google_service_account.offers.email &&
+      yamldecode(output.helm_values).externalSecrets.serviceAccount.annotations["iam.gke.io/gcp-service-account"] == google_service_account.secrets.email
+    )
+    error_message = "each chart service account is linked to its own Google identity"
+  }
+  assert {
+    condition     = yamldecode(output.helm_values).networkPolicy.egress.databaseCidr == "10.20.0.0/20"
+    error_message = "the MCP servers' egress reaches the database's private range"
+  }
+  assert {
+    condition     = startswith(yamldecode(output.helm_values).database.serverCaCert, "-----BEGIN CERTIFICATE-----")
+    error_message = "connections check the database server's certificate"
+  }
+  assert {
+    condition = (
+      yamldecode(output.helm_values).ingress.gke.securityPolicy == google_compute_security_policy.edge.name &&
+      yamldecode(output.helm_values).ingress.gke.sslPolicy == google_compute_ssl_policy.edge.name &&
+      google_compute_ssl_policy.edge.min_tls_version == "TLS_1_2"
+    )
+    error_message = "the load balancer gets the Cloud Armor policy and TLS 1.2 or later"
+  }
+  assert {
+    condition = anytrue([
+      for r in google_compute_security_policy.edge.rule :
+      r.action == "deny(403)" && strcontains(r.match[0].expr[0].expression, "startsWith('/admin')")
+      if length(r.match[0].expr) > 0
+    ])
+    error_message = "the admin endpoints are not reachable through the load balancer"
   }
 }
 

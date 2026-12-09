@@ -1,5 +1,5 @@
 resource "google_artifact_registry_repository" "app" {
-  #checkov:skip=CKV_GCP_84:Google-managed encryption; the images hold no secrets (they never enter the image).
+  #checkov:skip=CKV_GCP_84:Google-managed encryption; no secret enters an image (.dockerignore, and the deploy job builds before it authenticates).
   location      = var.region
   repository_id = var.name
   format        = "DOCKER"

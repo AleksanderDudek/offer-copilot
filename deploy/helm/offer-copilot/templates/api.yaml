@@ -43,11 +43,13 @@ spec:
             - name: LOG_JSON
               value: "true"
             {{- include "oc.secretEnv" (dict "ctx" . "keys" (list "DATABASE_URL")) | trim | nindent 12 }}
+            {{- include "oc.dbTlsEnv" . | nindent 12 }}
           resources:
             {{- toYaml .Values.api.migrateResources | nindent 12 }}
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            {{- include "oc.dbCaMount" . | nindent 12 }}
       containers:
         - name: api
           image: {{ include "oc.image" . }}

@@ -21,6 +21,9 @@ resource "google_sql_database_instance" "main" {
       ipv4_enabled    = false
       private_network = google_compute_network.main.id
       ssl_mode        = "ENCRYPTED_ONLY"
+      # a CA of this instance alone: the chart's verify-ca (helm_values: database.serverCaCert) then accepts no
+      # other Cloud SQL server's certificate, as a shared regional CA would
+      server_ca_mode = "GOOGLE_MANAGED_INTERNAL_CA"
     }
 
     backup_configuration {
@@ -91,6 +94,11 @@ resource "google_sql_database_instance" "main" {
     database_flags {
       name  = "cloudsql.enable_pgaudit"
       value = "on"
+    }
+    # role changes and schema changes (the extension itself is created once, docs/deploy.md)
+    database_flags {
+      name  = "pgaudit.log"
+      value = "role,ddl"
     }
   }
 

@@ -5,7 +5,7 @@ resource "google_container_cluster" "main" {
   #checkov:skip=CKV_GCP_20:There is no IP endpoint to restrict; the DNS endpoint admits only callers with IAM permission on the cluster.
   #checkov:skip=CKV_GCP_61:VPC flow logs are on for the subnet; intranode visibility is not a setting of Autopilot clusters.
   #checkov:skip=CKV_GCP_65:Google Groups for RBAC needs a Workspace domain; access is granted through IAM roles.
-  #checkov:skip=CKV_GCP_66:Binary Authorization needs an attestation pipeline; images come only from this project's registry, pushed by the deploy workflow.
+  #checkov:skip=CKV_GCP_66:Not enabled, it needs an attestation pipeline. The app image comes from this project's registry (immutable tags, scanned before the push); Valkey from Docker Hub, pinned by digest. A residual risk in docs/deploy.md.
   #checkov:skip=CKV_GCP_69:The GKE metadata server is always on in Autopilot (checkov reads the Standard node-pool setting).
   name             = var.name
   location         = var.region

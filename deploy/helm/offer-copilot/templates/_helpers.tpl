@@ -37,6 +37,21 @@ app.kubernetes.io/part-of: offer-copilot
 {{- end -}}
 {{- end -}}
 
+{{/* The other service accounts (specs/014 AC6): mcp-offers reads uploads; "internal" runs every pod that needs no
+     cloud identity (profile-kb, tracker, Valkey, Postgres, the index and evals jobs); "secrets" is used by the
+     SecretStore only, never by a pod. With serviceAccount.create=false they must exist under these names. */}}
+{{- define "oc.serviceAccountName.offers" -}}
+{{- printf "%s-mcp-offers" (include "oc.fullname" .) | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+
+{{- define "oc.serviceAccountName.internal" -}}
+{{- printf "%s-internal" (include "oc.fullname" .) | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+
+{{- define "oc.serviceAccountName.secrets" -}}
+{{- printf "%s-secrets" (include "oc.fullname" .) | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+
 {{/* Service name of one MCP server: (dict "ctx" $ "name" "offers") */}}
 {{- define "oc.mcpName" -}}
 {{- printf "%s-mcp-%s" (include "oc.fullname" .ctx) .name | trunc 63 | trimSuffix "-" -}}
@@ -110,9 +125,21 @@ capabilities:
 - name: HF_HUB_OFFLINE
   value: "1"
 {{- end }}
+{{- include "oc.dbTlsEnv" . }}
 {{- range $name, $value := .Values.env }}
 - name: {{ $name }}
   value: {{ $value | toString | quote }}
+{{- end }}
+{{- end -}}
+
+{{/* With database.serverCaCert, libpq checks the database server's certificate against it (PGSSLMODE and
+     PGSSLROOTCERT apply to every connection whose URL sets no sslmode). */}}
+{{- define "oc.dbTlsEnv" -}}
+{{- if .Values.database.serverCaCert }}
+- name: PGSSLMODE
+  value: verify-ca
+- name: PGSSLROOTCERT
+  value: /etc/db-ca/ca.pem
 {{- end }}
 {{- end -}}
 
@@ -140,6 +167,19 @@ capabilities:
 - name: config
   configMap:
     name: {{ include "oc.fullname" . }}-config
+{{- if .Values.database.serverCaCert }}
+- name: db-ca
+  configMap:
+    name: {{ include "oc.fullname" . }}-db-ca
+{{- end }}
+{{- end -}}
+
+{{- define "oc.dbCaMount" -}}
+{{- if .Values.database.serverCaCert }}
+- name: db-ca
+  mountPath: /etc/db-ca
+  readOnly: true
+{{- end }}
 {{- end -}}
 
 {{- define "oc.configMounts" -}}
@@ -149,6 +189,7 @@ capabilities:
   subPath: {{ base $path }}
   readOnly: true
 {{- end }}
+{{- include "oc.dbCaMount" . }}
 {{- end -}}
 
 {{/* Profile documents and offer uploads: one PVC (kind) or one GCS bucket through GCS FUSE (GKE).
@@ -163,8 +204,8 @@ capabilities:
     driver: gcsfuse.csi.storage.gke.io
     readOnly: {{ $ro }}
     volumeAttributes:
-      bucketName: {{ required "persistence.gcsfuse.bucket is required with persistence.mode=gcsfuse" $p.gcsfuse.bucket }}
-      mountOptions: {{ printf "implicit-dirs,only-dir=%s,uid=1000,gid=1000,file-mode=0640,dir-mode=0750" . | quote }}
+      bucketName: {{ required (printf "persistence.gcsfuse.buckets.%s is required with persistence.mode=gcsfuse" .) (get $p.gcsfuse.buckets .) }}
+      mountOptions: "implicit-dirs,uid=1000,gid=1000,file-mode=0640,dir-mode=0750"
 {{- end }}
 {{- else if eq $p.mode "pvc" }}
 - name: data

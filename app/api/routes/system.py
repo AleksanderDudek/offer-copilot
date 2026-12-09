@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 from typing import Any
 
 from fastapi import APIRouter, Query, Request
@@ -44,12 +43,9 @@ async def healthz() -> dict[str, str]:
 )
 async def readyz(request: Request) -> JSONResponse:
     """Readiness for probes (specs/014 AC8): 200 when the database answers within ``READYZ_TIMEOUT_S``, 503 otherwise.
-    No authentication, so the body says nothing more; ``/health`` (with a key) has the details."""
-    try:
-        async with asyncio.timeout(request.app.state.settings.readyz_timeout_s):
-            async with request.app.state.pool.connection() as conn:
-                await conn.execute("SELECT 1")
-    except Exception:  # no pool yet, a refused connection, a timeout: all mean "do not send traffic here"
+    No authentication, so the body says nothing more; ``/health`` (with a key) has the details. Concurrent probes
+    share one query and its answer is reused for ``READYZ_CACHE_S`` (``app.api.readiness``)."""
+    if not await request.app.state.readiness.check(request.app.state):
         return JSONResponse({"status": "not ready"}, status_code=503)
     return JSONResponse({"status": "ready"})
 

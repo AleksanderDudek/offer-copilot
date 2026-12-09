@@ -10,7 +10,7 @@ variable "region" {
 }
 
 variable "name" {
-  description = "Name prefix of the resources; also the Helm release name, so the chart's service account is <name>."
+  description = "Name prefix of the resources and the chart's fullnameOverride (helm_values): its service accounts are <name>, <name>-mcp-offers and <name>-secrets."
   type        = string
   default     = "offer-copilot"
 
@@ -97,4 +97,10 @@ variable "services_cidr" {
   description = "Secondary range for services."
   type        = string
   default     = "10.30.0.0/20"
+}
+
+variable "edge_requests_per_minute" {
+  description = "Requests a minute one address may send through the load balancer before Cloud Armor bans it for 10 minutes."
+  type        = number
+  default     = 600
 }

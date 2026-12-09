@@ -1,8 +1,10 @@
 {{- if .Values.postgresql.enabled }}
 {{- $name := printf "%s-postgres" (include "oc.fullname" .) }}
 {{- $pg := .Values.postgresql }}
-{{- if not (regexMatch "^[a-z_][a-z0-9_]*$" $pg.evalsDatabase) }}
-{{- fail "postgresql.evalsDatabase must be a plain lower-case identifier" }}
+{{- range (list $pg.database $pg.user $pg.evalsDatabase $pg.evalsUser) }}
+{{- if not (regexMatch "^[a-z_][a-z0-9_]*$" .) }}
+{{- fail (printf "postgresql: %q must be a plain lower-case identifier" .) }}
+{{- end }}
 {{- end }}
 apiVersion: v1
 kind: ConfigMap
@@ -11,9 +13,18 @@ metadata:
   labels:
     {{- include "oc.labels" (dict "ctx" . "component" "postgres") | nindent 4 }}
 data:
-  # runs once, when the data directory is initialised: the evals CronJob's own database
-  10-evals-database.sql: |
-    CREATE DATABASE {{ $pg.evalsDatabase }};
+  # Runs once, when the data directory is initialised: the evals CronJob's own user and database. The evals user
+  # cannot connect to the app's database (CONNECT revoked from PUBLIC; the app's user owns it). The password comes
+  # from the environment (psql's \getenv), never from a command line.
+  10-evals-database.sh: |
+    psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'SQL'
+    \getenv evals_password POSTGRES_EVALS_PASSWORD
+    CREATE ROLE {{ $pg.evalsUser }} LOGIN PASSWORD :'evals_password';
+    CREATE DATABASE {{ $pg.evalsDatabase }} OWNER {{ $pg.evalsUser }};
+    REVOKE CONNECT ON DATABASE {{ $pg.database }} FROM PUBLIC;
+    \connect {{ $pg.evalsDatabase }}
+    CREATE EXTENSION IF NOT EXISTS vector;
+    SQL
 ---
 apiVersion: apps/v1
 kind: StatefulSet
@@ -32,6 +43,7 @@ spec:
       labels:
         {{- include "oc.labels" (dict "ctx" . "component" "postgres") | nindent 8 }}
     spec:
+      serviceAccountName: {{ include "oc.serviceAccountName.internal" $ }}
       automountServiceAccountToken: false
       enableServiceLinks: false
       securityContext:
@@ -52,7 +64,7 @@ spec:
             # a subdirectory: initdb refuses a mount point that holds anything (lost+found on a fresh volume)
             - name: PGDATA
               value: /var/lib/postgresql/data/pgdata
-            {{- include "oc.secretEnv" (dict "ctx" . "keys" (list "POSTGRES_PASSWORD")) | trim | nindent 12 }}
+            {{- include "oc.secretEnv" (dict "ctx" . "keys" (list "POSTGRES_PASSWORD" "POSTGRES_EVALS_PASSWORD")) | trim | nindent 12 }}
           readinessProbe:
             exec:
               command: ["pg_isready", "-h", "127.0.0.1", "-U", {{ $pg.user | quote }}, "-d", {{ $pg.database | quote }}]

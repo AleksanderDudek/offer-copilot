@@ -30,6 +30,12 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
+# The storage SDK retries 3 times after 15, 18 and 24 s (plus jitter): an upload would wait about a minute before
+# its 503. Waits of about 1, 3 and 5 s keep the retries for a brief throttle and answer an outage quickly.
+RETRIES = 3
+INITIAL_BACKOFF_S = 1
+BACKOFF_BASE = 2  # the n-th retry waits INITIAL_BACKOFF_S + BACKOFF_BASE**n seconds (n > 0), give or take 3 s
+
 
 class AzureBlobStore:
     scheme = "azblob"
@@ -54,6 +60,9 @@ class AzureBlobStore:
                 container_name=s.azure_storage_container,
                 connection_timeout=timeout,
                 read_timeout=timeout,
+                retry_total=RETRIES,
+                initial_backoff=INITIAL_BACKOFF_S,
+                increment_base=BACKOFF_BASE,
             )
             return cls(client)
         if not s.azure_storage_account_url:
@@ -65,6 +74,9 @@ class AzureBlobStore:
             credential=credential,
             connection_timeout=timeout,
             read_timeout=timeout,
+            retry_total=RETRIES,
+            initial_backoff=INITIAL_BACKOFF_S,
+            increment_base=BACKOFF_BASE,
         )
         return cls(client, credential)
 

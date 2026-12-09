@@ -13,8 +13,10 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 GUIDE = ROOT / "docs" / "deploy.md"
 ADR = ROOT / "docs" / "adr" / "0018-kubernetes-deployment.md"
+AZURE = ROOT / "docs" / "azure.md"  # specs/015 AC20
+AZURE_ADR = ROOT / "docs" / "adr" / "0019-azure-adapters.md"
 VALUES = ROOT / "deploy" / "helm" / "offer-copilot" / "values.yaml"
-DOCS = [GUIDE, ADR]
+DOCS = [GUIDE, ADR, AZURE, AZURE_ADR]
 # Backticked repository paths start with one of these
 PATH_ROOTS = (
     "deploy/",
@@ -120,3 +122,35 @@ def test_the_guide_covers_what_the_spec_asks_for() -> None:
     assert "0018-kubernetes-deployment.md" in (ROOT / "docs" / "adr" / "README.md").read_text(
         encoding="utf-8"
     )
+
+
+def test_the_azure_guide_covers_what_the_spec_asks_for() -> None:
+    """specs/015 AC20: resources, a role per identity, the data flow, costs and limits, retention, troubleshooting."""
+    text = AZURE.read_text(encoding="utf-8")
+    for heading in (
+        "## What goes where",
+        "## Resources",
+        "## Identities and roles",
+        "## Settings",
+        "## On AKS",
+        "## Costs and limits",
+        "## Retention",
+        "## Troubleshooting",
+    ):
+        assert f"\n{heading}\n" in text, heading
+    assert "What still leaves the tenant" in text and "What Microsoft keeps" in text
+    # every identity the Azure overlay annotates has a row with its roles
+    overlay = yaml.safe_load((VALUES.parent / "values-azure.yaml").read_text(encoding="utf-8"))
+    annotated = {
+        "serviceAccount.annotations": overlay["serviceAccount"]["annotations"],
+        "serviceAccount.offers.annotations": overlay["serviceAccount"]["offers"]["annotations"],
+        "serviceAccount.profileKb.annotations": overlay["serviceAccount"]["profileKb"]["annotations"],
+        "externalSecrets.serviceAccount.annotations": overlay["externalSecrets"]["serviceAccount"][
+            "annotations"
+        ],
+    }
+    roles = text.split("## Identities and roles", 1)[1].split("\n## ", 1)[0]
+    for key, client_ids in annotated.items():
+        assert "azure.workload.identity/client-id" in client_ids, key
+        row = next((line for line in roles.splitlines() if f"| `{key}` |" in line), None)
+        assert row and row.rstrip("| ").split("|")[-1].strip(), f"no roles for {key}"

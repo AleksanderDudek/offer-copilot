@@ -30,6 +30,9 @@ from tests.unit.doc_refs import audit_writes, malformed, refs, resolve, tables, 
         ("config", "config/guardrails.yaml#input.max_offer_chars"),
         ("setting", "RETENTION_DAYS"),
         ("setting", "ANTHROPIC_API_KEY"),
+        ("setting", "AZURE_SEARCH_ENDPOINT"),  # retrieval/azure/settings.py
+        ("setting", "RETRIEVAL_BACKEND"),  # an override of config/retrieval.yaml
+        ("setting", "AZURE_AI_ENDPOINT"),  # the azure provider's base_url_env
         ("table", "audit_log"),
         ("table", "schema_migrations"),
         ("table", "checkpoint_blobs"),

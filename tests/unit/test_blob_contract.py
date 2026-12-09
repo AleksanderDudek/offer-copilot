@@ -111,3 +111,27 @@ async def test_azure_service_failures_are_unavailable_without_the_service_text(s
         message = str(info.value)
         assert f"HTTP {status}" in message
         assert "secret-detail" not in message and "blob-name" not in message and "offer.pdf" not in message
+
+
+@pytest.mark.parametrize("auth", ["key", "entra"])
+async def test_azure_retries_briefly_so_an_outage_answers_quickly(auth: str) -> None:
+    """The SDK's default waits 15, 18 and 24 s between tries: an upload would hang for a minute before its 503."""
+    from pydantic import SecretStr
+
+    from retrieval.azure.settings import AzureSettings
+
+    conn = "DefaultEndpointsProtocol=https;AccountName=example;AccountKey=ZXhhbXBsZQ==;EndpointSuffix=core.windows.net"
+    settings = AzureSettings(
+        _env_file=None,
+        azure_storage_container="uploads",
+        azure_storage_account_url="https://example.blob.core.windows.net",
+        azure_storage_connection_string=SecretStr(conn) if auth == "key" else None,
+    )
+    store = AzureBlobStore.from_settings(settings)
+    try:
+        policy = store._container._config.retry_policy
+        assert policy.total_retries == 3
+        waits = [policy.get_backoff_time({"count": n}) for n in range(3)]
+        assert max(waits) <= 8 and sum(waits) <= 18  # 1, 3 and 5 s, each give or take 3 s of jitter
+    finally:
+        await store.aclose()

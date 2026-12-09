@@ -23,3 +23,4 @@ or the `write-adr` skill. Smaller decisions are logged in [`../DECISIONS.md`](..
 | [0016](0016-legacy-ats-adapter.md) | Legacy ATS behind an MCP adapter: anti-corruption layer, retry + breaker, export fallback | accepted |
 | [0017](0017-candidate-only-scope.md) | The tool serves the candidate's own job search, not recruiters (AI Act Annex III 4(a)) | accepted |
 | [0018](0018-kubernetes-deployment.md) | Kubernetes deployment: GKE Autopilot, one API replica, stateless MCP, secrets by reference | accepted |
+| [0019](0019-azure-adapters.md) | Azure adapters behind the existing seams; Postgres stays the system of record, AI Search a synced copy | accepted |

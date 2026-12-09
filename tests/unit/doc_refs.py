@@ -17,6 +17,8 @@ from typing import Any
 import yaml
 
 from app.config import ROOT, Settings
+from retrieval.azure.settings import AzureSettings
+from retrieval.config import RetrievalEnv
 
 KINDS = ("test", "code", "config", "setting", "table", "result", "audit", "doc")
 REF = re.compile(r"`(" + "|".join(KINDS) + r"): ([^`]+)`")
@@ -402,9 +404,14 @@ def _setting(value: str, root: Path) -> str | None:
         for env in (p.get("api_key_env"), p.get("base_url_env"))
         if env
     }
-    if value.lower() in Settings.model_fields or value in provider_envs:
+    # the Azure adapters' settings and retrieval.yaml's environment overrides are read the same way (specs/015)
+    fields = {*Settings.model_fields, *AzureSettings.model_fields, *RetrievalEnv.model_fields}
+    if value.lower() in fields or value in provider_envs:
         return None
-    return f"{value} is not a setting of app.config.Settings nor a provider key in config/models.yaml"
+    return (
+        f"{value} is not a setting of app.config.Settings, AzureSettings or RetrievalEnv nor a provider key in "
+        "config/models.yaml"
+    )
 
 
 # -- table: ------------------------------------------------------------------------------------------------------

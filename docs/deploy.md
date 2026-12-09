@@ -134,6 +134,9 @@ The chart reads `values.yaml` first, then each `-f` file in order; later files w
 
   Its project-specific values are documentation examples. The real ones come from `terraform output -raw
   helm_values`, passed as a second file after it.
+- `deploy/helm/offer-copilot/values-azure.yaml`: the shape of an AKS install with the Azure adapters (models,
+  uploads, document analysis and search on Azure, Key Vault through External Secrets, a managed identity per pod
+  that calls Azure). There is no Terraform for Azure; docs/azure.md lists the resources and roles.
 
 The keys you are most likely to change:
 
@@ -202,6 +205,13 @@ Identity maps three of them to Google service accounts with narrow grants:
 
 The names follow the release name. Terraform's `helm_values` sets `fullnameOverride` to its `name` variable, so
 the chart's names match the Workload Identity bindings.
+
+On AKS (`deploy/helm/offer-copilot/values-azure.yaml`), the same accounts map to Azure managed identities, and
+`mcp-profile-kb` gets an account of its own when search runs on Azure AI Search; docs/azure.md lists the roles.
+The Kubernetes API token stays off, but the Workload Identity webhook projects a token into each pod labelled
+`azure.workload.identity/use`: the API, and `mcp-offers` and `mcp-profile-kb` when their Azure service is on. That
+token is only for the exchange with Microsoft Entra ID (audience `api://AzureADTokenExchange`); the Kubernetes API
+does not accept it. Unlabelled pods get none.
 
 ## Staging on GKE Autopilot
 
@@ -403,7 +413,7 @@ up rather than out: raise `api.resources`.
 ### Egress
 
 Egress is limited for Valkey, Postgres, the index job, `mcp-profile-kb` and `mcp-tracker` (see "What runs in the
-cluster"). It stays open for three workloads:
+cluster"); `mcp-profile-kb` also gets HTTPS when `azure.search.enabled` is on. It stays open for three workloads:
 - the API, which calls the model providers;
 - `mcp-offers`, which fetches offer pages by URL;
 - the evals job, which calls the model providers.

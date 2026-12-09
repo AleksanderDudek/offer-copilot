@@ -237,3 +237,26 @@ Newest last. Each entry: what, why.
     changes only when the image does, so `helm upgrade` rolls the pods exactly when there is something new, and a
     second `make k8s-up` with nothing changed is quick. A fixed tag with `pullPolicy: Never` would leave old pods
     running a stale image.
+69. **A backend that is down answers 503 with `Retry-After: 60`** (`app/services/errors.py`,
+    `ServiceUnavailableError`). Blob Storage failing during an upload is not the caller's fault and passes on its own,
+    so the API tells clients when to try again instead of a bare 500. The message names the error type and HTTP
+    status, never the service's text, which can carry container and blob names.
+70. **A parser passes a file on with `TryNextParser`** (`retrieval/parsers.py`). pypdf on a scan without a text layer
+    and Document Intelligence when it is unreachable raise it, and the next parser in `parsers.prefer` takes the
+    file. When every parser fails, the first transient error is raised, so the user reads "try again in a few
+    minutes" rather than the last parser's "no text". Only a transient pass-on is logged as a warning.
+71. **Azure AI Search gets 10 seconds, retries included, then Postgres answers** (`retrieval/azure/search.py`,
+    `SEARCH_TIMEOUT_S`, `RETRIES = 2`). The SDK's default of ten retries would hold a matching run for minutes, and
+    the Postgres retriever has the same chunks. Document Intelligence gets three retries. Blob Storage keeps its
+    three but waits about 1, 3 and 5 s instead of the SDK's 15, 18 and 24 s (`retrieval/azure/blobs.py`), so an
+    upload during an outage gets its 503 in seconds, not after a minute.
+72. **A change of embedding dimensions recreates the search index** (`AzureSearchIndex.ensure_index`). A vector
+    field's dimensions cannot change, and the index is a copy that the next sync refills, so dropping it costs
+    nothing. Every sync re-uploads every chunk; diffing by content was not worth it for one profile.
+73. **`.env.example` leaves `RETRIEVAL_BACKEND` and `DOCUMENT_PARSERS` commented out.** They override
+    `config/retrieval.yaml`; a copied `.env` that set them would silently win over a later edit of the file.
+    `BLOB_STORE` has no file to override, so it is set to its default.
+74. **The live Azure tests skip per adapter** (`tests/live/test_azure_live.py`). A developer with a Foundry
+    resource but no search service can still check the model call. The search test syncs an index named for the
+    run, never the one in `AZURE_SEARCH_INDEX`, and drops it in fixture teardown so a failed cleanup does not hide
+    the test's own failure.

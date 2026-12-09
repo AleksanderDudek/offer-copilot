@@ -75,7 +75,7 @@ blocker on `azure` (`sys.meta_path`), since the dev group installs the SDKs.
   and `BLOB_STORE`, `MODEL_PROVIDERS`, `RETRIEVAL_BACKEND`, `DOCUMENT_PARSERS` appear in `.env.example`)
 - [x] **T8** — live tests: `tests/live/test_azure_live.py` · AC19 · each test skipped unless its adapter's variables
   are set; one call per adapter; the test blob deleted and the test index (named for the run) dropped at teardown
-- [ ] **T9** — documentation: `docs/azure.md` (resources, RBAC role per identity, settings, data flow and what leaves
+- [x] **T9** — documentation: `docs/azure.md` (resources, RBAC role per identity, settings, data flow and what leaves
   the tenant, costs and limits, Blob lifecycle and soft-delete, troubleshooting), ADR 0019,
   `docs/governance/data-retention.md` (Azure stores), `docs/deploy.md` (Workload Identity token note),
   `docs/DECISIONS.md` · AC20 · tests: `tests/unit/test_doc_refs.py`, `tests/unit/test_governance_docs.py`

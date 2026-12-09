@@ -18,6 +18,7 @@ from psycopg_pool import AsyncConnectionPool
 from agentkit.llm.embeddings import HashEmbedder
 from app.api.routes.system import knowledge_base_health
 from app.config import ROOT
+from app.services.profile import ProfileService
 from app.services.retention import RetentionService
 from app.services.uploads import UploadService
 from kg.repository import ProfileRepository
@@ -163,6 +164,35 @@ async def test_keys_postgres_no_longer_has_leave_the_index(
 
 
 # --- versions, failures and retries --------------------------------------------------------------------------
+
+
+async def test_deleting_the_profile_drops_its_chunks_from_the_index(
+    clean_db: AsyncConnectionPool[Any],
+    service: Service,
+    azure_backend: None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """DELETE /profile re-indexes at once and that ingest syncs: the deleted profile's text leaves the search
+    service with it (docs/governance/data-retention.md), not at the next sweep."""
+    monkeypatch.setattr(AzureSearchIndex, "from_settings", classmethod(lambda cls, config, s: service.open()))
+    settings = api_settings("postgresql://unused", tmp_path)
+    settings.profile_dir.mkdir()
+    (settings.profile_dir / "cv.md").write_text(
+        "# Own CV\n\nTwelve years of Rust and embedded firmware at Northwind.\n", encoding="utf-8"
+    )
+    profile = ProfileService(clean_db, settings, lambda: EMB)
+    profile.rebuild()
+    await profile._await_rebuild()
+    own = await chunk_ids(clean_db)
+    assert own and own <= set(service.search.documents)
+
+    await profile.delete_profile()
+    await profile._await_rebuild()
+    left = set(service.search.documents)
+    assert not own & left
+    assert left == await chunk_ids(clean_db)  # the demo profile, indexed again
+    assert not any("Northwind" in doc["text"] for doc in service.search.documents.values())
 
 
 async def test_a_sync_moves_the_version_and_records_it(

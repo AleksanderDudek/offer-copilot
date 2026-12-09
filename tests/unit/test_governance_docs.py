@@ -20,7 +20,9 @@ REGISTER = GOVERNANCE / "risk-register.md"
 RETENTION = GOVERNANCE / "data-retention.md"
 AI_ACT = GOVERNANCE / "ai-act-assessment.md"
 MODEL_CARD = GOVERNANCE / "model-card.md"
-DOCS = [OWASP, REGISTER, RETENTION, AI_ACT, MODEL_CARD]
+AZURE_GUIDE = ROOT / "docs" / "azure.md"
+AZURE_ADR = ROOT / "docs" / "adr" / "0019-azure-adapters.md"
+DOCS = [OWASP, REGISTER, RETENTION, AI_ACT, MODEL_CARD, AZURE_GUIDE, AZURE_ADR]
 
 OWASP_2025 = [
     "LLM01: Prompt Injection",
@@ -61,6 +63,10 @@ NON_TABLE_STORES = [
     "Logs",
     "Browser",
     "Private evaluation folders",
+    # the Azure adapters (specs/015): only used when switched on, listed whatever the deployment
+    "Blob container",
+    "Search index",
+    "Document Intelligence",
 ]
 AI_ACT_SECTIONS = [
     "Roles",

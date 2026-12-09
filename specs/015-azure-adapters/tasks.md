@@ -44,7 +44,7 @@ blocker on `azure` (`sys.meta_path`), since the dev group installs the SDKs.
   name or text; every parser failing → `ParseError` naming the file and the next step, without the service text;
   missing endpoint → `BackendConfigError`), `tests/unit/test_offers.py` (an uploaded PDF parsed through
   `mcp-offers` uses the configured parsers)
-- [ ] **T5** — Azure AI Search retriever: `rerank_hits` shared with `PgHybridRetriever`, `AzureAISearchRetriever`
+- [x] **T5** — Azure AI Search retriever: `rerank_hits` shared with `PgHybridRetriever`, `AzureAISearchRetriever`
   (hybrid request, ids re-read with `get_chunks` in order, stale ids dropped, Postgres fallback on service errors),
   `retrieval.backend` + `RETRIEVAL_BACKEND`, `azure_ai_search.index` + `AZURE_SEARCH_INDEX`, `make_retriever`
   choosing, chart config synced · AC10, AC11, AC12, AC14 · tests: `tests/integration/test_retriever_contract.py`

@@ -15,7 +15,7 @@ from pydantic import ValidationError
 
 from retrieval.azure.common import AzureSdkMissingError, auth_mode, has_key, require_sdk
 from retrieval.azure.settings import AzureSettings, get_azure_settings
-from retrieval.config import get_retrieval_config
+from retrieval.config import RetrievalConfig, get_retrieval_config
 
 Backend = Literal["blob_store", "parsers", "search"]
 ALL_BACKENDS: tuple[Backend, ...] = ("blob_store", "parsers", "search")
@@ -41,6 +41,8 @@ def validate_backends(
             modes["blob_store"] = _blob_store(blob_store, azure)
         if "parsers" in wanted:
             modes["parsers"] = _parsers(azure)
+        if "search" in wanted:
+            modes["search"] = _search(azure)
     except AzureSdkMissingError as exc:
         raise BackendConfigError(str(exc)) from exc
     return modes
@@ -65,12 +67,19 @@ def _blob_store(kind: str, azure: AzureSettings | None) -> str:
     return f"azure ({auth_mode(None)})"
 
 
-def _parsers(azure: AzureSettings | None) -> str:
+def _retrieval_config() -> RetrievalConfig:
     try:
-        prefer = get_retrieval_config().parsers.prefer
+        return get_retrieval_config()
     except ValidationError as exc:
         first = exc.errors()[0]
-        raise BackendConfigError(f"DOCUMENT_PARSERS / parsers.prefer: {first['msg']}") from exc
+        where = ".".join(str(part) for part in first["loc"])
+        raise BackendConfigError(
+            f"config/retrieval.yaml or its environment override ({where}): {first['msg']}"
+        ) from exc
+
+
+def _parsers(azure: AzureSettings | None) -> str:
+    prefer = _retrieval_config().parsers.prefer
     names = ",".join(prefer)
     if "azure_document_intelligence" not in prefer:
         return names
@@ -89,3 +98,16 @@ def _parsers(azure: AzureSettings | None) -> str:
             "AZURE_DOCUMENT_INTELLIGENCE_KEY (docs/azure.md)"
         )
     return f"{names} ({auth_mode(key)})"
+
+
+def _search(azure: AzureSettings | None) -> str:
+    cfg = _retrieval_config()
+    if cfg.backend == "pg":
+        return "pg"
+    require_sdk("RETRIEVAL_BACKEND=azure_ai_search", "azure.search.documents.aio")
+    s = azure or get_azure_settings()
+    if not s.azure_search_endpoint:
+        raise BackendConfigError(
+            "retrieval.backend azure_ai_search needs AZURE_SEARCH_ENDPOINT (docs/azure.md)"
+        )
+    return f"azure_ai_search, index {cfg.azure_ai_search.index} ({auth_mode(s.azure_search_api_key)})"

@@ -63,7 +63,7 @@ def test_a_missing_sdk_names_the_extra(no_azure_sdk: None) -> None:
 
 
 def test_the_default_backends_need_no_sdk(no_azure_sdk: None) -> None:
-    assert validate_backends(ALL_BACKENDS) == {"blob_store": "local", "parsers": "builtin"}
+    assert validate_backends(ALL_BACKENDS) == {"blob_store": "local", "parsers": "builtin", "search": "pg"}
     assert not [m for m in sys.modules if m == "azure" or m.startswith("azure.")]
 
 
@@ -199,7 +199,7 @@ import mcp_servers.offers.server, mcp_servers.profile_kb.server, mcp_servers.tra
 import mcp_servers.legacy_ats.server
 from retrieval.backends import ALL_BACKENDS, validate_backends
 create_app(Settings(_env_file=None))
-assert validate_backends(ALL_BACKENDS) == {"blob_store": "local", "parsers": "builtin"}
+assert validate_backends(ALL_BACKENDS) == {"blob_store": "local", "parsers": "builtin", "search": "pg"}
 loaded = sorted(m for m in sys.modules if m == "azure" or m.startswith("azure."))
 assert not loaded, loaded
 print("ok")

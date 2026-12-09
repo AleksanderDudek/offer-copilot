@@ -7,6 +7,7 @@ import itertools
 import uuid
 import zipfile
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -225,3 +226,54 @@ def test_health_reports_stale_index() -> None:
     )
     empty = knowledge_base_health({"embeddings": {}, "chunk_strategies": {}}, "hash:256")
     assert "profile is empty" in empty["warning"]
+
+
+def test_search_backend_config_and_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
+    """specs/015 AC14: ``retrieval.backend`` and ``azure_ai_search.index``, overridable from the environment; the
+    profile KB's cache key changes with them (another backend may rank differently)."""
+    from typing import cast
+
+    from mcp_servers.profile_kb.service import ProfileKB
+    from retrieval.azure.settings import AzureSettings
+    from retrieval.backends import BackendConfigError, validate_backends
+    from retrieval.config import RetrievalEnv, get_retrieval_config
+
+    shipped = load_retrieval_config(Path("config/retrieval.yaml"), env=RetrievalEnv(_env_file=None))  # type: ignore[call-arg]
+    assert (shipped.backend, shipped.azure_ai_search.index) == ("pg", "offer-copilot-chunks")
+    env = RetrievalEnv(
+        _env_file=None, retrieval_backend="azure_ai_search", azure_search_index="offer-copilot-staging"
+    )  # type: ignore[call-arg]
+    cfg = load_retrieval_config(Path("config/retrieval.yaml"), env=env)
+    assert (cfg.backend, cfg.azure_ai_search.index) == ("azure_ai_search", "offer-copilot-staging")
+    for bad in ("Offer_Copilot", "-chunks", "a--b", "x" * 129):
+        with pytest.raises(ValidationError):
+            load_retrieval_config(env=RetrievalEnv(_env_file=None, azure_search_index=bad))  # type: ignore[call-arg]
+    with pytest.raises(ValidationError):
+        load_retrieval_config(env=RetrievalEnv(_env_file=None, retrieval_backend="elastic"))  # type: ignore[call-arg]
+
+    class Stub:
+        async def search(self, query: str, k: int | None = None) -> list[Any]:
+            return []
+
+        async def aclose(self) -> None:
+            return None
+
+    def fingerprint() -> str:
+        get_retrieval_config.cache_clear()
+        return ProfileKB(cast(Any, None), HashEmbedder(8), retriever=Stub())._fingerprint
+
+    try:
+        assert validate_backends(("search",)) == {"search": "pg"}
+        pg = fingerprint()
+        monkeypatch.setenv("RETRIEVAL_BACKEND", "azure_ai_search")
+        on_azure = fingerprint()
+        monkeypatch.setenv("AZURE_SEARCH_INDEX", "offer-copilot-staging")
+        assert len({pg, on_azure, fingerprint()}) == 3
+        with pytest.raises(BackendConfigError, match="AZURE_SEARCH_ENDPOINT"):
+            validate_backends(("search",), azure=AzureSettings(_env_file=None))  # type: ignore[call-arg]
+        s = AzureSettings(_env_file=None, azure_search_endpoint="https://copilot.search.windows.net")  # type: ignore[call-arg]
+        assert validate_backends(("search",), azure=s) == {
+            "search": "azure_ai_search, index offer-copilot-staging (entra)"
+        }
+    finally:
+        get_retrieval_config.cache_clear()

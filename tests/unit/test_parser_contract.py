@@ -215,5 +215,7 @@ def test_start_up_checks_the_parsers(monkeypatch: pytest.MonkeyPatch, clean_conf
 
     monkeypatch.setenv("DOCUMENT_PARSERS", "builtin,tika")
     get_retrieval_config.cache_clear()
-    with pytest.raises(BackendConfigError, match=r"DOCUMENT_PARSERS / parsers\.prefer"):
+    with pytest.raises(
+        BackendConfigError, match=r"retrieval.yaml or its environment override \(parsers\.prefer\.1\)"
+    ):
         validate_backends(("parsers",))

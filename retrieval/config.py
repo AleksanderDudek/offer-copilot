@@ -18,6 +18,7 @@ from agentkit.settings import get_agentkit_settings
 
 ChunkStrategy = Literal["markdown_headers", "fixed", "semantic"]
 ParserName = Literal["builtin", "docling", "azure_document_intelligence"]
+RetrievalBackend = Literal["pg", "azure_ai_search"]
 
 
 class SemanticConfig(BaseModel):
@@ -53,7 +54,15 @@ class ParsersConfig(BaseModel):
     prefer: list[ParserName] = Field(default=["builtin"], min_length=1)  # pydantic copies the default
 
 
+class AzureAISearchConfig(BaseModel):
+    # Azure's index naming: lowercase letters, digits and single dashes, starting and ending with a letter or digit
+    index: str = Field(default="offer-copilot-chunks", max_length=128, pattern=r"^[a-z0-9](?:-?[a-z0-9])*$")
+
+
 class RetrievalConfig(BaseModel):
+    # who ranks the chunks for `search`; Postgres stays the system of record either way (ADR 0019)
+    backend: RetrievalBackend = "pg"
+    azure_ai_search: AzureAISearchConfig = Field(default_factory=AzureAISearchConfig)
     parsers: ParsersConfig = Field(default_factory=ParsersConfig)
     chunking: ChunkingConfig = Field(default_factory=ChunkingConfig)
     search: SearchConfig = Field(default_factory=SearchConfig)
@@ -67,6 +76,10 @@ class RetrievalEnv(BaseSettings):
 
     # parsers.prefer, comma-separated: e.g. builtin,azure_document_intelligence
     document_parsers: str | None = None
+    # backend: pg | azure_ai_search
+    retrieval_backend: str | None = None
+    # azure_ai_search.index: one index per environment on a shared search service
+    azure_search_index: str | None = None
 
 
 def config_path() -> Path:
@@ -84,6 +97,13 @@ def load_retrieval_config(path: Path | None = None, env: RetrievalEnv | None = N
     if env.document_parsers:
         names = [n.strip() for n in env.document_parsers.split(",") if n.strip()]
         data["parsers"] = {**(data.get("parsers") or {}), "prefer": names}
+    if env.retrieval_backend:
+        data["backend"] = env.retrieval_backend.strip()
+    if env.azure_search_index:
+        data["azure_ai_search"] = {
+            **(data.get("azure_ai_search") or {}),
+            "index": env.azure_search_index.strip(),
+        }
     return RetrievalConfig.model_validate(data)
 
 

@@ -1,6 +1,12 @@
 # Retrieval over the candidate profile (specs/003-documents-and-chunking, evals/chunking_experiment.py).
 # Changing `chunking` changes chunk ids: /health then asks for a re-index (POST /admin/rebuild-index), which also
 # rebuilds the knowledge graph whose provenance points at chunks.
+# Who ranks the chunks for `search`: pg (Postgres hybrid search) or azure_ai_search (`uv sync --extra azure`,
+# AZURE_SEARCH_ENDPOINT; docs/azure.md). Postgres stays the system of record: Azure hits are re-read from it, and it
+# answers when the service fails. RETRIEVAL_BACKEND overrides this.
+backend: pg
+azure_ai_search:
+  index: offer-copilot-chunks  # AZURE_SEARCH_INDEX overrides: one index per environment on a shared service
 parsers:
   # Tried in this order for each format; a parser that cannot read a file passes it to the next (a scan without a
   # text layer, a service that is down). [docling, builtin] after `uv pip install docling` (layout + OCR, ADR 0006);

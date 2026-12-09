@@ -1,7 +1,9 @@
-"""Retrievers behind one protocol: Postgres hybrid search (default), optional cross-encoder rerank.
+"""Retrievers behind one protocol: Postgres hybrid search (default) or Azure AI Search, optional cross-encoder
+rerank.
 
-``mcp-profile-kb`` builds its retriever with :func:`make_retriever` from ``config/retrieval.yaml``; an Azure AI
-Search implementation plugs in behind the same :class:`Retriever` protocol (v3 stage 16).
+``mcp-profile-kb`` builds its retriever with :func:`make_retriever` from ``config/retrieval.yaml``
+(``retrieval.backend``, ``RETRIEVAL_BACKEND``). Either way the hits carry text read from Postgres, the system of
+record (ADR 0019); Azure only ranks.
 """
 
 from __future__ import annotations
@@ -23,6 +25,8 @@ log = logging.getLogger(__name__)
 
 class Retriever(Protocol):
     async def search(self, query: str, k: int | None = None) -> list[ChunkHit]: ...
+
+    async def aclose(self) -> None: ...
 
 
 class Reranker(Protocol):
@@ -73,32 +77,59 @@ class PgHybridRetriever:
     async def search(self, query: str, k: int | None = None) -> list[ChunkHit]:
         s = self.config.search
         k = k or s.k
-        pool_size = max(k, s.candidates) if self.reranker else k
         hits = await hybrid_search(
-            self.pool, self.embedder, query, k=pool_size, candidates=s.candidates, rrf_k=s.rrf_k
+            self.pool,
+            self.embedder,
+            query,
+            k=candidate_count(self.config, k, self.reranker),
+            candidates=s.candidates,
+            rrf_k=s.rrf_k,
         )
-        if not self.reranker or len(hits) <= 1:
-            return hits[:k]
-        try:
-            scores = await self.reranker.scores(query, [f"{h.heading}\n{h.text}" for h in hits])
-        except Exception as exc:  # a broken reranker degrades to plain hybrid search
-            log.warning("rerank failed, using fused ranking", extra={"error": repr(exc)[:200]})
-            return hits[:k]
-        ranked = sorted(zip(hits, scores, strict=True), key=lambda hs: hs[1], reverse=True)
-        out = []
-        for pos, (hit, score) in enumerate(ranked[:k], start=1):
-            hit.ranks["rerank"] = pos
-            hit.score = score
-            out.append(hit)
-        return out
+        return await rerank_hits(self.reranker, query, hits, k)
+
+    async def aclose(self) -> None:
+        return None
+
+
+def candidate_count(config: RetrievalConfig, k: int, reranker: Reranker | None) -> int:
+    """How many fused hits to fetch: ``k``, or the candidate pool when a reranker picks the best ``k`` of them."""
+    return max(k, config.search.candidates) if reranker else k
+
+
+async def rerank_hits(reranker: Reranker | None, query: str, hits: list[ChunkHit], k: int) -> list[ChunkHit]:
+    """The best ``k`` hits by the reranker's scores (``ranks["rerank"]`` set, the earlier ranks kept for
+    explainability), or the first ``k`` as ranked: without a reranker, with one hit, or when the reranker fails
+    (a broken reranker degrades to the fused ranking)."""
+    if not reranker or len(hits) <= 1:
+        return hits[:k]
+    try:
+        scores = await reranker.scores(query, [f"{h.heading}\n{h.text}" for h in hits])
+    except Exception as exc:
+        log.warning("rerank failed, using fused ranking", extra={"error": repr(exc)[:200]})
+        return hits[:k]
+    ranked = sorted(zip(hits, scores, strict=True), key=lambda hs: hs[1], reverse=True)
+    out = []
+    for pos, (hit, score) in enumerate(ranked[:k], start=1):
+        hit.ranks["rerank"] = pos
+        hit.score = score
+        out.append(hit)
+    return out
 
 
 def make_retriever(
     pool: AsyncConnectionPool[Any], embedder: Embedder, config: RetrievalConfig | None = None
-) -> PgHybridRetriever:
+) -> Retriever:
+    """The configured backend's retriever. Azure AI Search keeps a Postgres retriever behind it for service
+    failures; ``validate_backends`` has checked the SDK and the endpoint at start-up."""
     cfg = config or get_retrieval_config()
     cache = get_agentkit_settings().fastembed_cache_dir
     reranker = (
         FastembedReranker(cfg.rerank.model, str(cache) if cache else None) if cfg.rerank.enabled else None
     )
-    return PgHybridRetriever(pool, embedder, cfg, reranker)
+    pg = PgHybridRetriever(pool, embedder, cfg, reranker)
+    if cfg.backend == "azure_ai_search":
+        from retrieval.azure.search import AzureAISearchRetriever
+        from retrieval.azure.settings import get_azure_settings
+
+        return AzureAISearchRetriever.from_settings(pool, embedder, cfg, get_azure_settings(), reranker, pg)
+    return pg

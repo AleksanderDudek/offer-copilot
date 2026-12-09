@@ -124,6 +124,7 @@ class ProfileKB:
             with contextlib.suppress(asyncio.CancelledError):
                 await self._watcher
             self._watcher = None
+        await self.retriever.aclose()
 
     async def _cached[M: BaseModel](
         self, tool: str, args: dict[str, Any], model: type[M], compute: Callable[[], Awaitable[M]]

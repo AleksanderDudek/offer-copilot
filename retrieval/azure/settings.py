@@ -21,11 +21,9 @@ class AzureSettings(BaseSettings):
     azure_storage_account_url: str | None = None
     azure_storage_container: str | None = None
     azure_storage_connection_string: SecretStr | None = None
-    # Azure AI Search (retrieval.backend: azure_ai_search)
+    # Azure AI Search (retrieval.backend: azure_ai_search; the index name is AZURE_SEARCH_INDEX, read with retrieval.yaml)
     azure_search_endpoint: str | None = None
     azure_search_api_key: SecretStr | None = None
-    # overrides retrieval.azure_ai_search.index: one index per environment on a shared search service
-    azure_search_index: str | None = None
     # Document Intelligence (parsers.prefer names azure_document_intelligence); Entra ID needs the custom subdomain
     azure_document_intelligence_endpoint: str | None = None
     azure_document_intelligence_key: SecretStr | None = None

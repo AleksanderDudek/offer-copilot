@@ -4,11 +4,17 @@ well as the result. ``fail_with`` makes the next calls raise, to test the adapte
 
 from __future__ import annotations
 
+import asyncio
+import math
+import re
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any
 
 from azure.ai.documentintelligence.models import AnalyzeResult, DocumentPage, DocumentParagraph
 from azure.core.exceptions import HttpResponseError, ResourceNotFoundError
+
+from retrieval.hybrid import rrf
 
 
 def http_error(
@@ -144,3 +150,60 @@ class FakeDocumentIntelligenceClient:
             paragraphs=[DocumentParagraph(content="Senior Data Engineer", spans=[], role="title")],
         )
         return _Poller(result, finished=not self.hang)
+
+
+_FILTER = re.compile(r"^embedding_model eq '((?:[^']|'')*)'$")
+_WORD = re.compile(r"\w+", re.UNICODE)
+
+
+async def _results(items: list[dict[str, Any]]) -> AsyncIterator[dict[str, Any]]:
+    for item in items:
+        yield item
+
+
+@dataclass
+class FakeSearchClient:
+    """``azure.search.documents.aio.SearchClient.search`` over an in-memory index, ranking like a hybrid query: RRF
+    over a term-overlap ranking and a cosine ranking of the ``k_nearest_neighbors`` closest vectors, restricted by
+    the ``embedding_model eq '…'`` filter. Results are the SDK's dicts (``id`` and ``@search.score``)."""
+
+    documents: dict[str, dict[str, Any]] = field(default_factory=dict)
+    calls: list[dict[str, Any]] = field(default_factory=list)
+    fail_with: Exception | None = None
+    delay_s: float = 0.0
+    closed: bool = False
+
+    async def search(self, search_text: str | None = None, **kwargs: Any) -> AsyncIterator[dict[str, Any]]:
+        self.calls.append({"search_text": search_text, **kwargs})
+        if self.delay_s:
+            await asyncio.sleep(self.delay_s)
+        if self.fail_with is not None:
+            raise self.fail_with
+        match = _FILTER.match(kwargs.get("filter") or "")
+        model = match.group(1).replace("''", "'") if match else None
+        docs = sorted(
+            (d for d in self.documents.values() if model is None or d["embedding_model"] == model),
+            key=lambda d: d["id"],
+        )
+        terms = set(_WORD.findall((search_text or "").casefold()))
+
+        def overlap(d: dict[str, Any]) -> int:
+            return len(terms & set(_WORD.findall(f"{d['heading']} {d['text']}".casefold())))
+
+        text_ranking = [d["id"] for d in sorted(docs, key=overlap, reverse=True) if overlap(d) > 0]
+        rankings = {"text": text_ranking}
+        for vq in kwargs.get("vector_queries") or []:
+            nearest = sorted(docs, key=lambda d: _cosine(d[vq.fields], vq.vector), reverse=True)
+            rankings[vq.fields] = [d["id"] for d in nearest[: vq.k_nearest_neighbors]]
+        fused = rrf(rankings)
+        top = sorted(fused.items(), key=lambda kv: kv[1], reverse=True)[: kwargs.get("top") or 50]
+        return _results([{"id": i, "@search.score": score} for i, score in top])
+
+    async def close(self) -> None:
+        self.closed = True
+
+
+def _cosine(a: list[float], b: list[float]) -> float:
+    dot = sum(x * y for x, y in zip(a, b, strict=True))
+    na, nb = math.sqrt(sum(x * x for x in a)), math.sqrt(sum(y * y for y in b))
+    return dot / (na * nb) if na and nb else 0.0

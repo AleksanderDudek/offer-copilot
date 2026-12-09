@@ -156,12 +156,18 @@ described per adapter.
   fields="embedding")`, `filter="embedding_model eq '<id with ' doubled>'"`, `select=["id"]`, `top=k`, or
   `candidates` when a reranker follows), with a timeout. The ids are read back with `ProfileRepository.get_chunks`,
   missing ids dropped, Azure's order kept, `ranks = {"azure": n}`, `score` = `@search.score`. Any service error →
-  a warning and `fallback.search()` (the `PgHybridRetriever`).
+  a warning and `fallback.search()` (the `PgHybridRetriever`). The whole request, retries included, runs under a
+  10 s `asyncio.timeout`; the client's retry policy is capped at 2 retries. The query vector goes as a list of
+  Python floats (the embedder returns a float32 array, the request body is JSON). In SDK 12.1 the aio client is
+  `SearchClient(endpoint, index_name, credential)` and results are dicts with `id` and `@search.score`.
+- `Retriever` gains `aclose()`; `ProfileKB.close()` closes the search client and its credential.
 - `rerank_hits(reranker, query, hits, k) -> list[ChunkHit]`: the rerank step and its "a broken reranker degrades to
   the fused ranking" rule, shared by both retrievers.
 - `make_retriever(pool, embedder, config) -> Retriever` picks the backend from `retrieval.backend`
   (`pg` | `azure_ai_search`, `RETRIEVAL_BACKEND` overrides), and the index from `AZURE_SEARCH_INDEX`
-  (`azure_ai_search.index` default `offer-copilot-chunks`): one index per environment on a shared service.
+  (`azure_ai_search.index` default `offer-copilot-chunks`, validated against Azure's naming rule): one index per
+  environment on a shared service. Both overrides live in `retrieval.config.RetrievalEnv`, so they are part of
+  the effective configuration and of the profile KB's cache key.
 - Ingest: after the embeddings, when the backend is Azure, `ingest_profile` runs the sync; its outcome is
   `IngestReport.search_index` (`{uploaded, deleted, error}`, the error as type and HTTP status only).
 
@@ -227,7 +233,8 @@ configuration is what the profile KB's cache fingerprint hashes.
   `sync(pool, embedder) -> SearchSyncReport`
 - Python: `retrieval.azure.search.AzureAISearchRetriever(pool, embedder, client, config, reranker, fallback)`
 - Python: `retrieval.retriever.make_retriever(pool, embedder, config=None) -> Retriever`;
-  `rerank_hits(reranker, query, hits, k) -> list[ChunkHit]`
+  `rerank_hits(reranker, query, hits, k) -> list[ChunkHit]`; `candidate_count(config, k, reranker) -> int`;
+  `Retriever.aclose()`
 - Python: `kg.repository.ProfileRepository.mark_search_synced() -> int` (bump + record, one statement)
 - Python: `agentkit.llm.config.ProviderConfig.has_credentials(env) -> bool`;
   `agentkit.llm.provider_features.entra_token_providers(scope) -> (Callable[[], str], Callable[[], Awaitable[str]])`

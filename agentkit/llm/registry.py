@@ -21,6 +21,7 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.runnables import Runnable
 
 from agentkit.llm import fake, provider_features
+from agentkit.llm.capabilities import not_allowed_message
 from agentkit.llm.config import ConfigError, ModelSpec, TaskConfig, get_models_config, split_model_id
 
 if TYPE_CHECKING:
@@ -34,6 +35,18 @@ class MissingCredentialsError(RuntimeError):
 
 class UnsupportedProviderError(RuntimeError):
     """The provider has no integration for this model stack (e.g. Google for Pydantic AI without the extra)."""
+
+
+class ProviderNotAllowedError(MissingCredentialsError):
+    """``MODEL_PROVIDERS`` excludes the provider. Handled like missing credentials: a primary model fails, a
+    fallback outside the allowed providers is skipped (no request leaves the allowed set)."""
+
+
+@dataclass(frozen=True)
+class _Credentials:
+    key: str | None
+    entra_scope: str | None  # set: send a Microsoft Entra ID token for this scope instead of a key
+    base_url: str | None
 
 
 _cache: dict[tuple[Any, ...], BaseChatModel] = {}
@@ -109,27 +122,53 @@ def build_chat_model(model_id: str, task: TaskConfig, env: Mapping[str, str] | N
     if key in _cache:
         return _cache[key]
 
-    api_key, base_url = _credentials(provider, model_id, env)
+    creds = _credentials(provider, model_id, env)
     arg = provider_features.api_key_arg(lc_provider)
-    if api_key and arg:
-        kwargs[arg] = api_key
-    if base_url:
-        kwargs["base_url"] = base_url
+    if creds.entra_scope:
+        _require_openai_protocol(lc_provider, model_id)
+        kwargs["api_key"] = _token_providers(creds.entra_scope)[
+            0
+        ]  # ChatOpenAI runs it in an executor for async
+    elif creds.key and arg:
+        kwargs[arg] = creds.key
+    if creds.base_url:
+        kwargs["base_url"] = creds.base_url
 
     model: BaseChatModel = init_chat_model(name, model_provider=lc_provider, **kwargs)
     _cache[key] = model
     return model
 
 
-def _credentials(provider: str, model_id: str, env: Mapping[str, str]) -> tuple[str | None, str | None]:
-    """(api key, base URL) for a provider; raises :class:`MissingCredentialsError` when a key is required."""
+def _credentials(provider: str, model_id: str, env: Mapping[str, str]) -> _Credentials:
+    """Key (or Entra ID scope) and base URL for a provider. Raises :class:`MissingCredentialsError` when a key is
+    required and missing, :class:`ProviderNotAllowedError` when ``MODEL_PROVIDERS`` excludes the provider."""
+    from agentkit.settings import get_agentkit_settings
+
+    allowed = get_agentkit_settings().allowed_providers
+    if allowed is not None and provider not in allowed:
+        raise ProviderNotAllowedError(f"{model_id}: {not_allowed_message(provider, allowed)}")
     pcfg = get_models_config().providers[provider]
+    base_url = pcfg.resolved_base_url(env)
+    if pcfg.uses_entra(env):
+        return _Credentials(None, pcfg.entra_scope, base_url)
     api_key: str | None = None
     if pcfg.api_key_env:
         api_key = env.get(pcfg.api_key_env) or ("EMPTY" if pcfg.api_key_optional else None)
         if not api_key:
             raise MissingCredentialsError(f"{pcfg.api_key_env} is not set (needed for {model_id})")
-    return api_key, pcfg.resolved_base_url(env)
+    return _Credentials(api_key, None, base_url)
+
+
+def _token_providers(scope: str) -> tuple[Any, Any]:
+    try:
+        return provider_features.entra_token_providers(scope)
+    except provider_features.EntraUnavailableError as exc:
+        raise MissingCredentialsError(str(exc)) from exc
+
+
+def _require_openai_protocol(kind: str, model_id: str) -> None:
+    if kind != "openai":
+        raise UnsupportedProviderError(f"{model_id}: Entra ID tokens are sent only over the OpenAI protocol")
 
 
 def build_pydantic_ai_model(
@@ -155,8 +194,11 @@ def build_pydantic_ai_model(
     key = (model_id, tuple(sorted((k, repr(v)) for k, v in settings.items())))
     if key in _pai_cache:
         return _pai_cache[key]
-    api_key, base_url = _credentials(provider, model_id, env)
+    creds = _credentials(provider, model_id, env)
+    api_key, base_url = creds.key, creds.base_url
     model: Model
+    if creds.entra_scope:
+        _require_openai_protocol(kind, model_id)
     if kind == "anthropic":
         from pydantic_ai.models.anthropic import AnthropicModel
         from pydantic_ai.providers.anthropic import AnthropicProvider
@@ -168,8 +210,10 @@ def build_pydantic_ai_model(
         from pydantic_ai.models.openai import OpenAIChatModel
         from pydantic_ai.providers.openai import OpenAIProvider
 
+        # an Entra ID scope: the async token provider, which the OpenAI SDK awaits before each request
+        auth: Any = _token_providers(creds.entra_scope)[1] if creds.entra_scope else api_key
         model = OpenAIChatModel(
-            name, provider=OpenAIProvider(api_key=api_key, base_url=base_url), settings=settings
+            name, provider=OpenAIProvider(api_key=auth, base_url=base_url), settings=settings
         )
     elif kind == "ollama":
         from pydantic_ai.models.ollama import OllamaModel

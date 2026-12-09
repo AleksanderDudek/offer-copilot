@@ -34,6 +34,22 @@ class ProviderConfig(BaseModel):
     base_url_env: str | None = None
     via: str | None = None  # e.g. openrouter speaks the openai protocol
     max_concurrency: int | None = Field(default=None, ge=1)  # calls in flight per process; None = unlimited
+    # Microsoft Entra ID (Azure): with a scope, the key is optional; without it, a token for this scope is sent
+    entra_scope: str | None = None
+
+    def has_credentials(self, env: Mapping[str, str] | None = None) -> bool:
+        """No key needed, the key optional or set, or Entra ID available instead of it."""
+        env = os.environ if env is None else env
+        return (
+            not self.api_key_env
+            or self.api_key_optional
+            or bool(env.get(self.api_key_env))
+            or bool(self.entra_scope)
+        )
+
+    def uses_entra(self, env: Mapping[str, str] | None = None) -> bool:
+        env = os.environ if env is None else env
+        return bool(self.entra_scope) and not (self.api_key_env and env.get(self.api_key_env))
 
     def resolved_base_url(self, env: Mapping[str, str] | None = None) -> str | None:
         env = os.environ if env is None else env

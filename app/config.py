@@ -49,6 +49,8 @@ class Settings(BaseSettings):
 
     models_config_path: Path = ROOT / "config" / "models.yaml"
     model_profile: str | None = None
+    # Providers a model may come from, comma-separated ("azure": every call stays in the tenant); empty = any
+    model_providers: str | None = None
     prompts_dir: Path = ROOT / "prompts"
     prompts_config_path: Path = ROOT / "config" / "prompts.yaml"
 
@@ -174,6 +176,7 @@ def _agentkit_settings() -> AgentkitSettings:
         prompts_dir=s.prompts_dir,
         prompts_config_path=s.prompts_config_path,
         model_profile=s.model_profile,
+        model_providers=s.model_providers,
         embeddings_model=s.embeddings_model,
         fastembed_cache_dir=s.fastembed_cache_dir,
     )

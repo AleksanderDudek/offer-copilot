@@ -14,7 +14,7 @@ blocker on `azure` (`sys.meta_path`), since the dev group installs the SDKs.
   key → `AzureKeyCredential`, none → sync or aio `DefaultAzureCredential`; keys are `SecretStr` and absent from
   `repr`; default settings validate with the SDK blocked and load no `azure` module, in a fresh interpreter that
   imports the API app and every MCP server; the auth-mode log line holds no key; `azure` loggers at WARNING)
-- [ ] **T2** — models: `ProviderConfig.entra_scope` and `has_credentials`, `provider_features.entra_token_providers`,
+- [x] **T2** — models: `ProviderConfig.entra_scope` and `has_credentials`, `provider_features.entra_token_providers`,
   registry wiring for LangChain and Pydantic AI, `MODEL_PROVIDERS`, catalog entries and the `azure` profile with
   dated prices, chart config synced · AC1, AC2, AC3, AC4 · test: `tests/unit/test_azure_models.py` (respx on
   `<endpoint>chat/completions`: key → `Authorization: Bearer <key>`, no `api-version`, body with the deployment,

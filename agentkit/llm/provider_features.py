@@ -6,7 +6,8 @@ provider needs a quirk handled, it goes in this module.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import asyncio
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
 from langchain_core.messages import BaseMessage, SystemMessage
@@ -102,6 +103,53 @@ def pydantic_ai_output_mode(spec: ModelSpec) -> str:
     if "structured_output" in spec.caps:
         return "native"
     return "tool" if "tools" in spec.caps else "prompted"
+
+
+class EntraUnavailableError(RuntimeError):
+    """Microsoft Entra ID was asked for, but the Azure SDK (the ``azure`` extra) is not installed."""
+
+
+def _import_token_provider() -> Callable[..., Callable[[], str]]:
+    from azure.identity import get_bearer_token_provider
+
+    return get_bearer_token_provider
+
+
+def _entra_credential() -> Any:
+    """``DefaultAzureCredential``: workload identity on AKS, a managed identity on a VM, ``az login`` locally."""
+    from azure.identity import DefaultAzureCredential
+
+    return DefaultAzureCredential()
+
+
+_token_providers: dict[str, tuple[Callable[[], str], Callable[[], Awaitable[str]]]] = {}
+
+
+def entra_token_providers(scope: str) -> tuple[Callable[[], str], Callable[[], Awaitable[str]]]:
+    """A sync and an async bearer-token provider for ``scope`` over one credential per scope (cached).
+
+    The OpenAI SDK calls the provider before each request; the credential caches the token and refreshes it
+    before it expires. Azure Foundry's OpenAI v1 endpoint takes ``https://ai.azure.com/.default``."""
+    if scope not in _token_providers:
+        try:
+            make = _import_token_provider()
+            credential = _entra_credential()
+        except ImportError as exc:
+            raise EntraUnavailableError(
+                "Microsoft Entra ID for model calls needs the Azure SDK: `uv sync --extra azure` "
+                "(image: `docker build --build-arg EXTRAS=azure`), or set the provider's API key"
+            ) from exc
+        sync = make(credential, scope)
+
+        async def token() -> str:  # the sync credential may do I/O: off the event loop
+            return await asyncio.to_thread(sync)
+
+        _token_providers[scope] = (sync, token)
+    return _token_providers[scope]
+
+
+def clear_token_providers() -> None:
+    _token_providers.clear()
 
 
 def ollama_openai_base_url(base_url: str) -> str:

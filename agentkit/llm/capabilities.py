@@ -13,7 +13,7 @@ from dataclasses import asdict, dataclass
 from typing import Literal
 
 from agentkit.llm.config import ConfigError, ModelsConfig, TaskConfig, split_model_id
-from agentkit.settings import declared_tasks
+from agentkit.settings import declared_tasks, get_agentkit_settings
 
 
 @dataclass(frozen=True)
@@ -35,7 +35,7 @@ def has_credentials(cfg: ModelsConfig, model_id: str, env: Mapping[str, str] | N
     pcfg = cfg.providers.get(provider)
     if pcfg is None:
         return False
-    return not pcfg.api_key_env or pcfg.api_key_optional or bool(env.get(pcfg.api_key_env))
+    return pcfg.has_credentials(env)
 
 
 def check_task(
@@ -91,6 +91,7 @@ def validate_models_config(
     include_all_profiles: bool = False,
 ) -> list[ConfigIssue]:
     """Validate the effective configuration (and optionally every named profile)."""
+    allowed = get_agentkit_settings().allowed_providers
     issues: list[ConfigIssue] = []
     missing_tasks = [t for t in declared_tasks() if t not in cfg.tasks]
     for t in missing_tasks:
@@ -107,9 +108,28 @@ def validate_models_config(
             continue
         for name, task in tasks.items():
             found = check_task(cfg, name, task, env=env, profile=prof)
+            if prof == profile:  # MODEL_PROVIDERS binds the configuration in use, not every named profile
+                found += provider_issues(name, task, allowed, prof)
             # Missing keys in non-active profiles are noise; keep only their errors.
             issues += [i for i in found if prof == profile or i.level == "error"]
     return _dedupe(issues)
+
+
+def provider_issues(
+    name: str, task: TaskConfig, allowed: frozenset[str] | None, profile: str | None
+) -> list[ConfigIssue]:
+    """An error for every candidate of a provider ``MODEL_PROVIDERS`` does not allow."""
+    if allowed is None:
+        return []
+    return [
+        ConfigIssue("error", not_allowed_message(split_model_id(m)[0], allowed), name, m, profile)
+        for m in task.candidates
+        if split_model_id(m)[0] not in allowed
+    ]
+
+
+def not_allowed_message(provider: str, allowed: frozenset[str]) -> str:
+    return f"provider {provider!r} is not allowed (MODEL_PROVIDERS={','.join(sorted(allowed))})"
 
 
 def errors(issues: list[ConfigIssue]) -> list[ConfigIssue]:

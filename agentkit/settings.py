@@ -29,9 +29,17 @@ class AgentkitSettings(BaseSettings):
     prompts_dir: Path = Path("prompts")
     prompts_config_path: Path = Path("config/prompts.yaml")
     model_profile: str | None = None
+    # MODEL_PROVIDERS: comma-separated providers a model may come from ("azure" keeps every call in the tenant);
+    # empty = any. Start-up, requests and the router refuse others (specs/015 AC4).
+    model_providers: str | None = None
     # Overrides `embeddings.model` from models.yaml (tests and CI use "hash:256": offline, deterministic).
     embeddings_model: str | None = None
     fastembed_cache_dir: Path = Path(".cache/fastembed")
+
+    @property
+    def allowed_providers(self) -> frozenset[str] | None:
+        names = frozenset(p.strip() for p in (self.model_providers or "").split(",") if p.strip())
+        return names or None
 
     @model_validator(mode="after")
     def _absolute(self) -> AgentkitSettings:

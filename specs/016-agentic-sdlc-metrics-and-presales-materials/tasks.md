@@ -112,7 +112,7 @@ One task at a time: test first, then code, then tick the box and commit.
   - `tests/unit/test_sdlc_docs.py::test_the_blueprint_index_links_every_blueprint`;
   - `::test_every_blueprint_has_its_sections`;
   - `::test_blueprints_reference_what_exists`.
-- [ ] **T8** — review:
+- [x] **T8** — review:
   - run the `reviewer` and `security-reviewer` subagents on the stage's diff and fix their findings;
   - put `Review-Accepted` and `Review-Rejected` trailers on every review-fix commit, 0 included, in the block with
     `Co-Authored-By`;

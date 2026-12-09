@@ -112,7 +112,13 @@ def create_app(settings: Settings | None = None, overrides: Overrides | None = N
         if recovered:
             log.warning("marked interrupted runs as failed", extra={"runs": recovered})
         profile = ProfileService(pool, settings, lambda: get_embedder(settings.embeddings_model))
-        retention = RetentionService(pool, checkpointer, uploads, settings)
+
+        async def resync_search() -> dict[str, Any] | None:
+            from retrieval.ingest import resync_search_index_if_behind
+
+            return await resync_search_index_if_behind(pool, get_embedder(settings.embeddings_model))
+
+        retention = RetentionService(pool, checkpointer, uploads, settings, search_resync=resync_search)
         retention.start()
         app.state.pool, app.state.tools, app.state.graph = pool, gateway, graph
         app.state.runs, app.state.uploads, app.state.profile = runs, uploads, profile

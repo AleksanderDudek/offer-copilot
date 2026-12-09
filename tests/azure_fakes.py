@@ -172,6 +172,10 @@ class FakeSearchClient:
     fail_with: Exception | None = None
     delay_s: float = 0.0
     closed: bool = False
+    # documents the service refuses (a partial batch failure)
+    fail_keys: set[str] = field(default_factory=set)
+    batches: list[tuple[str, int]] = field(default_factory=list)
+    activity: Activity = field(default_factory=lambda: Activity())
 
     async def search(self, search_text: str | None = None, **kwargs: Any) -> AsyncIterator[dict[str, Any]]:
         self.calls.append({"search_text": search_text, **kwargs})
@@ -179,6 +183,9 @@ class FakeSearchClient:
             await asyncio.sleep(self.delay_s)
         if self.fail_with is not None:
             raise self.fail_with
+        # "*" without a vector lists everything: the sync reads the keys this way
+        if search_text == "*" and not kwargs.get("vector_queries"):
+            return _results([{"id": i, "@search.score": 1.0} for i in sorted(self.documents)])
         match = _FILTER.match(kwargs.get("filter") or "")
         model = match.group(1).replace("''", "'") if match else None
         docs = sorted(
@@ -198,6 +205,80 @@ class FakeSearchClient:
         fused = rrf(rankings)
         top = sorted(fused.items(), key=lambda kv: kv[1], reverse=True)[: kwargs.get("top") or 50]
         return _results([{"id": i, "@search.score": score} for i, score in top])
+
+    async def merge_or_upload_documents(self, documents: list[dict[str, Any]], **kwargs: Any) -> list[Any]:
+        return await self._index("merge_or_upload_documents", documents, upsert=True)
+
+    async def delete_documents(self, documents: list[dict[str, Any]], **kwargs: Any) -> list[Any]:
+        return await self._index("delete_documents", documents, upsert=False)
+
+    async def _index(self, op: str, documents: list[dict[str, Any]], *, upsert: bool) -> list[Any]:
+        from azure.search.documents.models import IndexingResult
+
+        if len(documents) > 1000:
+            raise HttpResponseError(message="too many documents in a batch")
+        self.batches.append((op, len(documents)))
+        self.activity.enter()
+        try:
+            # lets a concurrent sync interleave, were it not locked
+            await asyncio.sleep(self.activity.pause_s)
+            if self.fail_with is not None:
+                raise self.fail_with
+            out = []
+            for doc in documents:
+                ok = doc["id"] not in self.fail_keys
+                if ok and upsert:
+                    self.documents[doc["id"]] = {**self.documents.get(doc["id"], {}), **doc}
+                elif ok:
+                    self.documents.pop(doc["id"], None)
+                out.append(IndexingResult(key=doc["id"], succeeded=ok, status_code=200 if ok else 400))
+            return out
+        finally:
+            self.activity.leave()
+
+    async def close(self) -> None:
+        self.closed = True
+
+
+@dataclass
+class Activity:
+    """Requests in flight across fakes that stand for one service: ``peak`` > 1 means two syncs interleaved."""
+
+    pause_s: float = 0.0
+    current: int = 0
+    peak: int = 0
+
+    def enter(self) -> None:
+        self.current += 1
+        self.peak = max(self.peak, self.current)
+
+    def leave(self) -> None:
+        self.current -= 1
+
+
+@dataclass
+class FakeSearchIndexClient:
+    """``azure.search.documents.indexes.aio.SearchIndexClient``: ``get_index``, ``create_index``, ``delete_index``."""
+
+    indexes: dict[str, Any] = field(default_factory=dict)
+    calls: list[tuple[str, str]] = field(default_factory=list)
+    closed: bool = False
+
+    async def get_index(self, name: str, **kwargs: Any) -> Any:
+        self.calls.append(("get_index", name))
+        if name not in self.indexes:
+            raise ResourceNotFoundError(message=f"index {name} not found")
+        return self.indexes[name]
+
+    async def create_index(self, index: Any, **kwargs: Any) -> Any:
+        self.calls.append(("create_index", index.name))
+        self.indexes[index.name] = index
+        return index
+
+    async def delete_index(self, index: Any, **kwargs: Any) -> None:
+        name = index if isinstance(index, str) else index.name
+        self.calls.append(("delete_index", name))
+        self.indexes.pop(name, None)
 
     async def close(self) -> None:
         self.closed = True

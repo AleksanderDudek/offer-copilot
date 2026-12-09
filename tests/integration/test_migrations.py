@@ -74,3 +74,14 @@ async def test_relation_requires_evidence(clean_db: AsyncConnectionPool[Any]) ->
                 "INSERT INTO kg_relations (id, src, dst, type, evidence_chunk_ids) VALUES (%s,%s,%s,'USED_IN','{}')",
                 (uuid.uuid4(), a, b),
             )
+
+
+async def test_kb_state_records_the_search_sync(pool: AsyncConnectionPool[Any]) -> None:
+    """Migration 008 (specs/015): the version an external search index was last synced at."""
+    async with pool.connection() as conn:
+        cur = await conn.execute(
+            "SELECT data_type, is_nullable FROM information_schema.columns "
+            "WHERE table_name = 'kb_state' AND column_name = 'search_synced_version'"
+        )
+        row = await cur.fetchone()
+    assert row == {"data_type": "bigint", "is_nullable": "YES"}

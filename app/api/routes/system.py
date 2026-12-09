@@ -98,6 +98,12 @@ def knowledge_base_health(stats: dict[str, Any], embedding_model: str) -> dict[s
     if warnings:
         out["reindex_needed"] = True
         warnings.append("re-index: POST /admin/rebuild-index (or scripts/ingest.py + scripts/build_graph.py)")
+    out["search_index"] = stats.get("search_index")  # ok | behind (Azure AI Search), None on Postgres
+    if out["search_index"] == "behind":
+        warnings.append(
+            "the Azure AI Search index is behind the profile (a sync failed): the next ingest or retention sweep "
+            "syncs it; POST /admin/rebuild-index does now"
+        )
     if not out["chunks"]:
         warnings.append("the profile is empty: add documents (CV, projects) and re-index")
     elif not stats.get("entities"):

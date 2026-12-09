@@ -1,4 +1,5 @@
-"""Retention: the periodic sweep (finished runs, audit rows, orphaned offer uploads) and its loop.
+"""Retention: the periodic sweep (finished runs, audit rows, orphaned offer uploads; and a search index sync that
+failed earlier) and its loop.
 
 The deletion primitives live in :mod:`app.retention`; this module decides when they run (``RETENTION_DAYS``,
 ``AUDIT_RETENTION_DAYS``, ``RETENTION_SWEEP_HOURS``; 0 keeps data forever).
@@ -8,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from psycopg_pool import AsyncConnectionPool
@@ -29,11 +31,14 @@ class RetentionService:
         checkpointer: ThreadDeleter,
         uploads: UploadService,
         settings: Settings,
+        search_resync: Callable[[], Awaitable[dict[str, Any] | None]] | None = None,
     ) -> None:
+        """``search_resync``: sync the Azure AI Search index when it is behind (None: nothing to do)."""
         self.pool = pool
         self.checkpointer = checkpointer
         self.uploads = uploads
         self.settings = settings
+        self.search_resync = search_resync
         self._task: asyncio.Task[None] | None = None
 
     async def sweep(self) -> dict[str, Any]:
@@ -44,6 +49,8 @@ class RetentionService:
         if s.audit_retention_days > 0:
             out["audit_rows"] = await audit.prune(self.pool, s.audit_retention_days)
         out["uploads"] = await self.uploads.sweep_orphans(older_than_hours=ORPHAN_UPLOAD_HOURS)
+        if self.search_resync is not None and (synced := await self.search_resync()) is not None:
+            out["search_index"] = synced
         if any(out.values()):
             log.info("retention sweep", extra=out)
         return out

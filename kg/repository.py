@@ -10,6 +10,7 @@ import uuid
 from collections.abc import Iterable, Sequence
 from typing import Any
 
+from psycopg import AsyncConnection
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
@@ -145,6 +146,50 @@ class ProfileRepository:
             )
             rows = {r["chunk_id"]: r for r in await cur.fetchall()}
         return [rows[str(i)] for i in ids if str(i) in rows]
+
+    @staticmethod
+    async def search_projection(
+        conn: AsyncConnection[Any], embedding_model: str
+    ) -> tuple[int, list[dict[str, Any]]]:
+        """The index version and, from the same snapshot, every chunk embedded with ``embedding_model`` as an
+        external search index stores it (id, document id, heading, text, model, vector). On the caller's
+        connection: the index sync holds its advisory lock there."""
+        async with conn.transaction():
+            await conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+            cur = await conn.execute("SELECT version FROM kb_state")
+            row = await cur.fetchone()
+            version = int(row["version"]) if row else 0
+            cur = await conn.execute(
+                """SELECT c.id::text AS id, c.doc_id::text AS doc_id, c.heading, c.text, c.embedding_model,
+                          c.embedding
+                   FROM chunks c WHERE c.embedding_model = %s AND c.embedding IS NOT NULL ORDER BY c.id""",
+                (embedding_model,),
+            )
+            rows = [{**r, "embedding": r["embedding"].to_list()} for r in await cur.fetchall()]
+        return version, rows
+
+    @staticmethod
+    async def mark_search_synced(conn: AsyncConnection[Any], synced_version: int) -> int | None:
+        """Record that the search index holds the data of ``synced_version``, bumping the version in the same
+        statement (caches keyed by it then drop results ranked by the old index). Returns the new version, or None
+        when the version moved since (another write landed during the sync: the index is still behind)."""
+        cur = await conn.execute(
+            """UPDATE kb_state SET version = version + 1, changed_at = now(), search_synced_version = version + 1
+               WHERE version = %s RETURNING version""",
+            (synced_version,),
+        )
+        row = await cur.fetchone()
+        return int(row["version"]) if row else None
+
+    async def search_index_state(self) -> tuple[int, int | None] | None:
+        """``(version, search_synced_version)``, or None without a ``kb_state`` row."""
+        async with self.pool.connection() as conn:
+            cur = await conn.execute("SELECT version, search_synced_version FROM kb_state")
+            row = await cur.fetchone()
+        if row is None:
+            return None
+        synced = row["search_synced_version"]
+        return int(row["version"]), None if synced is None else int(synced)
 
     async def all_chunks(self) -> list[dict[str, Any]]:
         async with self.pool.connection() as conn:

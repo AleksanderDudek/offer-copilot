@@ -55,7 +55,7 @@ blocker on `azure` (`sys.meta_path`), since the dev group installs the SDKs.
   cache fingerprint changes with the backend), `tests/integration/test_mcp_cache.py` or a new profile-kb test
   (`ProfileKB` builds the Azure retriever; `graph_search` still reads Postgres) · then `rag_ablation` (pg) unchanged,
   eval-gate green
-- [ ] **T6** — index sync: migration 008, `AzureSearchIndex.ensure_index` and `sync` under an advisory lock,
+- [x] **T6** — index sync: migration 008, `AzureSearchIndex.ensure_index` and `sync` under an advisory lock,
   `ProfileRepository.mark_search_synced`, the ingest hook, `IngestReport.search_index`, `/health` `search_index`,
   the retention sweep's retry · AC13 · tests: `tests/integration/test_azure_index_sync.py` (fake clients over a
   seeded Postgres: the index definition (key, filterable fields, vector dimensions from the probe, HNSW cosine);

@@ -151,6 +151,15 @@ described per adapter.
   and deletes those not in Postgres. Then one statement bumps `kb_state.version` and sets `search_synced_version`
   to the new version (migration 008 adds the column). `/health` reports the index as `behind` while
   `search_synced_version < version`; the retention sweep and the next ingest sync again.
+- The version and the chunks are read in one REPEATABLE READ snapshot, and the synced mark is conditional
+  (`UPDATE kb_state … WHERE version = <the version read>`): a profile write that lands during the upload leaves the
+  index `behind` instead of marking it in sync. The sync's queries run on the connection that holds the advisory
+  lock, so it needs one pooled connection however small the pool. A partial batch failure (HTTP 207, an
+  `IndexingResult` with `succeeded=False`) is a `SearchSyncError` counting the documents, not raised by the SDK.
+- `retrieval.azure.search.sync_index(pool, embedder, config, open_index)` runs one sync and reports a service
+  failure instead of raising (`SearchSyncReport.error`: type and HTTP status, or the count). `retrieval.ingest`
+  calls it after the embeddings (`IngestReport.search_index`) and offers `resync_search_index_if_behind` to the
+  API's retention sweep. `/health` reads the state through `mcp-profile-kb`'s `kb_stats` (`search_index`).
 - `AzureAISearchRetriever(pool, embedder, client, config, reranker, fallback)`: one hybrid request on the aio
   `SearchClient` (`search_text=query`, `VectorizedQuery(vector=…, k_nearest_neighbors=candidates,
   fields="embedding")`, `filter="embedding_model eq '<id with ' doubled>'"`, `select=["id"]`, `top=k`, or
@@ -235,7 +244,11 @@ configuration is what the profile KB's cache fingerprint hashes.
 - Python: `retrieval.retriever.make_retriever(pool, embedder, config=None) -> Retriever`;
   `rerank_hits(reranker, query, hits, k) -> list[ChunkHit]`; `candidate_count(config, k, reranker) -> int`;
   `Retriever.aclose()`
-- Python: `kg.repository.ProfileRepository.mark_search_synced() -> int` (bump + record, one statement)
+- Python: `kg.repository.ProfileRepository.search_projection(conn, model) -> (version, rows)`,
+  `mark_search_synced(conn, version) -> int | None` (bump + record, one conditional statement),
+  `search_index_state() -> (version, synced) | None`
+- Python: `retrieval.azure.search.sync_index(...) -> SearchSyncReport`; `retrieval.ingest.sync_search_index`,
+  `resync_search_index_if_behind`
 - Python: `agentkit.llm.config.ProviderConfig.has_credentials(env) -> bool`;
   `agentkit.llm.provider_features.entra_token_providers(scope) -> (Callable[[], str], Callable[[], Awaitable[str]])`
 - HTTP: `IngestReport` (from `POST /admin/rebuild-index` and the ingest script) gains `search_index`; `/health` gains

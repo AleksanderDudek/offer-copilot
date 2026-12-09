@@ -200,4 +200,16 @@ class ProfileKB:
         out["embeddings"] = await self.repo.embedding_status()
         out["embedding_model"] = self.embedder.model_id
         out["chunk_strategies"] = await self.repo.chunk_strategies()
+        out["search_index"] = await self.search_index_status()
         return out
+
+    async def search_index_status(self) -> str | None:
+        """``ok`` | ``behind`` for an Azure AI Search index (behind: not synced since the last profile change),
+        None on the Postgres backend."""
+        if get_retrieval_config().backend != "azure_ai_search":
+            return None
+        state = await self.repo.search_index_state()
+        if state is None:
+            return None
+        version, synced = state
+        return "ok" if synced is not None and synced >= version else "behind"

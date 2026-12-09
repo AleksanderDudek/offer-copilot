@@ -2,7 +2,7 @@
 
 One task at a time: test first, then code, then tick the box and commit.
 
-- [ ] **T1** — `agentkit/sdlc/git.py` and `activity.py`:
+- [x] **T1** — `agentkit/sdlc/git.py` and `activity.py`:
   - `window` and `read_commits`: one `git log` with control-character separators and `--numstat`, giving trailers,
     merges and lines per file; the window in UTC, git given Unix seconds;
   - `is_shallow`;

@@ -221,6 +221,9 @@ async def test_run_is_one_trace_per_drive(client: httpx.AsyncClient) -> None:
     client.app.state.runs.scores = scores  # type: ignore[attr-defined]
     run_id = (await client.post("/runs", json={"input": OFFER})).json()["run_id"]
     first = parse_sse((await client.get(f"/runs/{run_id}/events")).text)
+    # The pause event goes out while the drive still flushes event writes inside its root span: wait for the
+    # drive to end, or the "run" span may not be finished yet (a slow database on CI widens that window).
+    await client.app.state.runs._await_idle(run_id)  # type: ignore[attr-defined]
     run = (await client.get(f"/runs/{run_id}")).json()
     trace_id = run["trace_id"]
     assert trace_id and run["trace_url"] is None  # no Langfuse project / URL template configured

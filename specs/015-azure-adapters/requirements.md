@@ -1,6 +1,6 @@
 # 015 — Azure adapters: requirements
 
-**Status:** accepted  ·  **Spec section:** docs/spec.md §6.2, §7.1, §7.3, §7.6, stage 16  ·  **Owner:** Offer Copilot  ·
+**Status:** implemented  ·  **Spec section:** docs/spec.md §6.2, §7.1, §7.3, §7.6, stage 16  ·  **Owner:** Offer Copilot  ·
 **Depends on:** spec 014 complete (stage 15)
 
 ## Problem

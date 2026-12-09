@@ -81,7 +81,7 @@ blocker on `azure` (`sys.meta_path`), since the dev group installs the SDKs.
   `docs/DECISIONS.md` · AC20 · tests: `tests/unit/test_doc_refs.py`, `tests/unit/test_governance_docs.py`
 - [x] **T10** — review: `reviewer` and `security-reviewer` subagents on the stage's diff; fix the findings; re-run the
   gate
-- [ ] **T11** — wrap-up: CHANGELOG (v3 · stage 16), README (Azure section), `docs/spec.md` row 16, plan P13 ticked,
+- [x] **T11** — wrap-up: CHANGELOG (v3 · stage 16), README (Azure section), `docs/spec.md` row 16, plan P13 ticked,
   spec status `implemented`
 
 ## Verification

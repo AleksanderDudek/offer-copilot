@@ -584,3 +584,61 @@ Stages follow `docs/spec.md` §12. Decisions that go beyond the spec are in `doc
   - `/readyz` answers concurrent probes with one query, reused for `READYZ_CACHE_S`.
   - The smoke test requires status `ok` and a timed-out connection. The index job keeps waiting when a failed pass
     has another one pending.
+
+## v3 · stage 16 — Azure adapters (`specs/015-azure-adapters`, ADR 0019)
+- **One image, four switches.** Each Azure backend is turned on by its own setting and checked at start-up, which
+  names a missing endpoint or the missing `azure` extra. With every switch off nothing changes and no Azure SDK is
+  imported. Postgres stays the system of record.
+- **Models:** the `azure` provider calls Microsoft Foundry through the OpenAI v1 endpoint, with an API key or
+  Microsoft Entra ID (a bearer-token provider, no key). The catalog has three Foundry deployments and an `azure`
+  profile with no fallback outside the tenant. `MODEL_PROVIDERS=azure` makes start-up, request overrides and the
+  router refuse every other provider. Prompts to this provider skip pseudonymisation, because the data stays in
+  the tenant.
+- **Uploads:** `AzureBlobStore` keeps uploaded offers in a Blob Storage container behind the `BlobStore` protocol
+  (content-addressed names, retention sweep included). An outage answers 503 with `Retry-After`.
+- **Parsing:** `AzureDocumentIntelligenceParser` (`prebuilt-layout`, Markdown) joins the parser chain
+  (`DOCUMENT_PARSERS`). Its output is normalised to plain Markdown with pipe tables. A failing service passes the
+  file to the next parser, and with `builtin` first only scans are sent. Uploads in `mcp-offers` and the profile
+  ingest use the same chain.
+- **Search:** `AzureAISearchRetriever` runs one hybrid query and reads every hit back from Postgres, so a stale or
+  altered index entry never reaches a prompt. When the service fails or times out, Postgres answers. Every ingest
+  syncs the index as a copy of `chunks`: batches of at most 1000, stale keys deleted, one sync at a time. A failed
+  sync shows as `behind` in `/health` and is retried by the next ingest or the sweep. `POST /admin/rebuild-index`
+  resyncs.
+- **Contract tests:** the local and Azure implementations of each protocol pass the same tests, on SDK fakes built
+  from the SDKs' own models. Each adapter also has a `live` test (`tests/live/test_azure_live.py`) that skips when
+  its settings are missing.
+- **Packaging and AKS:**
+  - The `azure` extra, built in with `--build-arg EXTRAS=azure` or compose `EXTRAS=azure`.
+  - The `values-azure.yaml` overlay: Workload Identity labels only on the pods that call Azure, a service account
+    per identity, and the Key Vault SecretStore.
+  - Backend settings derived from the `azure.*` values, so the pods cannot disagree.
+  - HTTPS egress for `mcp-profile-kb` while search is on.
+- **Docs:** [`docs/azure.md`](docs/azure.md) (what goes where, resources, a role per identity, settings, AKS, costs,
+  retention, troubleshooting), ADR 0019, the Azure stores in `docs/governance/data-retention.md`, and DECISIONS
+  69–80.
+- **After review** (code and security reviews):
+  - The `azure` provider has no default endpoint. A missing or non-Azure `AZURE_AI_ENDPOINT` is refused before any
+    call; without the check, the OpenAI client would have used `api.openai.com`.
+  - `AZURE_TOKEN_CREDENTIALS` names one credential per pod, so no pod reaches the node's identity through IMDS. The
+    evals job keeps the local backends and uses the `azure` profile with a key.
+  - The chart requires `AZURE_SEARCH_INDEX`. An index with other fields is never deleted, and chunk text is not
+    retrievable from the index.
+  - Migration 009 adds a chunks version, so a graph build no longer shows the index as behind.
+  - When the index returns chunks Postgres lacks, Postgres answers.
+  - The sync lock has a deadline, the sync has a timeout, and a connection that cannot release the lock is closed.
+  - Parsing:
+    - Tags are stripped completely.
+    - Whitespace cleanup is linear: 200k blanks took 33 s and now take milliseconds.
+    - A refused credential is no longer called transient.
+    - Switching parsers re-chunks the files.
+    - `mcp-offers` reuses a parsed upload for an hour.
+  - Blob errors are narrowed to the service and the network. The retrieval settings read the repository's `.env`.
+    CI audits the `azure` extra and scans the Azure image.
+- **After a second security review** (of those fixes; no blocker):
+  - The evals job's key moved to `evals.providerKeys`. The chart refuses `AZURE_AI_API_KEY` among the API's keys
+    while the API has a workload identity, because the key would silently win over it.
+  - The SDK check works in an image without any Azure package.
+  - Search falls back to Postgres when the index answers short while it is behind.
+  - The parsed-upload cache drops expired entries on every use, and keeps nothing reached through a transient
+    fallback.

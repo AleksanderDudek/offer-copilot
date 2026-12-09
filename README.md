@@ -216,6 +216,23 @@ on every pull request and runs kind when the cluster's contents change. A push t
 a stored key (Workload Identity Federation). The GKE path is checked offline; it has not been applied to a real
 project from this repository.
 
+### On Azure
+
+Four optional adapters keep a client's data in their Azure tenant. Each has its own switch, and Postgres stays the
+system of record:
+
+| Need | Switch | Azure service |
+|---|---|---|
+| Models | `MODEL_PROFILE=azure`, `MODEL_PROVIDERS=azure` | Microsoft Foundry (OpenAI v1 endpoint) |
+| Uploaded offers | `BLOB_STORE=azure` | Blob Storage |
+| Scanned PDFs (OCR) | `DOCUMENT_PARSERS=builtin,azure_document_intelligence` | Document Intelligence |
+| Profile search | `RETRIEVAL_BACKEND=azure_ai_search` | Azure AI Search, synced on every ingest; hits are read back from Postgres |
+
+Without keys they sign in with Microsoft Entra ID (workload identity on AKS). Install the SDKs with
+`uv sync --extra azure`; build the image with `--build-arg EXTRAS=azure`. `deploy/helm/offer-copilot/values-azure.yaml`
+is the AKS overlay. [`docs/azure.md`](docs/azure.md) covers the resources, a role per identity, what stays in the
+tenant, costs, retention and troubleshooting; the decision is ADR 0019.
+
 ## API
 
 OpenAPI: `http://localhost:8000/docs`. Errors are `{"detail": "<one sentence saying what to do>"}`.

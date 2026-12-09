@@ -148,7 +148,7 @@ Each phase: write `specs/NNN-*/` → tests first → implementation → gates �
 - [x] Helm chart (api, mcp-*, redis optional, ConfigMaps, Secret refs, HPA, PDB, probes, NetworkPolicy, Jobs/CronJobs), kind config + `Makefile` (`k8s-up`), Terraform GCP module (GKE Autopilot, Cloud SQL + pgvector, Secret Manager, Artifact Registry); CI: helm lint, terraform validate, tflint/checkov, image push + staging deploy (guarded by secrets). (spec 014; Valkey instead of Redis, staging guarded by repository variables since it needs no secret)
 
 ### P13 — Azure adapters (v3 stage 16)
-- [ ] `azure` provider (Foundry OpenAI v1 endpoint), `AzureAISearchRetriever`, `AzureDocumentIntelligenceParser`, `AzureBlobStore`; shared contract tests (Pg vs Azure with SDK fakes).
+- [x] `azure` provider (Foundry OpenAI v1 endpoint), `AzureAISearchRetriever`, `AzureDocumentIntelligenceParser`, `AzureBlobStore`; shared contract tests (Pg vs Azure with SDK fakes). (spec 015; Entra ID besides keys, `MODEL_PROVIDERS` to keep prompts in the tenant, AKS overlay with Workload Identity and Key Vault, `docs/azure.md`, ADR 0019)
 
 ### P14 — SDLC metrics + presales (v3 stage 17)
 - [ ] `scripts/sdlc_metrics.py` + `docs/reports/sdlc-metrics.md`; `docs/{agentic-sdlc,ai-engineering-standards}.md`; `docs/presales/*`; `docs/blueprints/*`.

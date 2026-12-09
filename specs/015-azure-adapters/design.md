@@ -119,7 +119,9 @@ described per adapter.
 - `name = "azure-document-intelligence"`, `formats = {"pdf", "docx"}`. Sync `DocumentIntelligenceClient` (the
   protocol is sync; the ingest and `mcp-offers` run parsing in a worker thread). `begin_analyze_document(
   "prebuilt-layout", AnalyzeDocumentRequest(bytes_source=data), output_content_format=DocumentContentFormat.MARKDOWN,
-  pages=f"1-{MAX_PDF_PAGES}").result(timeout=…)`: the page range caps what is analysed and billed.
+  pages=f"1-{MAX_PDF_PAGES}").result(timeout=60)`: the page range caps what is analysed and billed. `result()`
+  returns whatever it has when the wait runs out, so `poller.done()` decides a timeout. The client's retry policy is
+  capped at 3 retries (the SDK default of 10 would hold a request for minutes while a fallback is waiting).
 - The layout Markdown carries HTML: `<table>` for tables, `<!-- PageBreak -->`, `<!-- PageHeader="…" -->` and other
   comments, `<figure>`, and `:selected:`/`:unselected:` marks. `_normalise()` turns tables into pipe tables (cells read
   with `selectolax`, written by the DOCX parser's `_table_markdown`), drops comments and marks, unwraps other tags;
@@ -130,7 +132,11 @@ described per adapter.
   left. So `[builtin, azure_document_intelligence]` sends only scans to Azure (cheaper, less data leaves the
   process), and `[azure_document_intelligence, builtin]` uses layout analysis for every PDF and DOCX with pypdf or
   python-docx behind it. Errors shown to users name the file and the next step, never the service's response.
-- `ParserName` gains `azure_document_intelligence`; `DOCUMENT_PARSERS` (comma-separated) overrides `parsers.prefer`.
+- `ParserName` gains `azure_document_intelligence`; `DOCUMENT_PARSERS` (comma-separated, environment or `.env`,
+  `retrieval.config.RetrievalEnv`) overrides `parsers.prefer`. `build_parsers(prefer)` stays cached by the preference
+  and reads `AzureSettings` itself. The start-up check also refuses Entra ID on the regional endpoint.
+- A pass-on is logged at WARNING for a service failure and at INFO for a scan pypdf cannot read, with the parser,
+  the format and the reason (error type and HTTP status) only.
   Entra ID needs the resource's custom-subdomain endpoint; `docs/azure.md` says so.
 
 ### Azure AI Search — `retrieval/azure/search.py`
@@ -214,8 +220,9 @@ configuration is what the profile KB's cache fingerprint hashes.
 - Python: `retrieval.blobs.make_blob_store(kind, local_root, azure) -> BlobStore`; `blob_key_from_uri(uri, scheme) -> str`;
   `BlobUnavailableError`
 - Python: `retrieval.azure.blobs.AzureBlobStore(container_client)`; `.from_settings(azure)`; `aclose()`
-- Python: `retrieval.parsers.TryNextParser(ParseError)`; `build_parsers(prefer, azure=None)`
-- Python: `retrieval.azure.parser.AzureDocumentIntelligenceParser(client, timeout_s)`; `.from_settings(azure)`
+- Python: `retrieval.parsers.TryNextParser(ParseError)` (`reason`, `transient`); `build_parsers(prefer)`; `parsers_for(fmt, parsers)`
+- Python: `retrieval.azure.parser.AzureDocumentIntelligenceParser(client, timeout_s=60)`; `.from_settings(azure)`;
+  `normalise(markdown) -> str`
 - Python: `retrieval.azure.search.AzureSearchIndex(index_client, search_client, name)`: `ensure_index(dimensions)`,
   `sync(pool, embedder) -> SearchSyncReport`
 - Python: `retrieval.azure.search.AzureAISearchRetriever(pool, embedder, client, config, reranker, fallback)`

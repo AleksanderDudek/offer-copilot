@@ -7,6 +7,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from azure.ai.documentintelligence.models import AnalyzeResult, DocumentPage, DocumentParagraph
 from azure.core.exceptions import HttpResponseError, ResourceNotFoundError
 
 
@@ -64,3 +65,82 @@ class FakeContainerClient:
 
     async def close(self) -> None:
         self.closed = True
+
+
+# The layout model's Markdown in its documented shape: HTML tables, page comments, figures and selection marks.
+LAYOUT_MARKDOWN = """# Senior Data Engineer
+
+<!-- PageHeader="Acme Corp &mdash; careers" -->
+
+Spark, Airflow, dbt. Build the pipelines behind our pricing models.
+
+<figure>
+<figcaption>Figure 1: the team</figcaption>
+Our data team at the offsite
+</figure>
+
+<table>
+<tr><th>Skill</th><th>Years</th></tr>
+<tr><td>Python | FastAPI</td><td>8</td></tr>
+<tr><td>R&amp;D</td><td rowspan="2">3</td></tr>
+</table>
+
+:selected: Remote :unselected: Office
+
+<!-- PageFooter="Acme Corp" -->
+<!-- PageNumber="1" -->
+<!-- PageBreak -->
+
+## Benefits
+
+Private healthcare, a training budget.
+"""
+
+
+def _page_count(data: bytes) -> int:
+    if not data.startswith(b"%PDF-"):
+        return 1
+    import io
+
+    from pypdf import PdfReader
+
+    return len(PdfReader(io.BytesIO(data)).pages)
+
+
+@dataclass
+class _Poller:
+    value: AnalyzeResult
+    finished: bool
+
+    def result(self, timeout: float | None = None) -> AnalyzeResult | None:
+        return self.value if self.finished else None  # as LROPoller: whatever it has when the wait runs out
+
+    def done(self) -> bool:
+        return self.finished
+
+
+@dataclass
+class FakeDocumentIntelligenceClient:
+    """``azure.ai.documentintelligence.DocumentIntelligenceClient.begin_analyze_document`` with the SDK's own result
+    model. ``hang`` makes the analysis never finish (a timeout); ``content`` replaces the Markdown."""
+
+    content: str = LAYOUT_MARKDOWN
+    calls: list[dict[str, Any]] = field(default_factory=list)
+    fail_with: Exception | None = None
+    hang: bool = False
+
+    def begin_analyze_document(self, model_id: str, body: Any, **kwargs: Any) -> _Poller:
+        self.calls.append({"model_id": model_id, "body": body, **kwargs})
+        if self.fail_with is not None:
+            raise self.fail_with
+        pages = _page_count(body.bytes_source)
+        result = AnalyzeResult(
+            api_version="2024-11-30",
+            model_id=model_id,
+            string_index_type="textElements",
+            content=self.content,
+            content_format="markdown",
+            pages=[DocumentPage(page_number=n, spans=[]) for n in range(1, pages + 1)],
+            paragraphs=[DocumentParagraph(content="Senior Data Engineer", spans=[], role="title")],
+        )
+        return _Poller(result, finished=not self.hang)

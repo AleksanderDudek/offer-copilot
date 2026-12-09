@@ -27,6 +27,7 @@ import numpy as np
 import yaml
 
 from retrieval.config import get_retrieval_config
+from retrieval.ids import NAMESPACE
 from retrieval.parsers import SUPPORTED_SUFFIXES, ParseError, build_parsers, parse_document
 
 if TYPE_CHECKING:
@@ -35,7 +36,6 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-NAMESPACE = uuid.UUID("6f1d2b1e-9c43-4c1a-9b7e-0ffe1c0c0a11")
 _FRONT = re.compile(r"\A---\s*\n(.*?)\n---\s*\n", re.DOTALL)
 _HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
 MAX_CHARS = 1500

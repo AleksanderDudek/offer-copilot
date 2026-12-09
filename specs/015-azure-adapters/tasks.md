@@ -35,7 +35,7 @@ blocker on `azure` (`sys.meta_path`), since the dev group installs the SDKs.
   naming it, from the API settings and from `mcp-offers`' run), `tests/integration/test_offer_uploads.py` (upload
   through the API with the Azure store on the fake is read back by `parse_document(file_ref=…)`; a failing fake →
   503 and a retryable tool error; the sweep goes on after a failed delete)
-- [ ] **T4** — Document Intelligence: `TryNextParser`, the next-parser dispatch in `parse_document`, pypdf's "no text
+- [x] **T4** — Document Intelligence: `TryNextParser`, the next-parser dispatch in `parse_document`, pypdf's "no text
   layer" as `TryNextParser`, `AzureDocumentIntelligenceParser` with `_normalise`, the name in `ParserName` and
   `build_parsers`, `DOCUMENT_PARSERS` · AC7, AC8, AC9 · tests: `tests/unit/test_parser_contract.py` (built-ins and
   Azure-with-fake over the PDF/DOCX fixtures: non-empty Markdown without HTML tags, names, pages; the request's

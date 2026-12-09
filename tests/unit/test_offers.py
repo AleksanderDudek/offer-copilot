@@ -233,3 +233,47 @@ async def test_dns_rebinding_is_caught_at_connect_time() -> None:
     )
     with pytest.raises(OfferFetchError, match="non-public"):
         await fetch_offer("https://justjoin.it/x", policy())
+
+
+async def test_uploaded_scans_and_profile_scans_use_the_configured_parsers(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: object
+) -> None:
+    """specs/015 AC9: ``DOCUMENT_PARSERS`` decides for mcp-offers' ``parse_document(file_ref)`` and the profile
+    ingest alike; with ``builtin,azure_document_intelligence`` a scan (no text layer) goes to Azure."""
+    from pathlib import Path
+
+    from mcp_servers.offers import server
+    from retrieval import parsers
+    from retrieval.azure.parser import AzureDocumentIntelligenceParser
+    from retrieval.chunking import load_doc
+    from retrieval.config import get_retrieval_config
+    from tests.azure_fakes import FakeDocumentIntelligenceClient
+
+    fake = FakeDocumentIntelligenceClient()
+    monkeypatch.setenv("DOCUMENT_PARSERS", "builtin,azure_document_intelligence")
+    monkeypatch.setattr(
+        AzureDocumentIntelligenceParser,
+        "from_settings",
+        classmethod(lambda cls, s: cls(fake, timeout_s=0.01)),
+    )
+    get_retrieval_config.cache_clear()
+    parsers.build_parsers.cache_clear()
+    scan = make_pdf([[]])
+
+    async def read_upload(file_ref: str) -> tuple[bytes, str]:
+        return scan, "scan.pdf"
+
+    monkeypatch.setattr(server, "read_upload", read_upload)
+    try:
+        parsed = await server.parse_document(file_ref="up_scan")
+        assert (parsed.source, parsed.format) == ("document", "pdf")
+        assert "Spark, Airflow" in parsed.text and "<table>" not in parsed.text
+
+        root = Path(str(tmp_path))
+        (root / "cv-scan.pdf").write_bytes(scan)
+        doc = load_doc(root / "cv-scan.pdf", root)
+        assert doc.metadata["parser"] == "azure-document-intelligence"
+        assert len(fake.calls) == 2
+    finally:
+        get_retrieval_config.cache_clear()
+        parsers.build_parsers.cache_clear()

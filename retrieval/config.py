@@ -1,19 +1,23 @@
-"""Retrieval configuration (``config/retrieval.yaml``, path overridable with ``RETRIEVAL_CONFIG_PATH``)."""
+"""Retrieval configuration (``config/retrieval.yaml``, path overridable with ``RETRIEVAL_CONFIG_PATH``).
+
+A few keys also take an environment override (:class:`RetrievalEnv`), so a deployment (the Helm overlay) switches
+backends without replacing the file. The effective configuration is what the profile KB's cache key hashes."""
 
 from __future__ import annotations
 
 import os
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, Field, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from agentkit.settings import get_agentkit_settings
 
 ChunkStrategy = Literal["markdown_headers", "fixed", "semantic"]
-ParserName = Literal["builtin", "docling"]
+ParserName = Literal["builtin", "docling", "azure_document_intelligence"]
 
 
 class SemanticConfig(BaseModel):
@@ -56,6 +60,15 @@ class RetrievalConfig(BaseModel):
     rerank: RerankConfig = Field(default_factory=RerankConfig)
 
 
+class RetrievalEnv(BaseSettings):
+    """Environment (or ``.env``) overrides of ``retrieval.yaml``."""
+
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", env_ignore_empty=True)
+
+    # parsers.prefer, comma-separated: e.g. builtin,azure_document_intelligence
+    document_parsers: str | None = None
+
+
 def config_path() -> Path:
     raw = os.environ.get("RETRIEVAL_CONFIG_PATH")
     if raw:
@@ -64,11 +77,14 @@ def config_path() -> Path:
     return get_agentkit_settings().root / "config" / "retrieval.yaml"
 
 
-def load_retrieval_config(path: Path | None = None) -> RetrievalConfig:
+def load_retrieval_config(path: Path | None = None, env: RetrievalEnv | None = None) -> RetrievalConfig:
     p = path or config_path()
-    if not p.exists():
-        return RetrievalConfig()
-    return RetrievalConfig.model_validate(yaml.safe_load(p.read_text(encoding="utf-8")) or {})
+    data: dict[str, Any] = (yaml.safe_load(p.read_text(encoding="utf-8")) or {}) if p.exists() else {}
+    env = env or RetrievalEnv()
+    if env.document_parsers:
+        names = [n.strip() for n in env.document_parsers.split(",") if n.strip()]
+        data["parsers"] = {**(data.get("parsers") or {}), "prefer": names}
+    return RetrievalConfig.model_validate(data)
 
 
 @lru_cache(maxsize=1)

@@ -2,7 +2,11 @@
 # Changing `chunking` changes chunk ids: /health then asks for a re-index (POST /admin/rebuild-index), which also
 # rebuilds the knowledge graph whose provenance points at chunks.
 parsers:
-  prefer: [builtin]            # [docling, builtin] after `uv pip install docling` (layout + OCR, ADR 0006)
+  # Tried in this order for each format; a parser that cannot read a file passes it to the next (a scan without a
+  # text layer, a service that is down). [docling, builtin] after `uv pip install docling` (layout + OCR, ADR 0006);
+  # [builtin, azure_document_intelligence] sends only scans to Azure (`uv sync --extra azure`, docs/azure.md).
+  # DOCUMENT_PARSERS (comma-separated) overrides this list.
+  prefer: [builtin]
 chunking:
   strategy: markdown_headers   # markdown_headers | fixed | semantic
   max_chars: 800               # all strategies: upper bound of a chunk (evals/chunking_experiment.py: 800 > 1500)

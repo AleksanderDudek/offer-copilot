@@ -15,7 +15,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
-from retrieval.azure.common import entra_credential_async, has_key, require_sdk
+from retrieval.azure.common import describe, entra_credential_async, has_key, require_sdk
 from retrieval.blobs import (
     BlobNotFoundError,
     BlobUnavailableError,
@@ -29,12 +29,6 @@ if TYPE_CHECKING:
     from retrieval.azure.settings import AzureSettings
 
 log = logging.getLogger(__name__)
-
-
-def describe(exc: BaseException) -> str:
-    """``<ErrorType> (HTTP <status>)``: enough to act on, nothing from the response body."""
-    status = getattr(exc, "status_code", None)
-    return f"{type(exc).__name__} (HTTP {status})" if status else type(exc).__name__
 
 
 class AzureBlobStore:

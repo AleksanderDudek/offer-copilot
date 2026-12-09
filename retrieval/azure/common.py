@@ -21,6 +21,13 @@ SDK_HINT = "install the Azure extra: `uv sync --extra azure` (image: `docker bui
 AuthMode = Literal["key", "entra"]
 
 
+def describe(exc: BaseException) -> str:
+    """``<ErrorType> (HTTP <status>)`` for logs and messages: enough to act on, nothing from the response body
+    (which can echo a blob name, a document's text or a request id)."""
+    status = getattr(exc, "status_code", None)
+    return f"{type(exc).__name__} (HTTP {status})" if status else type(exc).__name__
+
+
 class AzureSdkMissingError(RuntimeError):
     """The ``azure`` extra is not installed."""
 

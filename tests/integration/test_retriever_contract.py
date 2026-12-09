@@ -179,6 +179,22 @@ async def test_an_index_of_unknown_chunks_hands_over_to_postgres(
     assert record.dropped > 0  # type: ignore[attr-defined]
 
 
+@pytest.mark.parametrize("in_step", [False, True], ids=["behind", "in-step"])
+async def test_an_empty_index_hands_over_to_postgres_while_it_is_behind(
+    seeded: AsyncConnectionPool[Any], in_step: bool
+) -> None:
+    """A recreated index whose upload failed answers nothing; while ``kb_state`` says it is behind, Postgres answers
+    instead of leaving the run without evidence. An index in step is trusted, even when it answers short."""
+    if in_step:
+        async with seeded.connection() as conn:
+            await conn.execute("UPDATE kb_state SET search_synced_version = chunks_version")
+    hits = await azure(seeded, FakeSearchClient()).search("mentoring", k=3)
+    if in_step:
+        assert hits == []
+    else:
+        assert hits and all("azure" not in h.ranks for h in hits)
+
+
 async def _ids(index: FakeSearchClient) -> list[dict[str, Any]]:
     call = index.calls[-1]
     results = await index.search(call["search_text"], **{k: v for k, v in call.items() if k != "search_text"})

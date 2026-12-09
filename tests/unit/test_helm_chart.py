@@ -6,6 +6,7 @@ Needs `helm` (Helm 4); skipped without it unless REQUIRE_HELM=1, which CI's char
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -866,6 +867,9 @@ AZURE_KEYS = {
     "AZURE_DOCUMENT_INTELLIGENCE_KEY",
     "AZURE_STORAGE_CONNECTION_STRING",
 }
+# the overlay with the evals job on: its key must also be synced from the vault
+EVAL_KEYS = ["DATABASE_URL", "MCP_AUTH_TOKEN", "API_KEYS", "ADMIN_TOKEN", "AZURE_AI_API_KEY"]
+AZURE_EVALS = ("--set", "evals.enabled=true", "--set-json", f"externalSecrets.keys={json.dumps(EVAL_KEYS)}")
 WI_LABEL = "azure.workload.identity/use"
 CLIENT_ID = "azure.workload.identity/client-id"
 
@@ -879,7 +883,7 @@ def labelled(docs: list[dict[str, Any]]) -> set[str]:
 
 
 def test_workload_identity_labels_only_the_pods_that_call_azure() -> None:
-    docs = render("azure", "--set", "evals.enabled=true")
+    docs = render("azure", *AZURE_EVALS)
     assert labelled(docs) == {"api", "mcp-offers", "mcp-profile-kb"}
     no_search = render("azure", "--set", "azure.search.enabled=false")
     assert labelled(no_search) == {"api", "mcp-offers"}
@@ -964,7 +968,7 @@ def test_the_backend_settings_follow_the_azure_switches() -> None:
 def test_the_evals_job_keeps_local_backends_and_no_identity() -> None:
     """It runs its own database with the MCP servers in its pod: syncing it into the deployment's index would delete
     the real profile's chunks, and without an identity it must not reach the node's through the metadata service."""
-    docs = render("azure", "--set", "evals.enabled=true")
+    docs = render("azure", *AZURE_EVALS)
     job = one(docs, "CronJob", "-evals")
     container = job["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]
     env = env_of(container)
@@ -978,6 +982,7 @@ def test_the_evals_job_keeps_local_backends_and_no_identity() -> None:
     assert env["MODEL_PROVIDERS"] == "azure" and "AZURE_AI_API_KEY" in _secret_keys(container)
     labels = job["spec"]["jobTemplate"]["spec"]["template"]["metadata"]["labels"]
     assert "azure.workload.identity/use" not in labels
+    assert "AZURE_AI_API_KEY" not in _secret_keys(api_container(docs))  # the key is the job's own
 
 
 @pytest.mark.parametrize(
@@ -1006,9 +1011,22 @@ def test_the_evals_job_keeps_local_backends_and_no_identity() -> None:
                 "--set",
                 "evals.enabled=true",
                 "--set-json",
-                "secrets.providerKeys=[]",
+                "evals.providerKeys=[]",
             ),
-            "add AZURE_AI_API_KEY to secrets.providerKeys",
+            "add AZURE_AI_API_KEY to evals.providerKeys",
+        ),
+        (
+            ("-f", str(CHART / "values-azure.yaml"), "--set", "evals.enabled=true"),
+            "add it to externalSecrets.keys",
+        ),
+        (
+            (
+                "-f",
+                str(CHART / "values-azure.yaml"),
+                "--set-json",
+                'secrets.providerKeys=["AZURE_AI_API_KEY"]',
+            ),
+            "would make the API call Foundry with the key instead of its workload identity",
         ),
     ],
 )
@@ -1069,7 +1087,7 @@ def test_secrets_come_from_key_vault_with_workload_identity() -> None:
 def test_no_value_and_no_env_holds_an_azure_key() -> None:
     text = (CHART / "values-azure.yaml").read_text()
     assert not re.search(r"AccountKey=|SharedAccessSignature|sig=|[A-Za-z0-9+/]{40,}={0,2}", text)
-    for doc, spec in pods(render("azure", "--set", "evals.enabled=true")):
+    for doc, spec in pods(render("azure", *AZURE_EVALS)):
         for c in containers(spec):
             for e in c.get("env", []):
                 if e["name"] in AZURE_KEYS or "KEY" in e["name"] or "SECRET" in e["name"]:
@@ -1081,6 +1099,6 @@ def test_the_deployers_role_covers_the_azure_overlay_too() -> None:
     every_gke = render(
         "gke", "--set", "evals.enabled=true", "--set", "networkPolicy.egress.databaseCidr=10.0.0.0/16"
     )
-    azure = render("azure", "--set", "evals.enabled=true")
+    azure = render("azure", *AZURE_EVALS)
     kinds = {(d["apiVersion"], d["kind"]) for d in azure}
     assert kinds <= {(d["apiVersion"], d["kind"]) for d in every_gke} | {("networking.k8s.io/v1", "Ingress")}

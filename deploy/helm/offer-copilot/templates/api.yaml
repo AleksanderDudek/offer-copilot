@@ -2,6 +2,10 @@
 {{- if ne (int .Values.api.replicaCount) 1 }}
 {{- fail "api.replicaCount must be 1 (finding F1, docs/reports/load-test.md): live run events do not fan out across processes and a run has no owner with a heartbeat, so a second API process on the same database could resume another's run" }}
 {{- end }}
+{{- /* With a workload identity the API signs in to Foundry with Entra ID: a key in its env would win silently. */}}
+{{- if and .Values.azure.workloadIdentity.enabled .Values.azure.models.endpoint (has "AZURE_AI_API_KEY" .Values.secrets.providerKeys) }}
+{{- fail "AZURE_AI_API_KEY in secrets.providerKeys would make the API call Foundry with the key instead of its workload identity: list it in evals.providerKeys (the evals job's own keys)" }}
+{{- end }}
 {{- $fullname := include "oc.fullname" . }}
 apiVersion: apps/v1
 kind: Deployment

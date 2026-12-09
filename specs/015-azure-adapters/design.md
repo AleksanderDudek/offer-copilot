@@ -315,6 +315,16 @@ The reviewer and the security reviewer read T1–T9. What changed, each with its
 - **Settings** read the repository's `.env` from any directory; CI audits the `azure` extra and scans an image built
   with it.
 
+A second security review of those fixes found no blocker; what changed after it:
+- The evals job's key is its own (`evals.providerKeys`), must be in `externalSecrets.keys`, and the chart refuses
+  `AZURE_AI_API_KEY` in `secrets.providerKeys` while the API has a workload identity (the key would win over it).
+- The SDK check answers False in an image without any azure package (`find_spec` raised there).
+- Search falls back to Postgres when the index answers short while `kb_state` says it is behind (an index recreated
+  and not refilled answered nothing).
+- The parsed-upload cache drops every expired entry on each use, and keeps no result reached through a transient
+  fallback.
+- The sync takes its lock inside `try`; 403 and 404 from Document Intelligence count as misconfiguration.
+
 ## ADRs
 - `docs/adr/0019-azure-adapters.md`: Postgres as system of record with Azure AI Search as a ranking projection; one
   credential rule (key or Entra ID); SDKs as an optional extra; fail fast on configuration, degrade on run-time

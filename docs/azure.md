@@ -143,8 +143,9 @@ and client ids there. The chart derives every backend switch from the `azure.*` 
   search and the built-in parsers: it never syncs into, or deletes from, the deployment's index or container
   (`test: tests/unit/test_helm_chart.py::test_the_evals_job_keeps_local_backends_and_no_identity`). With an
   `azure.models.endpoint` it must run the `azure` profile (`evals.profile`) with `AZURE_AI_API_KEY` in
-  `secrets.providerKeys` and `externalSecrets.keys`; the chart refuses to render otherwise. The Azure overlay does
-  both.
+  `evals.providerKeys`, the job's own keys, and in `externalSecrets.keys`; the chart refuses to render otherwise.
+  The key never goes to the app pods: with a workload identity, the chart refuses it in `secrets.providerKeys`,
+  because there the API would call Foundry with the key instead of Entra ID.
 - **Not verified against a real tenant here.** The chart renders and validates offline, and `tests/live/` holds one
   real call per adapter (`uv run pytest -m live tests/live/test_azure_live.py`).
 
@@ -205,10 +206,11 @@ How long the Azure stores keep data is also in docs/governance/data-retention.md
 | `/health` shows `knowledge_base.search_index` as `behind` | The last sync failed ("search index not synced" in the logs) | Fix the cause; `POST /admin/rebuild-index` or the next sweep syncs again |
 | "azure ai search failed, postgres answers" in the logs | The search service failed or timed out | Search keeps working on Postgres; check the error type and status in the log line |
 | "search index returned chunks postgres does not have" in the logs | The index is behind or holds another copy's chunks | Postgres answers when too few hits remain; `POST /admin/rebuild-index` syncs it |
+| "search index behind, postgres answers" in the logs | The index answered short while it is behind (recreated and not refilled, a failed upload) | Search keeps working on Postgres (`test: tests/integration/test_retriever_contract.py::test_an_empty_index_hands_over_to_postgres_while_it_is_behind`); the next sync fills it |
 | The sync fails: "index … has other fields: it is not this app's index" | `AZURE_SEARCH_INDEX` names an index another app uses | Set a name of its own; the app never deletes that index |
 | The sync fails: "another sync held the lock" | A sync ran longer than the wait (a large profile, a slow service) | The next ingest or sweep tries again; check the other sync's log line |
 | An upload answers 503 with `Retry-After` | Blob Storage is unreachable | Retry later; the log names the error type and status, never the service's text |
 | "document analysis is unavailable right now" | Document Intelligence failed or timed out | Files with a text layer still parse; paste the text of a scan |
-| "document analysis refused the app's credentials" | A missing role or a wrong key for Document Intelligence | See "Identities and roles"; the warning in the log names the error type and status |
+| "document analysis is not set up for this app" | Document Intelligence answered 401 (a wrong key, no identity), 403 (a missing role, a network rule, the free tier's quota) or 404 (a wrong endpoint) | See "Identities and roles"; the warning in the log names the error type and status |
 | Start-up warns that "AZURE_AI_ENDPOINT is not set" or "must be an https URL on …" | No endpoint, or one that is not an Azure host | Set `https://<resource>.openai.azure.com/openai/v1/` |
 | A pod signs in as someone's `az login`, or as the node's identity | `DefaultAzureCredential` tried every credential | Set `AZURE_TOKEN_CREDENTIALS` to one credential (the chart does, per pod) |

@@ -111,8 +111,12 @@ class EntraUnavailableError(RuntimeError):
 
 
 def entra_sdk_available() -> bool:
-    """Whether azure-identity is installed (the ``azure`` extra), checked without importing it."""
-    return importlib.util.find_spec("azure.identity") is not None
+    """Whether azure-identity is installed (the ``azure`` extra), checked without importing it. Without any azure
+    package there is no ``azure`` namespace either, and ``find_spec`` raises instead of answering None."""
+    try:
+        return importlib.util.find_spec("azure.identity") is not None
+    except ModuleNotFoundError:
+        return False
 
 
 def _import_token_provider() -> Callable[..., Callable[[], str]]:

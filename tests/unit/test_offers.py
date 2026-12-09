@@ -241,6 +241,41 @@ def test_a_parsed_upload_is_reused_for_a_while(monkeypatch: pytest.MonkeyPatch) 
     assert parsed[-2:] == ["scan.pdf", "scan.pdf"]
 
 
+def test_expired_uploads_leave_even_when_no_one_asks_for_them(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The hour is a retention promise (docs/governance/data-retention.md), not only a freshness rule."""
+    from mcp_servers.offers import service
+
+    clock = [1000.0]
+    monkeypatch.setattr(service.time, "monotonic", lambda: clock[0])
+    pdf = make_pdf([["Senior Data Engineer", "Spark, Airflow, dbt. Remote."]])
+    parse_upload(pdf, "first.pdf")
+    clock[0] += service.PARSED_TTL_S + 1
+    parse_upload(pdf, "second.pdf")
+    assert [key[1] for key in service._parsed] == ["second.pdf"]
+
+
+def test_a_result_reached_while_a_parser_was_down_is_not_kept(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With Document Intelligence first and briefly down, the built-in text is used now, and the next run asks
+    Document Intelligence again instead of reusing the fallback's text for an hour."""
+    from mcp_servers.offers import service
+    from retrieval import parsers
+
+    class Down:
+        name = "flaky-ocr"
+        formats = frozenset({"pdf"})
+        calls = 0
+
+        def parse(self, data: bytes, filename: str) -> parsers.ParsedDocument:
+            Down.calls += 1
+            raise parsers.TryNextParser("down", reason="TimeoutError", transient=True)
+
+    monkeypatch.setattr(service, "build_parsers", lambda prefer: (Down(), *parsers.DEFAULT_PARSERS))
+    pdf = make_pdf([["Senior Data Engineer", "Spark, Airflow, dbt. Remote."]])
+    assert "Spark" in parse_upload(pdf, "offer.pdf").text
+    parse_upload(pdf, "offer.pdf")
+    assert Down.calls == 2 and not service._parsed
+
+
 def test_html_sniffing_is_linear_on_hostile_comments() -> None:
     assert looks_like_html(b"<!-- c --><!-- d -->\n<!DOCTYPE html><html></html>", "offer.txt")
     started = time.monotonic()

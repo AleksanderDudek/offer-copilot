@@ -1,12 +1,14 @@
 {{- if .Values.evals.enabled }}
 {{- /* Nightly golden smoke set (specs/014 AC7): its own database, MCP over stdio inside the pod, a spend cap. */}}
 {{- $e := .Values.evals }}
+{{- $keys := concat .Values.secrets.providerKeys ($e.providerKeys | default list) | uniq }}
 {{- /* everything that reaches the shell line is checked first */}}
 {{- if not (regexMatch "^[a-z0-9_-]+$" $e.profile) }}{{ fail "evals.profile must be a profile name" }}{{ end }}
 {{- /* Azure models: MODEL_PROVIDERS=azure refuses other profiles, and this pod has no Azure identity (a key) */}}
 {{- if .Values.azure.models.endpoint }}
 {{- if ne $e.profile "azure" }}{{ fail "evals.profile must be azure with azure.models.endpoint (MODEL_PROVIDERS=azure refuses other providers)" }}{{ end }}
-{{- if not (has "AZURE_AI_API_KEY" .Values.secrets.providerKeys) }}{{ fail "the evals job has no Azure identity: add AZURE_AI_API_KEY to secrets.providerKeys (and its secret) to run it on azure models" }}{{ end }}
+{{- if not (has "AZURE_AI_API_KEY" $keys) }}{{ fail "the evals job has no Azure identity: add AZURE_AI_API_KEY to evals.providerKeys (and its secret) to run it on azure models" }}{{ end }}
+{{- if and .Values.externalSecrets.enabled (not (has "AZURE_AI_API_KEY" .Values.externalSecrets.keys)) }}{{ fail "the evals job reads AZURE_AI_API_KEY from the Secret: add it to externalSecrets.keys (and the vault) so the operator syncs it" }}{{ end }}
 {{- end }}
 {{- /* digits only: float64 also reads "Inf", which would lift the cap */}}
 {{- $capText := toString $e.maxCostUsd }}
@@ -74,7 +76,7 @@ spec:
                     secretKeyRef:
                       name: {{ .Values.secrets.existingSecret }}
                       key: EVAL_DATABASE_URL
-                {{- include "oc.secretEnv" (dict "ctx" . "keys" (list) "optional" .Values.secrets.providerKeys) | trim | nindent 16 }}
+                {{- include "oc.secretEnv" (dict "ctx" . "keys" (list) "optional" $keys) | trim | nindent 16 }}
               resources:
                 {{- toYaml $e.resources | nindent 16 }}
               volumeMounts:

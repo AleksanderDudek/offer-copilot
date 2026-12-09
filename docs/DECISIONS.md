@@ -245,7 +245,7 @@ Newest last. Each entry: what, why.
     and Document Intelligence when it is unreachable raise it, and the next parser in `parsers.prefer` takes the
     file. When every parser fails, the first transient error is raised, so the user reads "try again in a few
     minutes" rather than the last parser's "no text". Only timeouts, network errors, 408, 429 and 5xx are transient;
-    a refused credential is not (retrying will not fix it), but it is logged as a warning like a transient one,
+    a 401, 403 or 404 is not (retrying will not fix it), but it is logged as a warning like a transient one,
     because an operator has to act on it.
 71. **Azure AI Search gets 10 seconds, retries included, then Postgres answers** (`retrieval/azure/search.py`,
     `SEARCH_TIMEOUT_S`, `RETRIES = 2`). The SDK's default of ten retries would hold a matching run for minutes, and
@@ -286,5 +286,7 @@ Newest last. Each entry: what, why.
     change re-chunks PDF and DOCX files once.
 80. **`mcp-offers` reuses a parsed upload for an hour** (`mcp_servers/offers/service.py`, `PARSED_TTL_S`,
     `PARSED_CACHE_SIZE`). Document Intelligence bills per page, and a second run on the same file (a retry, another
-    profile) would pay again. The cache is per process and bounded; failures are not kept, so a transient one is
-    tried again. Redis was not used: the saving is small and the text of an offer would then outlive the process.
+    profile) would pay again. The cache is per process and bounded, and every lookup drops all expired entries, so
+    the hour holds as a retention limit. Neither failures nor results reached because a preferred parser was briefly
+    down are kept: the next run tries again. Redis was not used: the saving is small and the text of an offer would
+    then outlive the process.

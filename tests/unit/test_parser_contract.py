@@ -163,8 +163,10 @@ def test_azure_first_falls_back_to_the_builtins(failure: str, caplog: pytest.Log
 
 
 REFUSALS = {
-    "bad credential": (ClientAuthenticationError("secret-detail"), True, "refused the app's credentials"),
-    "no identity": (CredentialUnavailableError("secret-detail"), True, "refused the app's credentials"),
+    "bad credential": (ClientAuthenticationError("secret-detail"), True, "is not set up for this app"),
+    "no identity": (CredentialUnavailableError("secret-detail"), True, "is not set up for this app"),
+    "no access": (http_error(403), True, "is not set up for this app"),
+    "wrong endpoint": (http_error(404), True, "is not set up for this app"),
     "bad request": (http_error(400), False, "could not read this file"),
     "too large": (http_error(413), False, "could not read this file"),
 }

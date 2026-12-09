@@ -346,3 +346,14 @@ def _settings_with(**values: Any) -> Any:
 
     s = Settings(_env_file=None, **values)  # type: ignore[call-arg]
     return lambda: s
+
+
+def test_the_sdk_check_answers_without_any_azure_package(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An image built without the extra has no ``azure`` namespace: ``find_spec("azure.identity")`` raises there."""
+    import importlib.util
+
+    def no_parent(name: str, package: str | None = None) -> None:
+        raise ModuleNotFoundError(f"No module named {name.split('.')[0]!r}")
+
+    monkeypatch.setattr(importlib.util, "find_spec", no_parent)
+    assert provider_features.entra_sdk_available() is False

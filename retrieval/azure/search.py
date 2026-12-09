@@ -124,9 +124,17 @@ class AzureAISearchRetriever:
         if dropped := len(ranked) - len(hits):
             # a sync that has not run yet, or an index holding another database's chunks (a shared name)
             log.warning("search index returned chunks postgres does not have", extra={"dropped": dropped})
-            if len(hits) < min(k, len(ranked)):  # too few left to answer: Postgres has every current chunk
-                return await self.fallback.search(query, k)
+        if len(hits) < k and (dropped or await self._behind()):
+            # too few to answer from an index out of step (recreated and not refilled yet, a failed upload):
+            # Postgres has every current chunk
+            log.warning("search index behind, postgres answers", extra={"hits": len(hits), "k": k})
+            return await self.fallback.search(query, k)
         return await rerank_hits(self.reranker, query, hits, k)
+
+    async def _behind(self) -> bool:
+        """The last sync did not cover the current chunks (one row read, only when the index answered short)."""
+        state = await self.repo.search_index_state()
+        return state is not None and (state[1] is None or state[1] < state[0])
 
     async def _rank(self, query: str, top: int) -> list[tuple[str, float]]:
         """``(chunk id, score)`` in the service's order: one hybrid request over full text and the vector."""
@@ -347,8 +355,8 @@ class AzureSearchIndex:
         async with (
             pool.connection() as conn
         ):  # a session lock lives on one connection: the sync's queries use it
-            await self._lock(conn)
-            try:
+            try:  # the lock inside: a cancel during its query can leave it granted (unlocking an unheld lock is a no-op)
+                await self._lock(conn)
                 async with asyncio.timeout(self.timeout_s):
                     await self.ensure_index(len(await embedder.embed_query("dimension probe")))
                     version, rows = await ProfileRepository.search_projection(conn, embedder.model_id)

@@ -307,6 +307,8 @@ def parse_document(
             passed.append(exc)
             continue
         parsed.metadata.setdefault("format", fmt)
+        if any(e.transient for e in passed):  # a preferred parser was down: worth reading again later
+            parsed.metadata["after_transient_failure"] = True
         return parsed
     raise next((e for e in passed if e.transient), passed[-1])
 

@@ -92,6 +92,17 @@ def normalise(markdown: str) -> str:
     return clean_text(_TAG_START.sub("&lt;", _TAG.sub("", text)))
 
 
+def _misconfigured(exc: BaseException) -> bool:
+    """The service will refuse every file until someone changes a setting: a refused credential (401, or no
+    identity), access denied by a role, network rule or quota (403), or an endpoint or model that does not exist
+    (404). Logged as a warning, since an operator has to act."""
+    from azure.core.exceptions import ClientAuthenticationError, HttpResponseError
+
+    if isinstance(exc, ClientAuthenticationError):
+        return True
+    return isinstance(exc, HttpResponseError) and exc.status_code in (401, 403, 404)
+
+
 def _transient(exc: BaseException) -> bool:
     """Worth trying again later: a timeout, a network failure, throttling or a server error. A refused credential
     (``ClientAuthenticationError``, ``CredentialUnavailableError`` among them) or a request the service rejects
@@ -143,7 +154,7 @@ class AzureDocumentIntelligenceParser:
 
     def parse(self, data: bytes, filename: str) -> ParsedDocument:
         from azure.ai.documentintelligence.models import AnalyzeDocumentRequest, DocumentContentFormat
-        from azure.core.exceptions import AzureError, ClientAuthenticationError
+        from azure.core.exceptions import AzureError
 
         try:
             poller = self.client.begin_analyze_document(
@@ -161,10 +172,10 @@ class AzureDocumentIntelligenceParser:
                     f"{filename}: document analysis is unavailable right now. Try again in a few minutes, "
                     "or paste the text."
                 )
-            elif isinstance(exc, ClientAuthenticationError):
+            elif _misconfigured(exc):
                 message = (
-                    f"{filename}: document analysis refused the app's credentials. Paste the text, or check "
-                    "the Document Intelligence settings."
+                    f"{filename}: document analysis is not set up for this app (its access, network rules or "
+                    "endpoint). Paste the text, or check the Document Intelligence settings."
                 )
             else:
                 message = f"{filename}: document analysis could not read this file. Paste the text instead."
@@ -172,7 +183,7 @@ class AzureDocumentIntelligenceParser:
                 message,
                 reason=describe(exc),
                 transient=_transient(exc),
-                misconfigured=isinstance(exc, ClientAuthenticationError),
+                misconfigured=_misconfigured(exc),
             ) from exc
         text = normalise(result.content or "")
         if len(text) < MIN_TEXT_CHARS:

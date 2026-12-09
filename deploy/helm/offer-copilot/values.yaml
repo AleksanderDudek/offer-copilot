@@ -201,6 +201,9 @@ evals:
   enabled: false
   schedule: "17 3 * * *"
   profile: cheap
+  # Provider keys only this job gets, on top of secrets.providerKeys: AZURE_AI_API_KEY when the app pods sign in to
+  # Foundry with Entra ID and this job, which has no Azure identity, needs a key.
+  providerKeys: []
   maxCostUsd: 1
   # the cases eval-gate runs (evals/baseline/golden-smoke.json)
   only:

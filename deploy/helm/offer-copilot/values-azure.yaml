@@ -13,13 +13,14 @@ embeddings:
 # Every task on Foundry deployments (config/models.yaml, profile azure)
 modelProfile: azure
 
-# The pods sign in with Microsoft Entra ID. The nightly evals job (evals.enabled, off) has no Azure identity: it calls
-# Foundry with this key, which must then be in the vault and in externalSecrets.keys. Leave it out of both and the
-# pods never see a key.
+# The app pods sign in with Microsoft Entra ID and get no provider key. The nightly evals job (evals.enabled, off) has
+# no Azure identity: it calls Foundry with AZURE_AI_API_KEY, its own key, which must then be in the vault and in
+# externalSecrets.keys too (the chart refuses to render the job otherwise).
 secrets:
-  providerKeys: [AZURE_AI_API_KEY]
+  providerKeys: []
 evals:
   profile: azure
+  providerKeys: [AZURE_AI_API_KEY]
 
 azure:
   workloadIdentity:

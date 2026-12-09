@@ -370,13 +370,19 @@ def clear_parsed_uploads() -> None:
         _parsed.clear()
 
 
+def _expire() -> None:
+    """Drop every entry past its hour, not only the one asked for: an offer's text (a recruiter's contact details
+    among it) must not stay because no one uploaded that file again. Call with the lock held."""
+    now = time.monotonic()
+    for key in [k for k, (at, _) in _parsed.items() if now - at > PARSED_TTL_S]:
+        del _parsed[key]
+
+
 def _cached(key: tuple[str, str, tuple[str, ...]]) -> ParsedOffer | None:
     with _parsed_lock:
+        _expire()
         hit = _parsed.get(key)
         if hit is None:
-            return None
-        if time.monotonic() - hit[0] > PARSED_TTL_S:
-            del _parsed[key]
             return None
         _parsed.move_to_end(key)
         return hit[1].model_copy(deep=True)
@@ -384,6 +390,7 @@ def _cached(key: tuple[str, str, tuple[str, ...]]) -> ParsedOffer | None:
 
 def _remember(key: tuple[str, str, tuple[str, ...]], offer: ParsedOffer) -> None:
     with _parsed_lock:
+        _expire()
         _parsed[key] = (time.monotonic(), offer.model_copy(deep=True))
         _parsed.move_to_end(key)
         while len(_parsed) > PARSED_CACHE_SIZE:
@@ -400,17 +407,20 @@ def parse_upload(data: bytes, filename: str, prefer: tuple[str, ...] = ("builtin
     key = (hashlib.sha256(data).hexdigest(), filename, prefer)
     if (hit := _cached(key)) is not None:
         return hit
-    offer = _parse_document_upload(data, filename, prefer)
-    _remember(key, offer)
+    offer, settled = _parse_document_upload(data, filename, prefer)
+    if (
+        settled
+    ):  # a result reached because a preferred parser was briefly down is not kept: next time it may answer
+        _remember(key, offer)
     return offer
 
 
-def _parse_document_upload(data: bytes, filename: str, prefer: tuple[str, ...]) -> ParsedOffer:
+def _parse_document_upload(data: bytes, filename: str, prefer: tuple[str, ...]) -> tuple[ParsedOffer, bool]:
     doc = parse_file_bytes(data, filename, build_parsers(prefer))
     text, truncated = _truncate(_clean_text(doc.text))
     if not text.strip():
         raise ParseError(f"{filename}: no text found (a scanned PDF needs OCR)")
-    return ParsedOffer(
+    offer = ParsedOffer(
         source="document",
         format=str(doc.metadata.get("format", "text")),
         filename=filename,
@@ -418,3 +428,4 @@ def _parse_document_upload(data: bytes, filename: str, prefer: tuple[str, ...]) 
         text=text,
         truncated=truncated,
     )
+    return offer, not doc.metadata.get("after_transient_failure")

@@ -123,3 +123,13 @@ def test_the_image_leaves_personal_data_out() -> None:
     }
     missing = [p for p in sensitive if p.removeprefix("**/") not in docker]
     assert not missing, f".dockerignore lets these into the image: {missing}"
+
+
+def test_the_runtime_image_does_not_ship_uv() -> None:
+    """uv installs the locked dependencies and is not needed to run: it is mounted for the two `uv sync` steps only,
+    so a flaw in its own code (CVE-2026-115905 in its zip crate, CRITICAL) is not shipped in the image."""
+    dockerfile = (ROOT / "Dockerfile").read_text()
+    assert re.search(r"^FROM ghcr\.io/astral-sh/uv:\d+\.\d+\.\d+ AS uv$", dockerfile, re.M)
+    assert not re.search(r"^COPY\b.*--from=\S*uv\b", dockerfile, re.M), "uv is copied into the image"
+    mounts = re.findall(r"^RUN --mount=from=uv,source=/uv,target=/bin/uv \\$", dockerfile, re.M)
+    assert len(mounts) == len(re.findall(r"^\s*uv sync ", dockerfile, re.M)) == 2

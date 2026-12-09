@@ -1,6 +1,10 @@
 # syntax=docker/dockerfile:1.7
 # One image for the API, the three MCP servers and the bootstrap job (different commands in compose).
 
+# uv installs the locked dependencies and is mounted for those steps only: the image runs without it, so a flaw in
+# uv itself is not shipped (CVE-2026-115905 was one, in its zip crate).
+FROM ghcr.io/astral-sh/uv:0.11.6 AS uv
+
 # The web UI (web/, Next.js static export): built here, served by the API at / (specs/011, ADR 0009).
 FROM node:24-slim AS web
 ENV NEXT_TELEMETRY_DISABLED=1 \
@@ -23,7 +27,6 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     FASTEMBED_CACHE_DIR=/models \
     PATH="/app/.venv/bin:$PATH"
 
-COPY --from=ghcr.io/astral-sh/uv:0.11.6 /uv /uvx /bin/
 WORKDIR /app
 
 # Optional extras of pyproject.toml, comma- or space-separated: `--build-arg EXTRAS=azure` adds the Azure SDKs
@@ -32,11 +35,13 @@ ARG EXTRAS=""
 
 # Dependencies first (cached layer), then the project itself.
 COPY pyproject.toml uv.lock ./
-RUN --mount=type=cache,target=/root/.cache/uv \
+RUN --mount=from=uv,source=/uv,target=/bin/uv \
+    --mount=type=cache,target=/root/.cache/uv \
     extras=""; for e in $(echo "$EXTRAS" | tr ',' ' '); do extras="$extras --extra $e"; done; \
     uv sync --frozen --no-dev --no-install-project $extras
 COPY . .
-RUN --mount=type=cache,target=/root/.cache/uv \
+RUN --mount=from=uv,source=/uv,target=/bin/uv \
+    --mount=type=cache,target=/root/.cache/uv \
     extras=""; for e in $(echo "$EXTRAS" | tr ',' ' '); do extras="$extras --extra $e"; done; \
     uv sync --frozen --no-dev $extras
 

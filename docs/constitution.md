@@ -60,6 +60,8 @@ architektoniczna).
   `uv run python evals/injection_eval.py`, `uv run python evals/gate.py`,
   `uv run python evals/model_matrix.py --task <t> --models <...>`
 - `uv run python scripts/gen_agent_rules.py` (po zmianie tej konstytucji)
+- `uv run python scripts/sdlc_metrics.py [--github] [--from-db] [--write]` (metryki Agentic SDLC →
+  `docs/reports/sdlc-metrics.md`; konwencje commitów: `docs/agentic-sdlc.md`)
 - `uv run uvicorn app.main:app_factory --factory --reload` → http://127.0.0.1:8000
 - `cd web && pnpm dev` (UI z proxy do API), `pnpm test:e2e` (Playwright)
 - `make k8s-up` (kind + Helm), `docker compose up -d`

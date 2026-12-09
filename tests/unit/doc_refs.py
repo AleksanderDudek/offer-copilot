@@ -1,6 +1,7 @@
 """Resolve the references the security, governance and runbook documents write as `` `kind: value` `` (specs/013,
 design.md "References"), so a document that names a test, a piece of code, a config key, a table or an audited action
-fails a unit test when that thing is renamed or removed.
+fails a unit test when that thing is renamed or removed. The SDLC, presales and blueprint documents (specs/016) add
+commands (``cmd:``), routes (``route:``) and directories (``dir:``).
 
 ``resolve(kind, value)`` returns ``None`` when the reference holds and otherwise a sentence saying why not."""
 
@@ -8,7 +9,9 @@ from __future__ import annotations
 
 import ast
 import importlib.util
+import json
 import re
+import shlex
 import subprocess
 from functools import cache
 from pathlib import Path
@@ -20,7 +23,7 @@ from app.config import ROOT, Settings
 from retrieval.azure.settings import AzureSettings
 from retrieval.config import RetrievalEnv
 
-KINDS = ("test", "code", "config", "setting", "table", "result", "audit", "doc")
+KINDS = ("test", "code", "config", "setting", "table", "result", "audit", "doc", "cmd", "route", "dir")
 REF = re.compile(r"`(" + "|".join(KINDS) + r"): ([^`]+)`")
 # a placeholder in a table of the forms, `test: <file>::<test>`: nothing but <names> and path punctuation
 PLACEHOLDER = re.compile(r"<[^<>`]+>")
@@ -36,6 +39,7 @@ SELF = frozenset(
         "tests/unit/test_doc_refs.py",
         "tests/unit/test_governance_docs.py",
         "tests/unit/test_model_card.py",
+        "tests/unit/test_sdlc_docs.py",
     }
 )
 TS_TEST = re.compile(r"\.(test\.tsx?|e2e\.ts)$")
@@ -110,6 +114,9 @@ def resolve(kind: str, value: str, root: Path = ROOT) -> str | None:
         "table": _table,
         "result": _result,
         "audit": _audit,
+        "cmd": _cmd,
+        "route": _route,
+        "dir": _dir,
     }.get(kind)
     if resolver is None:
         return f"unknown reference kind {kind!r}"
@@ -531,3 +538,154 @@ def _doc(value: str, root: Path) -> str | None:
     if isinstance(full, str):
         return full
     return None if full.suffix == ".md" else f"{path} is not a Markdown document"
+
+
+# -- cmd: ------------------------------------------------------------------------------------------------------
+
+UV_TOOLS = frozenset({"pytest", "ruff", "mypy", "uvicorn"})
+PNPM_BUILTINS = frozenset({"install", "i"})
+
+
+def _cmd(value: str, root: Path) -> str | None:
+    """A shell command a document tells the reader to run: each part of an ``&&`` chain must be one this check
+    knows, naming things that exist (specs/016 design.md "References in the documents")."""
+    for part in value.split("&&"):
+        try:
+            words = shlex.split(part)
+        except ValueError as exc:
+            return f"{part.strip()!r} does not parse as a command ({exc})"
+        if words[:1] == ["cd"]:
+            if len(words) != 2 or not (root / words[1]).is_dir():
+                return f"{part.strip()!r}: no such directory"
+            continue
+        if (why := _one_command(words, root)) is not None:
+            return why
+    return None
+
+
+def _one_command(words: list[str], root: Path) -> str | None:
+    if not words:
+        return "an empty command"
+    if words[0] in ("git", "gh"):
+        return None  # the tools' own commands, not the repository's
+    if words[:3] == ["uv", "run", "python"]:
+        return _python(words[3:], root)
+    if words[:2] == ["uv", "run"] and len(words) > 2:
+        return _uv_tool(words[2], words[3:], root)
+    if words[0] == "make":
+        targets = set(re.findall(r"^([\w.-]+):", (root / "Makefile").read_text(encoding="utf-8"), re.M))
+        missing = [w for w in words[1:] if not w.startswith("-") and "=" not in w and w not in targets]
+        return f"the Makefile has no target {', '.join(missing)}" if missing else None
+    if words[:2] == ["docker", "compose"]:
+        return _compose(words[2:], root)
+    if words[0] == "pnpm" and len(words) > 1:
+        scripts = json.loads((root / "web" / "package.json").read_text(encoding="utf-8")).get("scripts", {})
+        name = words[2] if words[1] == "run" and len(words) > 2 else words[1]
+        return None if name in scripts or name in PNPM_BUILTINS else f"web/package.json has no script {name}"
+    return f"{' '.join(words[:3])!r} is not a command the reference check knows"
+
+
+def _python(args: list[str], root: Path) -> str | None:
+    if args[:1] == ["-m"]:
+        module = args[1] if len(args) > 1 else ""
+        return None if module and _importable(module) else f"no module {module!r} to run with -m"
+    if not args:
+        return "uv run python needs a script"
+    full = _file(args[0], root)
+    if isinstance(full, str):
+        return full
+    text = full.read_text(encoding="utf-8")
+    flags = [w.split("=", 1)[0] for w in args[1:] if w.startswith("--")]
+    missing = [f for f in flags if f'"{f}"' not in text and f"'{f}'" not in text]
+    return f"{args[0]} declares no option {', '.join(missing)}" if missing else None
+
+
+def _uv_tool(tool: str, args: list[str], root: Path) -> str | None:
+    if tool not in UV_TOOLS:
+        return f"uv run {tool} is not a tool the reference check knows"
+    if tool == "uvicorn":
+        target = next((a for a in args if not a.startswith("-")), "")
+        module, _, attr = target.partition(":")
+        return (
+            _code(f"{module.replace('.', '/')}.py::{attr}", root)
+            if attr
+            else f"uvicorn needs module:app, got {target!r}"
+        )
+    for arg in args:
+        path = arg.split("::", 1)[0]
+        if not arg.startswith("-") and "/" in path and not (root / path).exists():
+            return f"{path} does not exist"
+    return None
+
+
+def _compose(args: list[str], root: Path) -> str | None:
+    file, profiles, rest = "docker-compose.yml", [], list(args)
+    while rest and rest[0] in ("-f", "--file", "--profile"):
+        if len(rest) < 2:
+            return f"{rest[0]} needs a value"
+        if rest[0] == "--profile":
+            profiles.append(rest[1])
+        else:
+            file = rest[1]
+        rest = rest[2:]
+    full = _file(file, root)
+    if isinstance(full, str):
+        return full
+    if not rest:
+        return "docker compose needs a command (up, down, …)"
+    services = _yaml(full).get("services") or {}
+    known = {p for s in services.values() for p in (s or {}).get("profiles", [])}
+    bad_profiles = [p for p in profiles if p not in known]
+    if bad_profiles:
+        return f"{file} has no profile {', '.join(bad_profiles)}"
+    named = [w for w in rest[1:] if not w.startswith("-")]
+    missing = [s for s in named if s not in services]
+    return f"{file} has no service {', '.join(missing)}" if missing else None
+
+
+# -- route: ----------------------------------------------------------------------------------------------------
+
+METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
+_PARAM = re.compile(r"^(\{[^}]+\}|\[[^\]]+\])$")
+
+
+def _same_path(a: str, b: str) -> bool:
+    """Equal paths, a parameter segment (``{id}``, ``[id]``) matching any parameter in the same position."""
+    sa, sb = a.strip("/").split("/"), b.strip("/").split("/")
+    return len(sa) == len(sb) and all(
+        x == y or (_PARAM.match(x) and _PARAM.match(y)) for x, y in zip(sa, sb, strict=True)
+    )
+
+
+def web_pages(root: Path) -> list[str]:
+    """The UI's pages: ``web/src/app/**/page.tsx``, route groups ``(x)`` left out."""
+    app = root / "web" / "src" / "app"
+    pages = []
+    for page in sorted(app.rglob("page.tsx")):
+        parts = [p for p in page.parent.relative_to(app).parts if not (p.startswith("(") and p.endswith(")"))]
+        pages.append("/" + "/".join(parts))
+    return pages
+
+
+def _route(value: str, root: Path) -> str | None:
+    method, _, path = value.partition(" ") if value.split(" ", 1)[0] in METHODS else ("", "", value)
+    path = path.strip().split("?", 1)[0]
+    if not path.startswith("/"):
+        return "a route is [METHOD] /path"
+    if not method:
+        return None if any(_same_path(path, p) for p in web_pages(root)) else f"no page {path} in web/src/app"
+    api = json.loads((root / "web" / "openapi.json").read_text(encoding="utf-8")).get("paths", {})
+    for known, ops in api.items():
+        if _same_path(path, known) and method.lower() in ops:
+            return None
+    return f"the API (web/openapi.json) has no {method} {path}"
+
+
+# -- dir: ------------------------------------------------------------------------------------------------------
+
+
+def _dir(value: str, root: Path) -> str | None:
+    rel = Path(value)
+    if rel.is_absolute() or ".." in rel.parts:
+        return f"{value} is not a path inside the repository"
+    return None if (root / rel).is_dir() else f"{value} is not a directory"

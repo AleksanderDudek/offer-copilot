@@ -185,15 +185,15 @@ in its own right: any repository with specs folders and commit trailers can use 
 - `cmd: <command>`, one shell command, optionally after `cd web &&`:
   - `uv run python <script.py> [args]`: the script exists and declares every `--flag` given; positional arguments
     are free. `uv run python -m <module> [args]`: the module is importable.
-  - `uv run <pytest|ruff|mypy|uvicorn> …`: the tool is a dev dependency; paths given to it exist.
+  - `uv run <pytest|ruff|mypy|uvicorn> …`: paths given to it exist; uvicorn's `module:app` is defined.
   - `make <target>`: a target of the Makefile.
   - `docker compose [-f <file>] [--profile <p>]… <verb> [flags] [service…]`: the file (default
     `docker-compose.yml`) exists, and each profile and service is in it.
   - `pnpm <script>` (in `web/`): a script of `web/package.json`.
   - `git …` and `gh …`: accepted without a check; they are the tools', not the repository's.
   - Anything else is unresolved.
-- `route: <METHOD> /path`: a route of the FastAPI app, path parameters matched by position (`/runs/{id}` matches
-  `/runs/{run_id}`). `route: /path`: a page of the web UI, `web/src/app/<path>/page.tsx`, ignoring route groups
+- `route: <METHOD> /path`: a path and method of the API's OpenAPI document, `web/openapi.json` (kept current by
+  `scripts/export_openapi.py --check`), path parameters matched by position (`/runs/{id}` matches `/runs/{run_id}`). `route: /path`: a page of the web UI, `web/src/app/<path>/page.tsx`, ignoring route groups
   (`(x)`) and matching `[param]` segments by position.
 - `dir: <path>`: a directory in the repository.
 

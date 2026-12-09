@@ -79,7 +79,7 @@ One task at a time: test first, then code, then tick the box and commit.
     run, runs on either side of the window);
   - `::test_an_unreachable_database_leaves_the_rest` (neither the address nor its password in the report or the
     JSON).
-- [ ] **T5** — conventions and the process documents:
+- [x] **T5** — conventions and the process documents:
   - a review task line in `specs/000-template/tasks.md` asking for the review trailers;
   - the metrics command in `docs/constitution.md`, then `scripts/gen_agent_rules.py`;
   - the `cmd:`, `route:` and `dir:` reference kinds in `tests/unit/doc_refs.py`, and `tests/unit/test_sdlc_docs.py`

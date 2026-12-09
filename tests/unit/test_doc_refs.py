@@ -332,3 +332,70 @@ def test_a_result_must_be_committed(tmp_path: Path) -> None:
     git("add", "evals/results/committed.json")
     assert resolve("result", "evals/results/committed.json", root=tmp_path) is None
     assert "not committed" in (resolve("result", "evals/results/loose.json", root=tmp_path) or "")
+
+
+# ---- specs/016: commands, routes and directories ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("value", "why"),
+    [
+        ("uv run python scripts/sdlc_metrics.py --since 2026-12-01 --write", None),
+        (
+            'uv run python scripts/new_spec.py "Feature title" --section 13',
+            None,
+        ),  # positional arguments are free
+        ("uv run python scripts/sdlc_metrics.py --no-such-flag", "declares no option --no-such-flag"),
+        ("uv run python scripts/no_such_script.py", "does not exist"),
+        ("uv run python -m evals.gate", None),
+        ("uv run python -m no_such_module", "no module"),
+        ("uv run pytest tests/unit/test_sdlc_git.py -q", None),
+        ("uv run pytest tests/unit/test_nothing_here.py", "does not exist"),
+        ("uv run uvicorn app.main:app_factory --factory --reload", None),
+        ("uv run ruff check . && uv run ruff format --check .", None),
+        ("make k8s-up", None),
+        ("make no-such-target", "has no target no-such-target"),
+        ("docker compose up -d", None),
+        ("docker compose up -d postgres api", None),
+        ("docker compose --profile local up -d ollama", None),
+        ("docker compose -f deploy/observability/langfuse.compose.yml up -d", None),
+        ("docker compose up -d no-such-service", "has no service no-such-service"),
+        ("docker compose --profile no-such-profile up -d", "has no profile no-such-profile"),
+        ("cd web && pnpm dev", None),
+        ("cd web && pnpm test:e2e", None),
+        ("pnpm no-such-script", "has no script no-such-script"),
+        ("git log --oneline -5", None),
+        ("rm -rf /", "is not a command the reference check knows"),
+    ],
+    ids=lambda v: v if isinstance(v, str) and len(v) < 40 else None,
+)
+def test_command_references(value: str, why: str | None) -> None:
+    result = resolve("cmd", value)
+    assert result is None if why is None else (result is not None and why in result), result
+
+
+@pytest.mark.parametrize(
+    ("value", "why"),
+    [
+        ("GET /metrics/summary", None),
+        ("GET /runs/{id}", None),  # a parameter matches the API's {run_id} in the same position
+        ("POST /runs/{run_id}/resume", None),
+        ("DELETE /runs/{run_id}/events", "has no DELETE /runs/{run_id}/events"),
+        ("GET /no/such/route", "has no GET /no/such/route"),
+        ("/", None),
+        ("/run?id=abc", None),  # a query string is not part of the page
+        ("/dashboard", None),
+        ("/no-such-page", "no page /no-such-page"),
+        ("runs", "a route is [METHOD] /path"),
+    ],
+)
+def test_route_references(value: str, why: str | None) -> None:
+    result = resolve("route", value)
+    assert result is None if why is None else (result is not None and why in result), result
+
+
+def test_dir_references() -> None:
+    assert resolve("dir", "agentkit/sdlc") is None
+    assert resolve("dir", ".claude/skills") is None
+    assert resolve("dir", "README.md") == "README.md is not a directory"
+    assert resolve("dir", "../outside") == "../outside is not a path inside the repository"

@@ -40,8 +40,24 @@ dependencies = [
     "uvicorn[standard]~=0.55.0",
 ]
 
+[project.optional-dependencies]
+# Azure adapters (specs/015, docs/azure.md): `uv sync --extra azure`, `docker build --build-arg EXTRAS=azure`.
+# aiohttp is azure-core's async transport. The dev group repeats these, so CI tests and type-checks the adapters.
+azure = [
+    "aiohttp~=3.14.5",
+    "azure-ai-documentintelligence~=1.0.2",
+    "azure-identity~=1.27.1",
+    "azure-search-documents~=12.1.0",
+    "azure-storage-blob~=12.31.1",
+]
+
 [dependency-groups]
 dev = [
+    "aiohttp~=3.14.5",
+    "azure-ai-documentintelligence~=1.0.2",
+    "azure-identity~=1.27.1",
+    "azure-search-documents~=12.1.0",
+    "azure-storage-blob~=12.31.1",
     "mypy~=2.4.1",
     "pytest~=9.2.0",
     "pytest-asyncio~=1.5.0",

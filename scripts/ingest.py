@@ -9,6 +9,7 @@ from agentkit.llm.embeddings import get_embedder
 from agentkit.tracing import setup_logging
 from app.config import get_settings
 from app.db import apply_migrations, create_pool
+from retrieval.backends import BackendConfigError, validate_backends
 from retrieval.ingest import ingest_profile
 
 
@@ -19,6 +20,10 @@ async def main() -> None:
     args = parser.parse_args()
     settings = get_settings()
     setup_logging(settings.log_level, as_json=False)
+    try:
+        validate_backends(("parsers", "search"))
+    except BackendConfigError as exc:
+        raise SystemExit(str(exc)) from exc
     await apply_migrations(settings.database_url)
     pool = await create_pool(settings.database_url, max_size=2)
     try:

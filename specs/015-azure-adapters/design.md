@@ -203,10 +203,11 @@ configuration is what the profile KB's cache fingerprint hashes.
   `BLOB_STORE=azure` the uploads directory on that volume is unused.
 
 ## Interfaces
-- Python: `retrieval.backends.validate_backends(app_blob_store: str, cfg: RetrievalConfig, azure: AzureSettings) -> list[str]`
-  (the auth mode per backend, for the start-up log) — raises `BackendConfigError`
-- Python: `retrieval.azure.common.require_sdk(feature: str) -> None`;
-  `credential_for(key: SecretStr | None, *, aio: bool) -> AzureKeyCredential | TokenCredential | AsyncTokenCredential`
+- Python: `retrieval.backends.validate_backends(needs, *, blob_store, azure=None) -> dict[str, str]` (the backend and
+  auth mode per need, for the start-up log) — raises `BackendConfigError`
+- Python: `retrieval.azure.common.require_sdk(feature: str, module: str) -> None`;
+  `credential_for(key) -> AzureKeyCredential | TokenCredential` (sync clients),
+  `credential_for_async(key) -> AzureKeyCredential | AsyncTokenCredential` (aio clients)
 - Python: `retrieval.blobs.make_blob_store(kind, local_root, azure) -> BlobStore`; `blob_key_from_uri(uri, scheme) -> str`;
   `BlobUnavailableError`
 - Python: `retrieval.azure.blobs.AzureBlobStore(container_client)`; `.from_settings(azure)`; `aclose()`

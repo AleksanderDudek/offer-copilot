@@ -49,6 +49,7 @@ from app.services.retention import RetentionService
 from app.services.runs import RunManager
 from app.services.uploads import UploadService
 from app.slo import validate_all as validate_slo_configs
+from retrieval.backends import ALL_BACKENDS, validate_backends
 from retrieval.blobs import LocalBlobStore
 
 log = logging.getLogger(__name__)
@@ -80,9 +81,13 @@ def create_app(settings: Settings | None = None, overrides: Overrides | None = N
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        # a selected Azure backend without its SDK or settings stops the app here, not at the first upload
+        # (first: nothing global is set up yet when it does)
+        backends = validate_backends(ALL_BACKENDS, blob_store=settings.blob_store)
         setup_logging(settings.log_level, settings.log_json)
         tracing = configure_tracing(overrides.tracing, exporter=overrides.span_exporter)
         validate_slo_configs()  # config/slo.yaml, alerts.yaml, cost_model.yaml: a mistake stops the app here
+        log.info("backends", extra={"backends": backends})
         warnings = assert_valid(get_models_config(), profile=resolve_profile(None))
         for w in warnings:
             log.warning("model config", extra=safe_extra(w.as_dict()))

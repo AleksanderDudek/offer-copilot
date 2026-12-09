@@ -59,7 +59,9 @@ class Settings(BaseSettings):
     profile_dir: Path = ROOT / "data" / "profile"
     profile_example_dir: Path = ROOT / "data" / "profile.example"
     taxonomy_path: Path = ROOT / "data" / "taxonomy" / "skills.yaml"
-    # Uploaded files (offers, profile documents): local blob store root; Azure Blob arrives with stage 16.
+    # Uploaded offers: BLOB_STORE=local keeps them under uploads_dir; azure puts them in a Blob Storage container
+    # (AZURE_STORAGE_*, retrieval/azure/settings.py, docs/azure.md). Profile documents stay in the profile folder.
+    blob_store: Literal["local", "azure"] = "local"
     uploads_dir: Path = ROOT / "data" / "uploads"
     # The web UI (specs/011): the static export of web/ (`pnpm build`). Served at `/` when it holds an index.html;
     # otherwise `/` serves the bundled single-page UI (app/api/static).

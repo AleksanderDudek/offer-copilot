@@ -5,7 +5,7 @@ tick the box and commit. Azure SDK fakes live in `tests/azure_fakes.py`: they im
 make, use the SDKs' own model classes, and return the documented response shapes. "Extra absent" is an import
 blocker on `azure` (`sys.meta_path`), since the dev group installs the SDKs.
 
-- [ ] **T1** — the `azure` extra (and the same packages in the dev group), `retrieval/azure/{__init__,settings,common}.py`
+- [x] **T1** — the `azure` extra (and the same packages in the dev group), `retrieval/azure/{__init__,settings,common}.py`
   (`AzureSettings` from env and `.env`, `require_sdk`, `credential_for(key, aio=…)`), `retrieval/backends.py`
   (`validate_backends`, `BackendConfigError`) called from the API lifespan, `mcp_servers.common.run()` and
   `scripts/ingest.py`, the `azure` loggers at WARNING, the repo-wide import rule · AC15, AC16 (credentials) ·

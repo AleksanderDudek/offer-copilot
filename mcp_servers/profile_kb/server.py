@@ -108,4 +108,4 @@ async def kb_stats() -> dict[str, object]:
 
 
 if __name__ == "__main__":
-    run(mcp, default_port=8102)
+    run(mcp, default_port=8102, backends=("search",))

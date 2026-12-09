@@ -8,7 +8,7 @@ import hmac
 import inspect
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from contextvars import ContextVar
 from typing import Any, ParamSpec, TypeVar
 
@@ -28,6 +28,7 @@ from agentkit.tracing import (
     span,
 )
 from app.config import get_settings
+from retrieval.backends import Backend, BackendConfigError, validate_backends
 
 P = ParamSpec("P")
 R = TypeVar("R")
@@ -199,8 +200,11 @@ def http_app(server: FastMCP[Any], token: str | None) -> Any:
     return BearerAuth(app, token) if token else app
 
 
-def run(server: FastMCP[Any], default_port: int) -> None:
-    """``python -m mcp_servers.<name>.server [--transport stdio|http] [--host H] [--port N]``."""
+def run(server: FastMCP[Any], default_port: int, backends: Iterable[Backend] = ()) -> None:
+    """``python -m mcp_servers.<name>.server [--transport stdio|http] [--host H] [--port N]``.
+
+    ``backends``: the storage, parsing and search backends this server uses, checked before it serves (it opens
+    them on the first tool call, too late to report a missing setting)."""
     settings = get_settings()
     parser = argparse.ArgumentParser(description=f"MCP server: {server.name}")
     parser.add_argument("--transport", choices=["stdio", "http"], default="stdio")
@@ -211,7 +215,13 @@ def run(server: FastMCP[Any], default_port: int) -> None:
     server.settings.port = args.port
     if args.host not in LOOPBACK:
         server.settings.transport_security = transport_security(settings.mcp_allowed_hosts)
+    try:
+        modes = validate_backends(backends, blob_store=settings.blob_store)
+    except BackendConfigError as exc:
+        raise SystemExit(f"mcp-{server.name}: {exc}") from exc
     setup_logging(settings.log_level, settings.log_json)
+    if modes:
+        log.info("backends", extra={"server": server.name, "backends": modes})
     configure_tracing(TracingConfig.from_env(service_name=f"mcp-{server.name}"))
     try:
         if args.transport == "stdio":

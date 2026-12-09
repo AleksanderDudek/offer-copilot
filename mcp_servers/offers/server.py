@@ -184,4 +184,4 @@ def parse_offer(html: str, url: str | None = None) -> ParsedOffer:
 
 
 if __name__ == "__main__":
-    run(mcp, default_port=8101)
+    run(mcp, default_port=8101, backends=("blob_store", "parsers"))

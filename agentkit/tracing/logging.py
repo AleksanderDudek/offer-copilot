@@ -95,5 +95,6 @@ def setup_logging(level: str = "INFO", as_json: bool = True) -> None:
         own = logging.getLogger(name)
         own.handlers.clear()
         own.propagate = True
-    for noisy in ("httpx", "httpcore", "mcp", "anthropic", "openai", "urllib3"):
+    # azure: the SDK's HTTP policy logs request URLs at INFO, and a blob URL holds the uploaded file's name
+    for noisy in ("httpx", "httpcore", "mcp", "anthropic", "openai", "urllib3", "azure"):
         logging.getLogger(noisy).setLevel(logging.WARNING)

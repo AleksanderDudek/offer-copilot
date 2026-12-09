@@ -46,6 +46,9 @@ FORBIDDEN = (
     "langchain_google_genai",
     "langchain_ollama",
     "ollama",
+    # cloud SDKs: Azure services are reached through mcp-profile-kb, mcp-offers or agentkit.llm, never by a node
+    "azure",
+    "retrieval.azure",
     "app.db",
     "app.services",
     "mcp_servers",
@@ -122,6 +125,39 @@ def graph_modules() -> list[str]:
         ".".join(p.relative_to(ROOT).with_suffix("").parts).removesuffix(".__init__")
         for p in (ROOT / "app" / "graph").rglob("*.py")
     )
+
+
+def project_modules() -> list[str]:
+    return sorted(
+        ".".join(p.relative_to(ROOT).with_suffix("").parts).removesuffix(".__init__")
+        for package in (*PROJECT, "scripts", "evals")
+        for p in (ROOT / package).rglob("*.py")
+        if "results" not in p.parts
+    )
+
+
+# The only modules that may import an Azure SDK (specs/015 AC15): the adapters, and the Entra ID token provider of
+# the model layer (inside a function, so agentkit loads no Azure module unless an Azure model is built).
+AZURE_IMPORTERS = ("retrieval.azure", "agentkit.llm.provider_features")
+
+
+def test_azure_sdks_are_imported_only_by_the_adapters() -> None:
+    offenders = [
+        f"{m} imports {i}"
+        for m in project_modules()
+        if not _within(m, AZURE_IMPORTERS)
+        for i in sorted(imports_of(m))
+        if _within(i, ("azure",))
+    ]
+    assert not offenders, offenders
+
+
+def test_provider_features_imports_azure_only_inside_a_function() -> None:
+    tree = ast.parse((ROOT / "agentkit" / "llm" / "provider_features.py").read_text(encoding="utf-8"))
+    top = [n for n in tree.body if isinstance(n, ast.Import | ast.ImportFrom)]
+    names = [a.name for n in top if isinstance(n, ast.Import) for a in n.names]
+    names += [n.module or "" for n in top if isinstance(n, ast.ImportFrom)]
+    assert not [n for n in names if _within(n, ("azure",))]
 
 
 def test_graph_nodes_reach_data_and_network_only_through_mcp() -> None:

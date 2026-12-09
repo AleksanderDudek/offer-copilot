@@ -31,6 +31,9 @@ HELM_ARGS ?=
 DOCKER_BUILD_ARGS ?=
 CONTEXT := kind-$(CLUSTER)
 SCHEMAS := deploy/helm/schemas/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json
+# helm-check switches the evals job on for every overlay. values-azure.yaml leaves the job's key out of the vault sync
+# (the job is off there) and the chart refuses the job without it, so the check syncs these keys for that overlay.
+AZURE_EVALS_KEYS := ["DATABASE_URL","MCP_AUTH_TOKEN","API_KEYS","ADMIN_TOKEN","AZURE_AI_API_KEY"]
 TF_DIR := deploy/terraform/gcp
 
 .PHONY: k8s-up k8s-smoke k8s-down helm-check tf-check image-preload-check
@@ -64,9 +67,11 @@ helm-check:
 	uv run python scripts/sync_chart_config.py --check
 	$(STRICT) for values in "" values-kind.yaml values-gke.yaml values-azure.yaml; do \
 	  args=(); if [ -n "$$values" ]; then args=(-f "$(CHART)/$$values"); fi; \
+	  evals=(--set evals.enabled=true); \
+	  if [ "$$values" = values-azure.yaml ]; then evals+=(--set-json 'externalSecrets.keys=$(AZURE_EVALS_KEYS)'); fi; \
 	  echo "== $${values:-values.yaml}"; \
 	  helm lint --strict '$(CHART)' $${args[@]+"$${args[@]}"}; \
-	  helm template '$(RELEASE)' '$(CHART)' $${args[@]+"$${args[@]}"} --set evals.enabled=true \
+	  helm template '$(RELEASE)' '$(CHART)' $${args[@]+"$${args[@]}"} "$${evals[@]}" \
 	    | kubeconform -strict -summary -kubernetes-version '$(K8S_VERSION)' \
 	        -schema-location default -schema-location '$(SCHEMAS)' -; \
 	done

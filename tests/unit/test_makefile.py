@@ -11,6 +11,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 MAKEFILE = (ROOT / "Makefile").read_text()
@@ -263,6 +264,19 @@ def test_helm_check_renders_every_values_overlay() -> None:
     overlays = sorted(p.name for p in (ROOT / "deploy" / "helm" / "offer-copilot").glob("values-*.yaml"))
     assert "values-azure.yaml" in overlays
     assert sorted(loop.group(1).split()) == overlays
+
+
+def test_helm_check_syncs_the_evals_key_for_the_azure_overlay() -> None:
+    """helm-check switches the evals job on for every overlay. The AKS overlay leaves the job's key out of the vault
+    sync (the job is off there) and the chart refuses the job without it, so the check adds the key, as the chart
+    tests do (test_helm_chart.AZURE_EVALS)."""
+    keys = re.search(r"^AZURE_EVALS_KEYS := (\[.+\])$", MAKEFILE, re.M)
+    assert keys, "the Makefile names the keys the Azure overlay syncs with the evals job on"
+    check = recipe("helm-check")
+    assert 'if [ "$$values" = values-azure.yaml ]' in check
+    assert "--set-json 'externalSecrets.keys=$(AZURE_EVALS_KEYS)'" in check
+    overlay = yaml.safe_load((ROOT / "deploy" / "helm" / "offer-copilot" / "values-azure.yaml").read_text())
+    assert json.loads(keys.group(1)) == [*overlay["externalSecrets"]["keys"], "AZURE_AI_API_KEY"]
 
 
 def test_the_image_installs_optional_extras_only_when_asked() -> None:

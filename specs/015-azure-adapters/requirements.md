@@ -124,10 +124,11 @@ simulated with an import blocker.
   annotation (`mcp-profile-kb` gets its own service account), the backend settings follow chart values, the profile
   KB may open HTTPS egress, the Secret comes from Azure Key Vault through the External Secrets Operator with workload
   identity, and no value holds an Azure key; the default values render as before.
-- **AC19 (live, optional)** — Given every Azure variable set, when `pytest -m live tests/live/test_azure_live.py`
-  runs, then each adapter is called once against real resources (a structured model call, a blob round trip, a
-  layout analysis, an index sync and a search) and its test resources are removed; otherwise the tests are skipped.
-  Not run in CI.
+- **AC19 (live, optional)** — Given an adapter's Azure variables set, when `pytest -m live
+  tests/live/test_azure_live.py` runs, then that adapter is called once against real resources (a structured model
+  call, a blob round trip, a layout analysis, an index sync and a search) and its test resources are removed (the
+  blob deleted, an index named for the run dropped; the index of `AZURE_SEARCH_INDEX` is never touched); an adapter
+  whose variables are missing has its test skipped. Not run in CI.
 - **AC20 (documentation)** — Given `docs/azure.md`, ADR 0019 and `docs/governance/data-retention.md`, when the
   documentation tests run, then every setting and path they name exists, and they cover the resources, the RBAC role
   per identity, the data flow (what stays in the tenant and what does not), costs and limits, and the retention of

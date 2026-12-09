@@ -73,8 +73,8 @@ blocker on `azure` (`sys.meta_path`), since the dev group installs the SDKs.
   before), `tests/unit/test_makefile.py` (helm-check includes the overlay; the Dockerfile installs `--extra` from
   `EXTRAS`, empty by default; compose passes `EXTRAS`), `tests/unit/test_settings.py` (every `AzureSettings` field
   and `BLOB_STORE`, `MODEL_PROVIDERS`, `RETRIEVAL_BACKEND`, `DOCUMENT_PARSERS` appear in `.env.example`)
-- [ ] **T8** — live tests: `tests/live/test_azure_live.py` · AC19 · skipped unless every Azure variable is set; one
-  call per adapter; the test blob deleted and the test index dropped
+- [x] **T8** — live tests: `tests/live/test_azure_live.py` · AC19 · each test skipped unless its adapter's variables
+  are set; one call per adapter; the test blob deleted and the test index (named for the run) dropped at teardown
 - [ ] **T9** — documentation: `docs/azure.md` (resources, RBAC role per identity, settings, data flow and what leaves
   the tenant, costs and limits, Blob lifecycle and soft-delete, troubleshooting), ADR 0019,
   `docs/governance/data-retention.md` (Azure stores), `docs/deploy.md` (Workload Identity token note),

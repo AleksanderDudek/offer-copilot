@@ -192,6 +192,51 @@ def test_presales_docs_reference_what_exists(path: str) -> None:
     assert malformed(doc) == []
 
 
+BLUEPRINT_SECTIONS = ["Problem", "Shape", "In this repository", "Reuse", "Tests", "Pitfalls"]
+BLUEPRINTS = sorted(
+    p.relative_to(ROOT).as_posix()
+    for p in (ROOT / "docs" / "blueprints").glob("*.md")
+    if p.name != "README.md"
+)
+LINK = re.compile(r"\]\(([^)#\s]+\.md)\)")
+
+
+def decision_numbers() -> set[int]:
+    return {int(n) for n in re.findall(r"^(\d+)\. ", text("docs/DECISIONS.md"), re.M)}
+
+
+def test_the_blueprint_index_links_every_blueprint() -> None:
+    index = text("docs/blueprints/README.md")
+    assert len(BLUEPRINTS) >= 4
+    assert set(LINK.findall(index)) == {Path(p).name for p in BLUEPRINTS}
+    assert unresolved(index) == []
+    assert malformed(index) == []
+
+
+@pytest.mark.parametrize("path", BLUEPRINTS)
+def test_every_blueprint_has_its_sections(path: str) -> None:
+    doc = text(path)
+    assert headings(doc) == BLUEPRINT_SECTIONS
+    pitfalls = [line for line in section(doc, "Pitfalls").splitlines() if line.startswith("- ")]
+    assert len(pitfalls) >= 3
+    known = decision_numbers()
+    for pitfall in pitfalls:
+        cited = {int(n) for n in re.findall(r"\(DECISIONS (\d+)\)", pitfall)}
+        assert cited, f"a pitfall names the decision it comes from: {pitfall[:60]}"
+        assert cited <= known, f"no such entry in docs/DECISIONS.md: {sorted(cited - known)}"
+
+
+@pytest.mark.parametrize("path", BLUEPRINTS)
+def test_blueprints_reference_what_exists(path: str) -> None:
+    doc = text(path)
+    kinds = {kind for kind, _ in refs(doc)}
+    assert kinds >= {"code", "test", "doc"}
+    assert refs(section(doc, "In this repository")), "the blueprint points at its implementation"
+    assert {kind for kind, _ in refs(section(doc, "Tests"))} == {"test"}
+    assert unresolved(doc) == []
+    assert malformed(doc) == []
+
+
 def test_the_template_asks_for_review_trailers() -> None:
     tasks = text("specs/000-template/tasks.md")
     review = [

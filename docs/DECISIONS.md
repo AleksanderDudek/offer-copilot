@@ -290,3 +290,19 @@ Newest last. Each entry: what, why.
     the hour holds as a retention limit. Neither failures nor results reached because a preferred parser was briefly
     down are kept: the next run tries again. Redis was not used: the saving is small and the text of an offer would
     then outlive the process.
+81. **Review findings are counted from commit trailers, and only from the last paragraph** (`agentkit/sdlc/git.py`,
+    specs/016). `Review-Accepted: N` and `Review-Rejected: N` sit in the block with `Co-Authored-By`, as git's own
+    trailer rule has it: a line of the same shape in the body is prose, not a count. A review-fix commit is one
+    whose subject is a `fix:` naming `spec NNN` and the word `review`; one without trailers is reported as "not
+    recorded", never as zero findings, so the report cannot claim a clean review that nobody wrote down. Commits
+    before the convention stay "not recorded": history is not rewritten to add them.
+82. **A spec is done at the first commit of the last run of fully ticked `tasks.md` versions** (`agentkit/sdlc/specs.py`,
+    `_done_at`). The commit that sets the status to `implemented` often comes days later, with the wrap-up of a
+    stage; ending lead time there would measure the paperwork. A spec whose tasks are unticked again (a task added
+    after review) starts a new run, so the done commit moves with it. Specs are read from `HEAD`, not the working
+    tree, so the report does not change with uncommitted edits.
+83. **LLM cost is grouped by the run's model profile, and a run without one is not estimated** (`scripts/sdlc_metrics.py`,
+    `PROFILES_SQL`). A run started before profiles were recorded has `model_profile` NULL: it is shown as "server
+    default (not recorded)" with its measured cost and no estimate, because the default may have changed since.
+    Runs with per-task overrides get rows of their own and no estimate either: the profile's estimate prices the
+    profile's models, not the override's. Only finished runs count (`scripts/cost_model.py`, `FINISHED_STATUSES`).

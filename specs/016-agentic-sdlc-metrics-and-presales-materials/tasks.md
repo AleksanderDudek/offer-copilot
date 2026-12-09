@@ -108,7 +108,7 @@ One task at a time: test first, then code, then tick the box and commit.
   - `::test_the_demo_has_seven_steps_in_ten_to_twelve_minutes` (each step with Show, Say, the command or page, and a
     fallback);
   - `::test_presales_docs_reference_what_exists`.
-- [ ] **T7** — blueprints: `docs/blueprints/README.md` and the four blueprints. Covers AC10. Tests:
+- [x] **T7** — blueprints: `docs/blueprints/README.md` and the four blueprints. Covers AC10. Tests:
   - `tests/unit/test_sdlc_docs.py::test_the_blueprint_index_links_every_blueprint`;
   - `::test_every_blueprint_has_its_sections`;
   - `::test_blueprints_reference_what_exists`.

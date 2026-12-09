@@ -535,3 +535,52 @@ Stages follow `docs/spec.md` §12. Decisions that go beyond the spec are in `doc
     text. The process log gets tool arguments by size only; uvicorn's loggers go through the same JSON formatter; a
     model fallback's error is cut to 300 characters; Redis rate-limit counters expire a second after their minute.
     The reference check no longer lets a placeholder hide a reference or a comment stand for a TypeScript name.
+
+## v3 · stage 15 — Helm, kind, Terraform, deploy to staging (`specs/014-kubernetes-and-terraform`, ADR 0018)
+- **Probes and transport:** `GET /readyz` (no key; 200 when the database answers within `READYZ_TIMEOUT_S`, the
+  image's `HEALTHCHECK` uses it). The MCP servers run stateless over streamable HTTP and the API opens a connection
+  per call, so MCP replicas scale and roll without breaking a run.
+- **Helm chart** (`deploy/helm/offer-copilot`):
+  - The API is a singleton (finding F1: the chart refuses a second replica) and rolls out with `Recreate`.
+  - The MCP servers each get an HPA (2–4) and a PDB; Valkey keeps nothing on disk; Postgres runs on kind only.
+  - Pods run non-root on read-only roots with all capabilities dropped; images are pinned by digest.
+  - Ingress is denied by default, with an allow rule per path the app uses. Secrets come only from an existing
+    Secret or External Secrets (Secret Manager through Workload Identity).
+  - `config/*.yaml` is synced into the chart; a config change rolls the pods.
+  - The API's init container runs the migrations, a post-install/upgrade hook re-indexes the profile through the
+    API, and an optional nightly CronJob runs the golden smoke set on its own database with a spend cap.
+  - The GKE Ingress has a managed certificate and a one-hour backend timeout for streams.
+  - Custom resources are validated against vendored schemas (`deploy/helm/schemas/`).
+- **kind:** `make k8s-up` creates the cluster, builds and loads the image (tagged by content), and generates the
+  Secret into git-ignored files, never printed. It then installs the chart and runs the smoke test: health, MCP,
+  knowledge base, and the network policy actually dropping a stray pod's connection.
+- **Terraform** (`deploy/terraform/gcp`):
+  - GKE Autopilot with private nodes, its control plane reached through the DNS endpoint.
+  - Cloud SQL Postgres 16 with a private IP, TLS, PITR and pgaudit.
+  - Secret Manager secrets without values, Artifact Registry with immutable tags, and two private buckets.
+  - Cloud Armor and a TLS policy, and Data Access audit logs.
+  - A Google identity per workload, and GitHub Workload Identity Federation for the deployer.
+  - `terraform test` plans it against mock providers. checkov and trivy scan it, and every skip carries a reason.
+- **Deploy workflow** (`.github/workflows/deploy.yml`): chart, Terraform and policy-scan jobs on every pull request
+  and push; kind on pull requests that change what the cluster runs. On `main`, a keyless staging deploy:
+  - It builds the image with the embedding model baked in and scans it, then authenticates and pushes it.
+  - It runs `helm upgrade --install --rollback-on-failure`. Without the GCP variables, a warning instead.
+- **Docs:** [`docs/deploy.md`](docs/deploy.md) (kind, values, secrets and identities, the first GKE deploy step by
+  step, rolling back, F1, egress, forward-only migrations, residual risks, troubleshooting) and ADR 0018.
+- **After review** (code and security reviews):
+  - Identities: four service accounts without API tokens. Only the API and mcp-offers have Google identities.
+    External Secrets authenticates as an account no pod uses. Each bucket is granted only to whoever reads it.
+  - Egress policies for every pod that needs no internet. Database connections check the certificate against
+    the instance's own CA.
+    The evals job gets its own Postgres user, which cannot open the user's database. Its spend cap must be a plain
+    number between 0 and 20.
+  - The deployer may impersonate only from `deploy.yml` on `main`, started by a push. On the project it may only
+    connect to the cluster; in the cluster, a namespaced Role covers what the chart renders on GKE, with no Secrets
+    and no volume claims. An admission policy refuses any pod running as the secrets identity. Helm keeps its
+    records in ConfigMaps.
+  - The staging job builds and scans before it authenticates, so the auth action's credentials file never reaches
+    the build context (also kept out by `.dockerignore`). ci.yml runs trivy from the digest-pinned image.
+  - `make` recipes stop at the first failing command (GNU Make 3.81 ignores `.SHELLFLAGS`).
+  - `/readyz` answers concurrent probes with one query, reused for `READYZ_CACHE_S`.
+  - The smoke test requires status `ok` and a timed-out connection. The index job keeps waiting when a failed pass
+    has another one pending.

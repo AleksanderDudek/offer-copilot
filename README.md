@@ -196,6 +196,26 @@ Current state: see [Status](#status).
   runs; from the symptom to the signal (alert, metric, event, log line) and the fix. A test keeps every named
   signal in step with the code.
 
+## Deploying to Kubernetes
+
+The Helm chart in `deploy/helm/offer-copilot` runs the API (one replica: finding F1), the three MCP servers over
+stateless HTTP (2–4 replicas each), Valkey, and, on kind, Postgres. Pods are hardened, ingress and egress are
+limited by network policies, and secrets are only referenced. The guide is [`docs/deploy.md`](docs/deploy.md); the
+decisions are in ADR 0018.
+
+```bash
+make k8s-up      # kind cluster, image, Secret (generated, never printed), chart, smoke test
+make k8s-down
+make helm-check  # lint, render, kubeconform, chart tests
+make tf-check    # Terraform fmt/validate/test with mock providers, tflint
+```
+
+`deploy/terraform/gcp` builds staging on GKE Autopilot with Cloud SQL, Secret Manager, Artifact Registry, GCS
+buckets, Cloud Armor, and an identity per workload. `.github/workflows/deploy.yml` checks the chart and the module
+on every pull request and runs kind when the cluster's contents change. A push to `main` deploys to staging without
+a stored key (Workload Identity Federation). The GKE path is checked offline; it has not been applied to a real
+project from this repository.
+
 ## API
 
 OpenAPI: `http://localhost:8000/docs`. Errors are `{"detail": "<one sentence saying what to do>"}`.

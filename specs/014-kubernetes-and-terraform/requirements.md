@@ -1,6 +1,6 @@
 # 014 — Kubernetes and Terraform: requirements
 
-**Status:** accepted  ·  **Spec section:** docs/spec.md §14.2, §14.3, stage 15  ·  **Owner:** Offer Copilot  ·
+**Status:** implemented  ·  **Spec section:** docs/spec.md §14.2, §14.3, stage 15  ·  **Owner:** Offer Copilot  ·
 **Depends on:** spec 013 complete (stage 14)
 
 ## Problem

@@ -209,3 +209,31 @@ Newest last. Each entry: what, why.
     exception's type and the first 300 characters of its message (traces without the stack): enough to debug, too
     little to carry a profile or an offer.
 
+63. **The API opens a new connection for every MCP request** (`app/mcp_client.py::per_request_http_client`,
+    specs/014 AC4). A Kubernetes Service balances connections, not requests: a gateway that reused its connections
+    would keep every call on the replicas it reached first, and a replica the autoscaler adds would get no traffic.
+    The servers are stateless (no MCP session to keep), and inside the cluster a new connection costs far less than
+    the tool call it carries. Holding a pool and recycling it on a timer was the alternative; it balances worse and
+    adds a knob.
+64. **`/readyz` checks the database only, once for a burst of probes** (`app/api/readiness.py`). A down MCP server
+    degrades some runs and shows in `/health`, but taking the only API replica out of the Service for it would stop
+    every request, including the ones that need no MCP server. The probe needs no key, so concurrent calls share one
+    query and its answer is reused for `READYZ_CACHE_S` (1 s): the kubelet, the load balancer and the image
+    healthcheck cannot turn polling into database load.
+65. **The index hook asks the API to re-index instead of indexing itself** (`scripts/k8s_index.py`). The API's
+    profile service already runs the re-index in the background, queues a second pass and keeps progress, so the job
+    only needs `ADMIN_TOKEN` and the API's Service: no database URL, no embedding model, no provider key, and DNS plus
+    the API are all its egress policy allows. The price is that a restart of the API loses the pass. The client
+    notices (`idle`) and starts it again, up to three times.
+66. **Helm keeps its release records in ConfigMaps on staging** (`HELM_DRIVER=configmap` in `deploy.yml`). Helm's
+    default stores them as Secrets, which would make the deployer's Role grant Secrets in the namespace, including
+    the app's. The records hold the rendered values, and those carry no secret (the chart only references them).
+    Every manual `helm` command against staging must set the same driver; docs/deploy.md says so twice.
+67. **Scanners run pinned and outside the tools' setup actions.** trivy runs from its image by digest in both
+    workflows: a tag such as `latest`, or an action's version tag, can change under the workflow. checkov runs
+    through `uvx` at a fixed version. `terraform test` uses `command = apply` against mock providers, so computed
+    values (service account emails, addresses, the rendered RBAC) can be asserted without a project or credentials.
+68. **kind images are tagged by their content** (`Makefile`, `k8s-up`). `dev-<12 characters of the image id>`
+    changes only when the image does, so `helm upgrade` rolls the pods exactly when there is something new, and a
+    second `make k8s-up` with nothing changed is quick. A fixed tag with `pullPolicy: Never` would leave old pods
+    running a stale image.

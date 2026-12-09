@@ -62,7 +62,7 @@ k8s-down:
 helm-check:
 	@for tool in helm kubeconform uv; do command -v $$tool > /dev/null || { echo "$$tool is required" >&2; exit 1; }; done
 	uv run python scripts/sync_chart_config.py --check
-	$(STRICT) for values in "" values-kind.yaml values-gke.yaml; do \
+	$(STRICT) for values in "" values-kind.yaml values-gke.yaml values-azure.yaml; do \
 	  args=(); if [ -n "$$values" ]; then args=(-f "$(CHART)/$$values"); fi; \
 	  echo "== $${values:-values.yaml}"; \
 	  helm lint --strict '$(CHART)' $${args[@]+"$${args[@]}"}; \

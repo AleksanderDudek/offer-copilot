@@ -11,14 +11,17 @@ nameOverride: ""
 fullnameOverride: ""
 
 # One service account per need (templates/serviceaccount.yaml): the API's (this one), mcp-offers'
-# (<fullname>-mcp-offers), <fullname>-internal for every pod that needs no cloud identity, and <fullname>-secrets
-# for the SecretStore only. On GKE the annotations link them to Google service accounts (Workload Identity).
+# (<fullname>-mcp-offers), mcp-profile-kb's (<fullname>-mcp-profile-kb, only with azure.search.enabled),
+# <fullname>-internal for every pod that needs no cloud identity, and <fullname>-secrets for the SecretStore only.
+# On GKE the annotations link them to Google service accounts, on AKS to managed identities (Workload Identity).
 serviceAccount:
   create: true
   name: ""
-  annotations: {}          # GKE: iam.gke.io/gcp-service-account: <app GSA> (both file buckets, read-write)
+  annotations: {}          # GKE: iam.gke.io/gcp-service-account: <app GSA>; AKS: azure.workload.identity/client-id
   offers:
-    annotations: {}        # GKE: iam.gke.io/gcp-service-account: <offers GSA> (the uploads bucket, read-only)
+    annotations: {}        # GKE: <offers GSA> (the uploads bucket, read-only); AKS: the offers identity's client id
+  profileKb:
+    annotations: {}        # AKS with azure.search.enabled: azure.workload.identity/client-id (the index, read-only)
 
 secrets:
   # One Secret with the keys DATABASE_URL, MCP_AUTH_TOKEN, API_KEYS, ADMIN_TOKEN (required), the provider keys
@@ -176,14 +179,18 @@ ingress:
 
 externalSecrets:
   # The External Secrets Operator (installed by the operator, docs/deploy.md) writes `secrets.existingSecret`
-  # from GCP Secret Manager secrets named <prefix><KEY>, authenticating as <fullname>-secrets (no pod runs as it).
+  # from GCP Secret Manager secrets named <prefix><KEY>, or Azure Key Vault secrets named <prefix><KEY with _ as ->
+  # (Key Vault names allow letters, digits and hyphens), authenticating as <fullname>-secrets (no pod runs as it).
   enabled: false
+  provider: gcp            # gcp | azure
   refreshInterval: 1h
   prefix: offer-copilot-
   serviceAccount:
-    annotations: {}        # GKE: iam.gke.io/gcp-service-account: <secrets GSA> (reads these secrets only)
+    annotations: {}        # GKE: iam.gke.io/gcp-service-account: <secrets GSA>; AKS: azure.workload.identity/client-id
   gcp:
     projectID: ""
+  azure:
+    vaultUrl: ""           # https://<vault>.vault.azure.net
   # Keys to sync; Terraform creates a secret for each (and EVAL_DATABASE_URL, synced when evals are enabled).
   # Keep only the provider keys you fill: a secret without a version stops the sync.
   keys: [DATABASE_URL, MCP_AUTH_TOKEN, API_KEYS, ADMIN_TOKEN, ANTHROPIC_API_KEY]
@@ -204,3 +211,25 @@ evals:
   resources:
     requests: { cpu: 250m, memory: 1Gi }
     limits: { memory: 2Gi }
+
+# Azure services (specs/015, docs/azure.md, values-azure.yaml). Each switch sets the settings of every app pod, so
+# the API and the MCP servers cannot disagree; the image needs the Azure SDKs (--build-arg EXTRAS=azure). Endpoints
+# are not secrets. Keys are never values: Microsoft Entra ID through Workload Identity, or a key in the Secret.
+azure:
+  workloadIdentity:
+    # The azure.workload.identity/use label on the pods that call Azure (the API; mcp-offers with blob or document
+    # intelligence; mcp-profile-kb with search) and AZURE_TOKEN_CREDENTIALS=prod (no developer credentials)
+    enabled: false
+  models:
+    endpoint: ""           # AZURE_AI_ENDPOINT (https://<resource>.openai.azure.com/openai/v1/); sets MODEL_PROVIDERS=azure
+  blob:
+    enabled: false         # BLOB_STORE=azure: uploads in a Blob Storage container
+    accountUrl: ""         # https://<account>.blob.core.windows.net
+    container: ""
+  search:
+    enabled: false         # RETRIEVAL_BACKEND=azure_ai_search: mcp-profile-kb ranks with Azure AI Search
+    endpoint: ""           # https://<service>.search.windows.net
+    index: ""              # AZURE_SEARCH_INDEX ("" = retrieval.yaml's offer-copilot-chunks): one per environment
+  documentIntelligence:
+    enabled: false         # DOCUMENT_PARSERS=builtin,azure_document_intelligence: scans go to the layout model
+    endpoint: ""           # https://<custom-subdomain>.cognitiveservices.azure.com/ (Entra ID needs the subdomain)

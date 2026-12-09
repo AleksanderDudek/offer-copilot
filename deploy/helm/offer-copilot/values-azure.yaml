@@ -1,0 +1,78 @@
+# AKS with Azure services (specs/015, docs/azure.md). The example values show the shape only (example names, the
+# documentation tenant's zero GUIDs): your resource names and the client ids of your managed identities go here.
+# Pass it after values.yaml; the pipeline sets image.tag.
+image:
+  repository: exampleregistry.azurecr.io/offer-copilot   # built with --build-arg EXTRAS=azure (the Azure SDKs)
+  tag: ""                  # set by the pipeline: --set image.tag=$GITHUB_SHA
+  pullPolicy: IfNotPresent
+
+# The image is built with --build-arg EXTRAS=azure (the Azure SDKs) and PRELOAD_EMBEDDINGS=1
+embeddings:
+  preloaded: true
+
+# Every task on Foundry deployments (config/models.yaml, profile azure)
+modelProfile: azure
+
+azure:
+  workloadIdentity:
+    enabled: true
+  models:
+    endpoint: https://example-foundry.openai.azure.com/openai/v1/
+  blob:
+    enabled: true
+    accountUrl: https://examplecopilot.blob.core.windows.net
+    container: uploads
+  search:
+    enabled: true
+    endpoint: https://example-copilot.search.windows.net
+    index: offer-copilot-chunks
+  documentIntelligence:
+    enabled: true
+    endpoint: https://example-copilot-di.cognitiveservices.azure.com/
+
+# One managed identity per account (docs/azure.md lists each one's roles)
+serviceAccount:
+  annotations:             # the API: models, uploads, document analysis, index writes
+    azure.workload.identity/client-id: 00000000-0000-0000-0000-00000000000a
+  offers:
+    annotations:           # mcp-offers: uploads (read), document analysis
+      azure.workload.identity/client-id: 00000000-0000-0000-0000-00000000000b
+  profileKb:
+    annotations:           # mcp-profile-kb: the search index (read)
+      azure.workload.identity/client-id: 00000000-0000-0000-0000-00000000000c
+
+# Profile documents: a PVC from the Azure Blob CSI driver with its managed identity (no account key), created by
+# the operator (docs/azure.md). With azure.blob.enabled, uploads go to Blob Storage, not to this volume.
+persistence:
+  mode: pvc
+  pvc:
+    existingClaim: offer-copilot-profile
+    accessMode: ReadWriteMany
+
+api:
+  # the application routing add-on's ingress controller pods (the cluster's pod range) may set X-Forwarded-For
+  forwardedAllowIps: "10.244.0.0/16"
+
+ingress:
+  enabled: true
+  className: webapprouting.kubernetes.azure.com
+  host: copilot.example.com
+  tls:
+    - secretName: offer-copilot-tls
+      hosts: [copilot.example.com]
+
+networkPolicy:
+  egress:
+    # Azure Database for PostgreSQL (flexible server, private access): its delegated subnet
+    databaseCidr: 10.20.1.0/24
+
+externalSecrets:
+  enabled: true
+  provider: azure
+  azure:
+    vaultUrl: https://example-copilot-kv.vault.azure.net/
+  serviceAccount:
+    annotations:           # Key Vault Secrets User on this vault only
+      azure.workload.identity/client-id: 00000000-0000-0000-0000-00000000000d
+  # Microsoft Entra ID serves the models: no provider key to sync
+  keys: [DATABASE_URL, MCP_AUTH_TOKEN, API_KEYS, ADMIN_TOKEN]

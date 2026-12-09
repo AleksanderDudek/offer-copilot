@@ -254,3 +254,29 @@ def test_k8s_up_stops_when_loading_the_image_fails(tmp_path: Path) -> None:
     code, calls = run_make(tmp_path, "k8s-up", fail="kind load")
     assert code != 0
     assert not [c for c in calls if c[0] == "helm"], "the chart is not installed after a failed step"
+
+
+def test_helm_check_renders_every_values_overlay() -> None:
+    """specs/015 T7: each values-*.yaml next to the chart is linted and validated, the Azure overlay included."""
+    loop = re.search(r'for values in "" ([^;]+); do', recipe("helm-check"))
+    assert loop, "helm-check loops over the overlays"
+    overlays = sorted(p.name for p in (ROOT / "deploy" / "helm" / "offer-copilot").glob("values-*.yaml"))
+    assert "values-azure.yaml" in overlays
+    assert sorted(loop.group(1).split()) == overlays
+
+
+def test_the_image_installs_optional_extras_only_when_asked() -> None:
+    """specs/015 T7: `--build-arg EXTRAS=azure` adds the Azure SDKs; the default image has none."""
+    dockerfile = (ROOT / "Dockerfile").read_text()
+    assert re.search(r'^ARG EXTRAS=""$', dockerfile, re.M)
+    syncs = re.findall(r"^\s*uv sync .*$", dockerfile, re.M)
+    assert len(syncs) == 2 and all(line.rstrip().endswith("$extras") for line in syncs)
+    assert (
+        dockerfile.count("for e in $(echo \"$EXTRAS\" | tr ',' ' '); do extras=\"$extras --extra $e\"; done")
+        == 2
+    )
+
+
+def test_compose_passes_extras_to_the_build() -> None:
+    compose = (ROOT / "docker-compose.yml").read_text()
+    assert re.search(r"^\s+EXTRAS: \$\{EXTRAS:-\}", compose, re.M)

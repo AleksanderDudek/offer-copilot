@@ -20,7 +20,7 @@ spec:
   template:
     metadata:
       labels:
-        {{- include "oc.labels" (dict "ctx" . "component" "api") | nindent 8 }}
+        {{- include "oc.podLabels" (dict "ctx" . "component" "api") | nindent 8 }}
       annotations:
         {{- include "oc.podAnnotations" (dict "ctx" . "data" true) | nindent 8 }}
     spec:

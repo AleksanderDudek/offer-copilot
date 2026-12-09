@@ -44,6 +44,42 @@ app.kubernetes.io/part-of: offer-copilot
 {{- printf "%s-mcp-offers" (include "oc.fullname" .) | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
 
+{{/* mcp-profile-kb's own account, with azure.search.enabled only (it then reads the Azure AI Search index). */}}
+{{- define "oc.serviceAccountName.profileKb" -}}
+{{- printf "%s-mcp-profile-kb" (include "oc.fullname" .) | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+
+{{/* The service account of one MCP server: (dict "ctx" $ "name" "offers" "server" $s) */}}
+{{- define "oc.mcpServiceAccountName" -}}
+{{- if .server.uploads -}}
+{{- include "oc.serviceAccountName.offers" .ctx -}}
+{{- else if and (eq .name "profile-kb") .ctx.Values.azure.search.enabled -}}
+{{- include "oc.serviceAccountName.profileKb" .ctx -}}
+{{- else -}}
+{{- include "oc.serviceAccountName.internal" .ctx -}}
+{{- end -}}
+{{- end -}}
+
+{{/* "true" when a component's pods call Azure with Microsoft Entra ID through Workload Identity: (dict "ctx" $
+     "component" "api"). Only these pods get the label, so the webhook projects a token into no other pod. */}}
+{{- define "oc.azureIdentity" -}}
+{{- $az := .ctx.Values.azure -}}
+{{- if $az.workloadIdentity.enabled -}}
+{{- if eq .component "api" -}}true
+{{- else if and (eq .component "mcp-offers") (or $az.blob.enabled $az.documentIntelligence.enabled) -}}true
+{{- else if and (eq .component "mcp-profile-kb") $az.search.enabled -}}true
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/* Pod template labels: the component's labels, plus the Workload Identity label where it applies. */}}
+{{- define "oc.podLabels" -}}
+{{ include "oc.labels" . }}
+{{- if include "oc.azureIdentity" . }}
+azure.workload.identity/use: "true"
+{{- end }}
+{{- end -}}
+
 {{- define "oc.serviceAccountName.internal" -}}
 {{- printf "%s-internal" (include "oc.fullname" .) | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
@@ -126,9 +162,49 @@ capabilities:
   value: "1"
 {{- end }}
 {{- include "oc.dbTlsEnv" . }}
+{{- include "oc.azureEnv" . }}
 {{- range $name, $value := .Values.env }}
 - name: {{ $name }}
   value: {{ $value | toString | quote }}
+{{- end }}
+{{- end -}}
+
+{{/* The settings the azure.* switches imply (specs/015): every app container gets the same view. */}}
+{{- define "oc.azureEnv" -}}
+{{- $az := .Values.azure -}}
+{{- if $az.workloadIdentity.enabled }}
+- name: AZURE_TOKEN_CREDENTIALS
+  value: prod
+{{- end }}
+{{- with $az.models.endpoint }}
+- name: AZURE_AI_ENDPOINT
+  value: {{ . | quote }}
+- name: MODEL_PROVIDERS
+  value: azure
+{{- end }}
+{{- if $az.blob.enabled }}
+- name: BLOB_STORE
+  value: azure
+- name: AZURE_STORAGE_ACCOUNT_URL
+  value: {{ required "azure.blob.accountUrl is required with azure.blob.enabled" $az.blob.accountUrl | quote }}
+- name: AZURE_STORAGE_CONTAINER
+  value: {{ required "azure.blob.container is required with azure.blob.enabled" $az.blob.container | quote }}
+{{- end }}
+{{- if $az.search.enabled }}
+- name: RETRIEVAL_BACKEND
+  value: azure_ai_search
+- name: AZURE_SEARCH_ENDPOINT
+  value: {{ required "azure.search.endpoint is required with azure.search.enabled" $az.search.endpoint | quote }}
+{{- with $az.search.index }}
+- name: AZURE_SEARCH_INDEX
+  value: {{ . | quote }}
+{{- end }}
+{{- end }}
+{{- if $az.documentIntelligence.enabled }}
+- name: DOCUMENT_PARSERS
+  value: builtin,azure_document_intelligence
+- name: AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT
+  value: {{ required "azure.documentIntelligence.endpoint is required with azure.documentIntelligence.enabled" $az.documentIntelligence.endpoint | quote }}
 {{- end }}
 {{- end -}}
 

@@ -63,7 +63,7 @@ blocker on `azure` (`sys.meta_path`), since the dev group installs the SDKs.
   document's chunks leave the index; version bumped and recorded as synced; a failing upload → `search_index.error`
   with type and status only, `/health` `behind`, the next ingest and the sweep sync again; two concurrent syncs
   serialise; backend `pg` → no Azure call), `tests/integration/test_migrations.py` (008 applies)
-- [ ] **T7** — packaging and Kubernetes: `Dockerfile` `EXTRAS` argument, compose passes it, `.env.example` Azure
+- [x] **T7** — packaging and Kubernetes: `Dockerfile` `EXTRAS` argument, compose passes it, `.env.example` Azure
   section; chart values `azure.*`, derived env, `mcp-profile-kb` service account and egress, Key Vault SecretStore,
   `values-azure.yaml`, `make helm-check` renders it, Terraform deployer Role still covers every rendered kind ·
   AC17, AC18 · tests: `tests/unit/test_helm_chart.py` (the overlay renders and validates; label on the three Azure

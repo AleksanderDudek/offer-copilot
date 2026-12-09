@@ -26,11 +26,19 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 COPY --from=ghcr.io/astral-sh/uv:0.11.6 /uv /uvx /bin/
 WORKDIR /app
 
+# Optional extras of pyproject.toml, comma- or space-separated: `--build-arg EXTRAS=azure` adds the Azure SDKs
+# (specs/015, docs/azure.md). Empty by default: the default image carries none of them.
+ARG EXTRAS=""
+
 # Dependencies first (cached layer), then the project itself.
 COPY pyproject.toml uv.lock ./
-RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev --no-install-project
+RUN --mount=type=cache,target=/root/.cache/uv \
+    extras=""; for e in $(echo "$EXTRAS" | tr ',' ' '); do extras="$extras --extra $e"; done; \
+    uv sync --frozen --no-dev --no-install-project $extras
 COPY . .
-RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev
+RUN --mount=type=cache,target=/root/.cache/uv \
+    extras=""; for e in $(echo "$EXTRAS" | tr ',' ' '); do extras="$extras --extra $e"; done; \
+    uv sync --frozen --no-dev $extras
 
 # Optional: bake the embedding model in (`--build-arg PRELOAD_EMBEDDINGS=1`), so pods need neither the download nor
 # a writable cache; the Helm chart's `embeddings.preloaded` points FASTEMBED_CACHE_DIR at it (specs/014).

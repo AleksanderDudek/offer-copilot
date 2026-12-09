@@ -16,11 +16,11 @@ spec:
   template:
     metadata:
       labels:
-        {{- include "oc.labels" (dict "ctx" $ "component" $component) | nindent 8 }}
+        {{- include "oc.podLabels" (dict "ctx" $ "component" $component) | nindent 8 }}
       annotations:
         {{- include "oc.podAnnotations" (dict "ctx" $ "data" $s.uploads) | nindent 8 }}
     spec:
-      serviceAccountName: {{ ternary (include "oc.serviceAccountName.offers" $) (include "oc.serviceAccountName.internal" $) (default false $s.uploads) }}
+      serviceAccountName: {{ include "oc.mcpServiceAccountName" (dict "ctx" $ "name" $name "server" $s) }}
       automountServiceAccountToken: false
       enableServiceLinks: false
       securityContext:

@@ -54,7 +54,10 @@ services:
 
   bootstrap:
     <<: *app
-    build: .
+    build:
+      context: .
+      args:
+        EXTRAS: ${EXTRAS:-}  # EXTRAS=azure in .env or the shell: the Azure SDKs (docs/azure.md)
     pull_policy: build
     command: ["sh", "-c", "python scripts/migrate.py && python scripts/ingest.py && python scripts/build_graph.py --extractor ${GRAPH_EXTRACTOR:-auto}"]
     restart: "no"

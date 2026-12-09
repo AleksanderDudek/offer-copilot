@@ -217,9 +217,12 @@ configuration is what the profile KB's cache fingerprint hashes.
 - `mcp-profile-kb` gets a service account of its own (`serviceAccount.profileKb.annotations`) when search runs on
   Azure; the client-id annotations of the three accounts name managed identities with the roles in `docs/azure.md`.
   Its network policy allows HTTPS egress then.
-- `externalSecrets.provider: gcp | azure`: with `azure`, the SecretStore uses the Key Vault provider with workload
-  identity (`<fullname>-secrets`, as on GCP) and each key's remote name is `<prefix><KEY with _ as ->` (Key Vault
-  names allow letters, digits and hyphens).
+- `externalSecrets.provider: gcp | azure`: with `azure`, the SecretStore `<fullname>-azure` (GCP's stays
+  `<fullname>-gcp`) uses the Key Vault provider with workload identity, as the chart's secrets service account, and
+  each key's remote name is `<prefix><KEY with _ as ->` (Key Vault names allow letters, digits and hyphens).
+- Image: `ARG EXTRAS` (comma- or space-separated extras of `pyproject.toml`, empty by default) adds `--extra` to both
+  `uv sync` steps; compose passes `EXTRAS` from `.env` or the shell. `values-azure.yaml` expects an image built with
+  `EXTRAS=azure`; a default image fails at start-up: `require_sdk` names the missing extra and how to add it.
 - The Workload Identity webhook projects a token for Entra ID (audience `api://AzureADTokenExchange`) into labelled
   pods although the chart disables the Kubernetes API token; `docs/deploy.md` (hardening) and `docs/azure.md` say so.
 - Profile files: a PVC from the Azure Blob CSI driver with its managed identity (no account key), the AKS counterpart

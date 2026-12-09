@@ -7,6 +7,7 @@ Needs `helm` (Helm 4); skipped without it unless REQUIRE_HELM=1, which CI's char
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 from collections.abc import Iterator
@@ -24,6 +25,7 @@ VALUES = {
     "kind": ("values-kind.yaml",),
     "gke": ("values-gke.yaml",),
     "evals": ("values-kind.yaml",),
+    "azure": ("values-azure.yaml",),
 }
 # Renderings beyond the values files: "evals" is kind with the nightly evals CronJob switched on
 EXTRA = {"evals": ("--set", "evals.enabled=true")}
@@ -314,12 +316,16 @@ MCP = {"offers": 8101, "profile-kb": 8102, "tracker": 8103}
 # Env names the chart sets that are not the app's settings: libraries, uvicorn and the Postgres image
 NOT_APP_SETTINGS = {"HF_HOME", "HF_HUB_OFFLINE", "FASTEMBED_CACHE_DIR", "FORWARDED_ALLOW_IPS", "PGDATA"}
 NOT_APP_SETTINGS |= {"POSTGRES_USER", "POSTGRES_DB", "POSTGRES_PASSWORD"}
+NOT_APP_SETTINGS |= {
+    "AZURE_TOKEN_CREDENTIALS"
+}  # azure-identity's DefaultAzureCredential reads it (specs/015)
 # ... and names read by the scripts the jobs run
 READ_BY = {
     "API_URL": "scripts/k8s_index.py",
     "INDEX_EXTRACTOR": "scripts/k8s_index.py",
     "INDEX_TIMEOUT_S": "scripts/k8s_index.py",
     "EVAL_RESULTS_DIR": "evals/common.py",
+    "AZURE_AI_ENDPOINT": "config/models.yaml",  # the azure provider's base_url_env
 }
 
 
@@ -368,8 +374,11 @@ def test_every_env_name_is_a_setting_the_app_reads(name: str) -> None:
     """A misspelt name would be ignored silently; every plain name is a field of the app's settings."""
     from agentkit.settings import AgentkitSettings
     from app.config import Settings
+    from retrieval.azure.settings import AzureSettings
+    from retrieval.config import RetrievalEnv
 
-    fields = {f.upper() for f in (*Settings.model_fields, *AgentkitSettings.model_fields)}
+    settings = (Settings, AgentkitSettings, AzureSettings, RetrievalEnv)
+    fields = {f.upper() for model in settings for f in model.model_fields}
     for where, c in app_containers(render(name)):
         unknown = (
             {e["name"] for e in c.get("env", [])} - fields - NOT_APP_SETTINGS - SECRET_KEYS - set(READ_BY)
@@ -846,3 +855,168 @@ def test_the_deployers_role_covers_every_kind_the_chart_renders_and_no_secrets()
         assert (group, resource) in writable, f"{doc['kind']} ({doc['apiVersion']})"
     resources = {r for rule in role["rules"] for r in rule["resources"]}
     assert "secrets" not in resources and "pods/exec" not in resources and "*" not in resources
+
+
+# ---- the AKS overlay (specs/015 AC18) -----------------------------------------------------------------------------
+
+AZURE_KEYS = {
+    "AZURE_AI_API_KEY",
+    "AZURE_SEARCH_API_KEY",
+    "AZURE_DOCUMENT_INTELLIGENCE_KEY",
+    "AZURE_STORAGE_CONNECTION_STRING",
+}
+WI_LABEL = "azure.workload.identity/use"
+CLIENT_ID = "azure.workload.identity/client-id"
+
+
+def labelled(docs: list[dict[str, Any]]) -> set[str]:
+    return {
+        d["metadata"]["labels"]["app.kubernetes.io/component"]
+        for d, _ in pods(docs)
+        if (d["spec"].get("template") or {}).get("metadata", {}).get("labels", {}).get(WI_LABEL) == "true"
+    }
+
+
+def test_workload_identity_labels_only_the_pods_that_call_azure() -> None:
+    docs = render("azure", "--set", "evals.enabled=true")
+    assert labelled(docs) == {"api", "mcp-offers", "mcp-profile-kb"}
+    no_search = render("azure", "--set", "azure.search.enabled=false")
+    assert labelled(no_search) == {"api", "mcp-offers"}
+    for name in ("default", "kind", "gke"):
+        assert labelled(render(name)) == set()
+
+
+def test_each_azure_pod_runs_as_an_account_with_its_own_identity() -> None:
+    docs = render("azure")
+    accounts = {d["metadata"]["name"]: d for d in docs if d["kind"] == "ServiceAccount"}
+    expected = {
+        "-api": "oc-offer-copilot",
+        "-mcp-offers": "oc-offer-copilot-mcp-offers",
+        "-mcp-profile-kb": "oc-offer-copilot-mcp-profile-kb",
+        "-mcp-tracker": "oc-offer-copilot-internal",
+    }
+    ids = set()
+    for suffix, account in expected.items():
+        spec = pod_spec(one(docs, "Deployment", suffix))
+        assert spec["serviceAccountName"] == account and spec["automountServiceAccountToken"] is False
+        annotations = accounts[account]["metadata"].get("annotations") or {}
+        if suffix != "-mcp-tracker":
+            ids.add(annotations[CLIENT_ID])
+        else:
+            assert CLIENT_ID not in annotations
+    assert len(ids) == 3  # three identities, three sets of roles
+    assert "oc-offer-copilot-mcp-profile-kb" not in {
+        d["metadata"]["name"] for d in render("gke") if d["kind"] == "ServiceAccount"
+    }
+
+
+def test_the_backend_settings_follow_the_azure_switches() -> None:
+    docs = render("azure")
+    expected = {
+        "MODEL_PROFILE": "azure",
+        "MODEL_PROVIDERS": "azure",
+        "AZURE_TOKEN_CREDENTIALS": "prod",
+        "AZURE_AI_ENDPOINT": "https://example-foundry.openai.azure.com/openai/v1/",
+        "BLOB_STORE": "azure",
+        "AZURE_STORAGE_ACCOUNT_URL": "https://examplecopilot.blob.core.windows.net",
+        "AZURE_STORAGE_CONTAINER": "uploads",
+        "RETRIEVAL_BACKEND": "azure_ai_search",
+        "AZURE_SEARCH_ENDPOINT": "https://example-copilot.search.windows.net",
+        "AZURE_SEARCH_INDEX": "offer-copilot-chunks",
+        "DOCUMENT_PARSERS": "builtin,azure_document_intelligence",
+        "AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT": "https://example-copilot-di.cognitiveservices.azure.com/",
+    }
+    for suffix in ("-api", "-mcp-offers", "-mcp-profile-kb", "-mcp-tracker"):
+        spec = pod_spec(one(docs, "Deployment", suffix))
+        main = next(c for c in spec["containers"] if c["name"] in ("api", "mcp"))
+        env = env_of(main)
+        assert {k: env.get(k) for k in expected} == expected, suffix
+    only_blob = render(
+        "default",
+        "--set",
+        "azure.blob.enabled=true",
+        "--set",
+        "azure.blob.accountUrl=https://a",
+        "--set",
+        "azure.blob.container=c",
+    )
+    env = env_of(api_container(only_blob))
+    assert env["BLOB_STORE"] == "azure" and not {
+        "RETRIEVAL_BACKEND",
+        "DOCUMENT_PARSERS",
+        "MODEL_PROVIDERS",
+    } & set(env)
+    for name in ("default", "kind", "gke"):
+        assert not [
+            k for k in env_of(api_container(render(name))) if k.startswith("AZURE_") or k == "BLOB_STORE"
+        ]
+
+
+@pytest.mark.parametrize(
+    ("switch", "missing"),
+    [
+        ("azure.blob.enabled", "azure.blob.accountUrl"),
+        ("azure.search.enabled", "azure.search.endpoint"),
+        ("azure.documentIntelligence.enabled", "azure.documentIntelligence.endpoint"),
+    ],
+)
+def test_a_switch_without_its_endpoint_does_not_render(switch: str, missing: str) -> None:
+    assert missing in render_error("--set", f"{switch}=true")
+
+
+def test_mcp_profile_kb_may_reach_azure_ai_search_over_https() -> None:
+    docs = render("azure")
+    kb = one(docs, "NetworkPolicy", "-mcp-profile-kb-egress")["spec"]["egress"]
+    assert {"ports": [{"port": 443, "protocol": "TCP"}]} in kb
+    tracker = one(docs, "NetworkPolicy", "-mcp-tracker-egress")["spec"]["egress"]
+    assert all(443 not in [p["port"] for p in rule.get("ports", [])] for rule in tracker)
+    no_search = render("azure", "--set", "azure.search.enabled=false")
+    kb = one(no_search, "NetworkPolicy", "-mcp-profile-kb-egress")["spec"]["egress"]
+    assert all(443 not in [p["port"] for p in rule.get("ports", [])] for rule in kb)  # the model is preloaded
+
+
+def test_secrets_come_from_key_vault_with_workload_identity() -> None:
+    docs = render("azure")
+    store = one(docs, "SecretStore", "-azure")
+    kv = store["spec"]["provider"]["azurekv"]
+    assert kv == {
+        "authType": "WorkloadIdentity",
+        "vaultUrl": "https://example-copilot-kv.vault.azure.net/",
+        "serviceAccountRef": {"name": "oc-offer-copilot-secrets"},
+    }
+    secret = one(docs, "ExternalSecret", "oc-offer-copilot")
+    assert secret["spec"]["secretStoreRef"]["name"] == store["metadata"]["name"]
+    remote = {d["secretKey"]: d["remoteRef"]["key"] for d in secret["spec"]["data"]}
+    assert remote["DATABASE_URL"] == "offer-copilot-DATABASE-URL"
+    assert all(re.fullmatch(r"[A-Za-z0-9-]{1,127}", k) for k in remote.values())  # Key Vault's naming rule
+    accounts = {d["metadata"]["name"]: d for d in docs if d["kind"] == "ServiceAccount"}
+    assert CLIENT_ID in accounts["oc-offer-copilot-secrets"]["metadata"]["annotations"]
+    assert not any(
+        d["kind"] in POD_KINDS and pod_spec(d)["serviceAccountName"] == "oc-offer-copilot-secrets"
+        for d in docs
+    )
+    gke = render("gke")
+    assert one(gke, "SecretStore", "-gcp")["spec"]["provider"]["gcpsm"]["projectID"] == "example-project"
+    assert "gcp or azure" in render_error(
+        "-f", str(CHART / "values-gke.yaml"), "--set", "externalSecrets.provider=aws"
+    )
+
+
+def test_no_value_and_no_env_holds_an_azure_key() -> None:
+    text = (CHART / "values-azure.yaml").read_text()
+    assert not re.search(r"AccountKey=|SharedAccessSignature|sig=|[A-Za-z0-9+/]{40,}={0,2}", text)
+    for doc, spec in pods(render("azure", "--set", "evals.enabled=true")):
+        for c in containers(spec):
+            for e in c.get("env", []):
+                if e["name"] in AZURE_KEYS or "KEY" in e["name"] or "SECRET" in e["name"]:
+                    assert "value" not in e, f"{doc['metadata']['name']}: {e['name']} as a literal"
+
+
+def test_the_deployers_role_covers_the_azure_overlay_too() -> None:
+    """The AKS overlay renders no kind the GKE rendering lacks, so a deployer with the same Role can apply it."""
+    every_gke = render(
+        "gke", "--set", "evals.enabled=true", "--set", "networkPolicy.egress.databaseCidr=10.0.0.0/16"
+    )
+    azure = render("azure", "--set", "evals.enabled=true")
+    kinds = {(d["apiVersion"], d["kind"]) for d in azure}
+    assert kinds <= {(d["apiVersion"], d["kind"]) for d in every_gke} | {("networking.k8s.io/v1", "Ingress")}

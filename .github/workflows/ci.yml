@@ -136,7 +136,7 @@ jobs:
       - name: trivy (filesystem + IaC misconfiguration)
         run: >-
           docker run --rm -v "$PWD:/src" docker.io/aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 fs --scanners vuln,misconfig,secret
-          --severity HIGH,CRITICAL --exit-code 1 --ignore-unfixed --skip-dirs /src/.venv /src
+          --severity HIGH,CRITICAL --exit-code 1 --ignore-unfixed --ignorefile /src/deploy/.trivyignore --skip-dirs /src/.venv /src
       - name: SBOM (syft, SPDX)
         run: docker run --rm -v "$PWD:/src" anchore/syft:latest dir:/src -o spdx-json > sbom.spdx.json
       - uses: actions/upload-artifact@v6
@@ -158,6 +158,6 @@ jobs:
       - name: trivy (both images)
         run: |
           for image in offer-copilot:ci offer-copilot:ci-azure; do
-            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock docker.io/aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 image \
-              --severity CRITICAL --exit-code 1 --ignore-unfixed "$image"
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD/deploy/trivyignore-image.yaml:/trivyignore.yaml:ro" docker.io/aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 image \
+              --ignorefile /trivyignore.yaml --severity CRITICAL --exit-code 1 --ignore-unfixed "$image"
           done

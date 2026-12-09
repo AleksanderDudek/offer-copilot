@@ -313,3 +313,9 @@ Newest last. Each entry: what, why.
     to remove them, and a path allowlist for `tests/` would also hide a real key pasted into a test. A fingerprint
     names one commit, file, rule and line, so it waives exactly one finding: anything new still fails the scan.
     Each value is checked by hand before its line is added.
+85. **The image scan waives a finding only for the paths it was seen in** (`deploy/trivyignore-image.yaml`, read by
+    the image scans in `.github/workflows/ci.yml` and `.github/workflows/deploy.yml`). The scan also looks for
+    secrets, and the Anthropic SDK's docstrings show a sample service-account object that its generic rule takes
+    for a key. Turning secret scanning off for the image, or skipping `.venv`, would also hide a key baked into the
+    image, or stop the vulnerability scan of the installed packages. The CI tree scan applies the accepted findings
+    of `deploy/.trivyignore`, the same list the deploy config scan uses, so a waiver is written once with its reason.

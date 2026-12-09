@@ -1,0 +1,12 @@
+# trivy image (the docker job in ci.yml, the staging job in deploy.yml): accepted findings, each scoped to the files
+# it was seen in, with its reason (tests/unit/test_deploy_scans.py checks both). A secret finding's path is the
+# absolute path inside the image, leading slash included. The repository's own accepted findings are in
+# deploy/.trivyignore.
+secrets:
+  - id: gcp-service-account
+    paths:
+      - "/app/.venv/lib/python3.12/site-packages/anthropic/**"
+    statement: >-
+      The Anthropic SDK documents its execution_identity option with a sample service-account object (its type
+      field and nothing else) in docstrings and type hints; there is no key. Only this package is waived, so a
+      service-account key anywhere else in the image still fails the scan.

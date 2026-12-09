@@ -54,3 +54,40 @@ def test_checkov_scans_the_chart_and_the_terraform_module() -> None:
     config = yaml.safe_load(CHECKOV.read_text(encoding="utf-8"))
     assert {"helm", "terraform"} <= set(config["framework"])
     assert "deploy/helm/schemas" in config["skip-path"]
+
+
+IMAGE_IGNORE = ROOT / "deploy" / "trivyignore-image.yaml"
+WORKFLOWS = ROOT / ".github" / "workflows"
+
+
+def run_lines(workflow: str, needle: str) -> list[str]:
+    """The `run` text of every step in a workflow whose command contains ``needle``."""
+    jobs = yaml.safe_load((WORKFLOWS / workflow).read_text(encoding="utf-8"))["jobs"]
+    runs = (step.get("run", "") for job in jobs.values() for step in job.get("steps", []))
+    return [" ".join(run.split()) for run in runs if needle in run]
+
+
+def test_every_image_scan_ignore_names_its_paths_and_reason() -> None:
+    """A waived image finding is scoped to the files it was seen in: the same rule elsewhere in the image still
+    fails the scan."""
+    ignores = yaml.safe_load(IMAGE_IGNORE.read_text(encoding="utf-8"))
+    entries = [e for kind in ignores.values() for e in kind]
+    assert entries
+    for entry in entries:
+        assert entry.get("paths"), f"{entry['id']} applies to the whole image"
+        for path in entry["paths"]:
+            # a secret finding's path in an image is absolute; a pattern without the / silently matches nothing
+            assert path.startswith("/app/.venv/lib/") and path.rstrip("/*").count("/") >= 6, path
+        assert len(entry.get("statement", "")) >= MIN_REASON, f"{entry['id']} has no reason"
+
+
+def test_every_trivy_scan_reads_its_ignore_file() -> None:
+    """The tree scan in CI applies the same accepted findings as the deploy config scan, and both image scans
+    (the CI build and the image pushed to staging) apply the image list."""
+    (tree,) = run_lines("ci.yml", " fs --scanners")
+    assert "--ignorefile /src/deploy/.trivyignore " in tree
+    images = [r for w in ("ci.yml", "deploy.yml") for r in run_lines(w, "trivy") if " image " in r]
+    assert len(images) == 2
+    for scan in images:
+        assert '-v "$PWD/deploy/trivyignore-image.yaml:/trivyignore.yaml:ro"' in scan
+        assert "--ignorefile /trivyignore.yaml" in scan

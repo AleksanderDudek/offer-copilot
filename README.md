@@ -5,8 +5,11 @@ checks each one against a **knowledge graph of your own experience** (direct / t
 evidence and graph paths), writes a **tailored CV and recruiter message** using only facts from your profile,
 has them **reviewed by a second agent**, and waits for **your approval** before saving the application.
 
-Built with **Claude + LangGraph + MCP + hybrid RAG/GraphRAG**, a **provider-agnostic model layer** (pick the
-provider and model per task: Anthropic, OpenAI, Google, OpenRouter, local Ollama), evaluations and CI.
+Built with **Claude + LangGraph + Pydantic AI + MCP + hybrid RAG/GraphRAG**, a **provider-agnostic model layer**
+(pick the provider and model per task: Anthropic, OpenAI, Google, OpenRouter, Microsoft Foundry on Azure, local
+Ollama), guardrails against prompt injection and for personal data, OpenTelemetry traces, an eval gate in CI, and
+deployment to Kubernetes (kind, GKE, AKS). It is built spec-first with coding agents, and the repository measures
+how that goes ([How it is built](#how-it-is-built)).
 
 ![Match view](docs/img/ui-match.jpg)
 
@@ -21,8 +24,8 @@ requirement the candidate lacks can still be an honest **transferable** match:
 LangGraph —SUBSKILL_OF→ LangChain —USED_IN→ Support Copilot
 ```
 
-On the golden set, retrieval alone (no LLM) gets **100 %** of requirement statuses right with GraphRAG versus
-**85 %** with plain hybrid RAG — and **100 % vs 0 %** on transferable skills
+On the 14-offer golden set, retrieval alone (no LLM) gets **100 %** of requirement statuses right with GraphRAG
+versus **81 %** with plain hybrid RAG — and **100 % vs 0 %** on transferable skills
 ([`evals/report.md`](evals/report.md)).
 
 ## Architecture
@@ -38,23 +41,28 @@ flowchart LR
     H -- "request changes" --> W
   end
   G -->|"get_structured(task)"| L["Model router<br/>config/models.yaml"]
-  L --> P1[Anthropic] & P2[OpenAI / OpenRouter] & P3[Google] & P4[Ollama]
+  L --> P1[Anthropic] & P2[OpenAI / OpenRouter] & P3[Google] & P4[Azure Foundry] & P5[Ollama]
   G -->|MCP| O[mcp-offers] & K[mcp-profile-kb] & T[mcp-tracker]
-  K & T --> DB[(PostgreSQL<br/>pgvector · tsvector · KG tables · checkpoints)]
+  K & T --> DB[(PostgreSQL<br/>pgvector · tsvector · KG tables · checkpoints · audit log)]
+  CC[Claude Code / MCP clients] -->|MCP| LA[mcp-legacy-ats<br/>SOAP + SFTP adapter]
+  G -.->|OpenTelemetry| TR[Langfuse / any OTLP backend]
 ```
 
 | Agent | What it does |
 |---|---|
 | **supervisor** | Classifies the input (URL / offer text / not an offer) deterministically; asks a model only when the text is ambiguous. Owns the routing policy. |
-| **offer_analyst** | Fetches (allow-listed, SSRF-safe) and parses the page via MCP — JSON-LD `JobPosting` when present — and extracts an `OfferSpec`; skills are canonicalised through the taxonomy. |
+| **offer_analyst** | Fetches (allow-listed, SSRF-safe) and parses the page or upload via MCP — JSON-LD `JobPosting` when present — screens it for prompt injection, and extracts an `OfferSpec` with a Pydantic AI agent; skills are canonicalised through the taxonomy. |
 | **profile_matcher** | `graph_search` per requirement in parallel; a bounded tool-calling research loop only for requirements with no evidence; one structured assessment. A verdict without cited evidence is downgraded. |
 | **writer** | CV (markdown) + ≤120-word message in the offer's language, from the base CV and evidence only. |
 | **reviewer** | Deterministic checks (length, language, coverage, claiming missing skills) + LLM grounding review; failed drafts go back to the writer (max 2 rounds). |
 | **human_approval** | `interrupt()` — approve (with your edits), reject, or request changes with feedback. Saves to the tracker via MCP. |
 
 Agents reach data and the network **only through MCP tools**; no code creates a model client except the router.
-Design decisions that go beyond the spec are listed in [`docs/DECISIONS.md`](docs/DECISIONS.md); the original
-specification (Polish) is in [`docs/spec.md`](docs/spec.md).
+A test that reads the graph's imports enforces both for the agents. The reusable parts — the model layer, the MCP gateway,
+context budgeting and isolation, tracing and the SDLC metrics — live in [`agentkit/`](agentkit/), which imports
+nothing from the application (ADR 0005). Architectural decisions are ADRs in [`docs/adr/`](docs/adr/README.md),
+smaller ones are in [`docs/DECISIONS.md`](docs/DECISIONS.md); the specification (Polish) is
+[`docs/spec.md`](docs/spec.md), and each feature has its own spec in [`specs/`](specs/).
 
 ## Quick start (Docker)
 
@@ -85,7 +93,8 @@ uv run python scripts/run_offer.py https://justjoin.it/job-offer/... [--profile 
 ```
 
 Quality gates: `uv run ruff check . && uv run ruff format --check . && uv run mypy agentkit app kg retrieval mcp_servers && uv run pytest`
-(unit tests need no keys; integration tests use the compose Postgres and spawn the real MCP servers).
+(unit tests need no keys — models are faked through the same router; integration tests use the compose Postgres
+and spawn the real MCP servers). `uv run pytest -m live` calls real models and needs keys.
 
 ## Web UI
 
@@ -169,6 +178,16 @@ tasks:
   `.env`), size-bounded process memory otherwise (compose), off with `CACHE_BACKEND=none`.
 - Budgets and targets: `config/slo.yaml`; `GET /metrics/summary` shows where time and money go.
 
+## Observability
+
+Every run is a trace: a span per graph node, the tool and model calls under it, tokens, cost, latency and the
+prompt name and version of each generation (OpenTelemetry, ADR 0008). Traces go to Langfuse
+(`docker compose -f deploy/observability/langfuse.compose.yml up -d` for a local one) or to any OTLP backend
+(`docker compose --profile observability up -d` starts Jaeger). A guardrail's action shows as a span event with the
+rule and a masked value, never the raw contact data. With Langfuse, each decision on a draft becomes a score on its
+trace. Setup and what was verified:
+[`docs/observability.md`](docs/observability.md).
+
 ## Evaluation
 
 | Script | Measures |
@@ -176,6 +195,8 @@ tasks:
 | `evals/run_evals.py` | Golden set (14 offers, EN/PL: the v1 offers plus one synthetic counterpart of each target offer in `docs/spec.md` §11): extraction precision/recall, status accuracy (incl. transferable), LLM-judge grounding, coverage, cost/run, p95 latency. Exits non-zero below the spec's thresholds. `--private` runs only your real offers from `evals/golden/private/` (git-ignored, labelled against your real profile; results stay in `evals/results/private/`). |
 | `evals/rag_ablation.py` | GraphRAG vs plain hybrid RAG — retrieval-only (free, no LLM) or the full pipeline. |
 | `evals/model_matrix.py` | One task across several models. |
+| `evals/injection_eval.py` | Prompt-injection set (35 cases, several languages and techniques): recall, false positives, canary survival — heuristics alone (free) or through the real pipeline. |
+| `evals/chunking_experiment.py` | Chunking strategies against retrieval queries (free, hash embeddings). |
 | `evals/gate.py` | The newest results against `evals/baseline/*.json`. A PR runs the three-case smoke subset on the `cheap` profile (`golden-smoke.json`); the full set runs nightly (`.github/workflows/evals.yml`, with the keyless evals and a load smoke). |
 
 Results accumulate in `evals/results/*.json`; [`evals/report.md`](evals/report.md) is regenerated each time.
@@ -301,9 +322,15 @@ delete old finished runs and audit rows automatically.
 Local mode answers only this machine and refuses changes sent by other web sites; behind a reverse proxy or a tunnel
 it refuses everything — set `API_KEYS` before exposing the API. Offer pages are fetched only from
 allow-listed job boards, every redirect is re-checked and private addresses are refused. Uploaded files must match
-their type (a renamed binary is refused) and are size-capped before the body is read. Offer text is treated as data
-(`<untrusted_offer>`), never as instructions; the matcher never sees it raw; the knowledge graph is built from your
-profile only. The UI renders model output as DOM text, never as HTML.
+their type (a renamed binary is refused) and are size-capped before the body is read.
+
+Offer text is untrusted. It is scanned for prompt injection (heuristics, then a model check of the flagged excerpt
+only); by default an instruction aimed at the model is cut out and the run goes on, or the run stops, as configured
+in `config/guardrails.yaml`. What remains is treated as data (`<untrusted_offer>`), never as instructions; the
+matcher never sees it raw; the knowledge graph is built from your profile only. Personal data is pseudonymised
+before it reaches a provider outside the `local` and `azure` profiles, and other people's contact details never
+reach the CV or the message. The UI renders model output as DOM text, never as HTML. Writer and reviewer have no
+tool that writes; the tracker changes only after your decision, and every change and decision is audited.
 
 ## Security and governance
 
@@ -330,25 +357,39 @@ profile only. The UI renders model output as DOM text, never as HTML.
 - Presales: [discovery template](docs/presales/discovery-template.md),
   [two-hour architecture workshop](docs/presales/workshop-agenda.md) and an
   [eleven-minute demo script](docs/presales/demo-script.md).
+- For coding agents: one [constitution](docs/constitution.md) generates `CLAUDE.md`, `AGENTS.md` and the Copilot
+  instructions (`scripts/gen_agent_rules.py`; a test fails when they drift). `.claude/` holds the skills
+  (`new-spec`, `add-llm-task`, `add-mcp-tool`, `run-evals`, `write-adr`), the reviewer subagents, the commands and
+  the hooks (format and fast tests after an edit, a secret scan before a commit). `.mcp.json` gives an agent the
+  project's own MCP servers.
 
 ## Status
 
-Spec stages 0–12 are implemented (13 is the optional stretch stage: not done), with 124 tests — unit (no keys),
-integration with real Postgres and real MCP servers, and HTTP end-to-end — green in CI on GitHub. The pipeline was
-verified live end to end on a local model (Ollama), including a real Just Join IT offer through the browser UI, and
-inside `docker compose`.
+All stages of the v3.1 plan in [`docs/spec.md`](docs/spec.md) §16 are implemented (0–17; stage 18 is the optional
+stretch). The v3 work went through feature specs in [`specs/`](specs/) (001–016) with reviewer subagents; the
+[SDLC report](docs/reports/sdlc-metrics.md) shows the history, including which reviews recorded their findings.
+1 237 tests run without keys — unit, integration with real Postgres and real MCP servers, HTTP end to end, Helm
+chart and Terraform checks — and Playwright covers the web UI on fake models. The pipeline was verified live end to end on a local model (Ollama), including a real job
+offer through the browser UI and inside `docker compose`. The chart installs on kind with a smoke test
+(`make k8s-up`, also a CI job); GKE and AKS deployments are checked offline (rendered, validated, scanned), not
+applied to a real cloud project from this repository.
 
-Evaluation so far ([`evals/report.md`](evals/report.md)), on a **2B local model for every task** (Ollama), because
-the Anthropic key available during the build had no credit:
+Evaluation so far ([`evals/report.md`](evals/report.md)) ran on a **2B local model for every task** (Ollama),
+including the judge, because no model key with credit was available during the build. Such a run is a smoke test,
+not a verdict (DECISIONS 52):
 
-| | Result | Spec threshold |
-|---|---|---|
-| Extraction F1 | 0.93 | ≥ 0.85 ✅ |
-| Status accuracy (direct / transferable / missing) | 92 % (transferable 100 %) | ≥ 0.8 ✅ |
-| Coverage | 95 % | ≥ 0.8 ✅ |
-| Grounding (LLM judge) | 86 % | ≥ 0.95 ⚠️ judge is the same 2B model |
-| GraphRAG vs plain RAG, full pipeline | 92 % vs 73 % status accuracy; 100 % vs 0 % on transferable | — |
-| Model matrix, `matching` | 0.8B model 96 % vs 2B 92 %, half the latency | — |
+| | 14 offers, 2B local model | 6 offers, 2B local model | Spec threshold |
+|---|---|---|---|
+| Extraction F1 | 0.82 ⚠️ | 0.93 | ≥ 0.85 |
+| Status accuracy (direct / transferable / missing) | 81 % (transferable 73 %) | 94 % (transferable 100 %) | ≥ 0.8 |
+| Grounding (LLM judge) | 96 % | 84–100 % across four runs | ≥ 0.95 |
+| Coverage | 86 % | 72–98 % across four runs | ≥ 0.8 |
 
-The Claude path is wired, capability-checked and unit-tested; the Claude numbers are one command away once the key
-has credit: `uv run python evals/run_evals.py --judge-model anthropic:claude-opus-5-5` (≈ $1–2 for the set).
+| Free checks | Result |
+|---|---|
+| GraphRAG vs plain hybrid RAG, retrieval only (14 offers) | 100 % vs 81 % status accuracy; 100 % vs 0 % on transferable skills |
+| Prompt-injection set, heuristics (35 cases) | recall 86 %, no false positives; the misses (a paraphrase without keywords, attacks in some other languages) still reach the model only as data inside `<untrusted_offer>` |
+| Model matrix, `matching` | 0.8B model 96 % vs 2B 92 %, half the latency |
+
+The Claude path is wired, capability-checked and unit-tested; the Claude numbers are one command away once a key has
+credit: `uv run python evals/run_evals.py --profile cheap --judge-model anthropic:claude-opus-5-5 --max-cost 3`.

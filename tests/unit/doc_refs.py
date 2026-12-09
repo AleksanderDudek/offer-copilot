@@ -8,11 +8,12 @@ commands (``cmd:``), routes (``route:``) and directories (``dir:``).
 from __future__ import annotations
 
 import ast
-import importlib.util
+import importlib.machinery
 import json
 import re
 import shlex
 import subprocess
+import sys
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -223,11 +224,23 @@ def _skips_itself(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
     )
 
 
-def _importable(name: str) -> bool:
-    try:
-        return importlib.util.find_spec(name) is not None
-    except (ImportError, ValueError):
+_DOTTED = re.compile(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*")
+
+
+def _importable(name: str, root: Path = ROOT) -> bool:
+    """Whether ``name`` would import, found one segment at a time without importing anything: ``find_spec`` of a
+    dotted name imports its parent packages, which would run a document's choice of code during a test."""
+    if not _DOTTED.fullmatch(name):
         return False
+    if name in sys.builtin_module_names:
+        return True
+    path: list[str] | None = [str(root), *sys.path]
+    for part in name.split("."):
+        spec = importlib.machinery.PathFinder.find_spec(part, path) if path is not None else None
+        if spec is None:
+            return False
+        path = list(spec.submodule_search_locations or []) or None
+    return True
 
 
 def _module_marks(module: ast.Module) -> list[str]:
@@ -588,7 +601,7 @@ def _one_command(words: list[str], root: Path) -> str | None:
 def _python(args: list[str], root: Path) -> str | None:
     if args[:1] == ["-m"]:
         module = args[1] if len(args) > 1 else ""
-        return None if module and _importable(module) else f"no module {module!r} to run with -m"
+        return None if module and _importable(module, root) else f"no module {module!r} to run with -m"
     if not args:
         return "uv run python needs a script"
     full = _file(args[0], root)
@@ -597,7 +610,38 @@ def _python(args: list[str], root: Path) -> str | None:
     text = full.read_text(encoding="utf-8")
     flags = [w.split("=", 1)[0] for w in args[1:] if w.startswith("--")]
     missing = [f for f in flags if f'"{f}"' not in text and f"'{f}'" not in text]
-    return f"{args[0]} declares no option {', '.join(missing)}" if missing else None
+    if missing:
+        return f"{args[0]} declares no option {', '.join(missing)}"
+    choices = _choices(text)
+    words = args[1:]
+    for i, word in enumerate(words):
+        flag, eq, value = word.partition("=")
+        if flag in choices:
+            value = value if eq else (words[i + 1] if i + 1 < len(words) else "")
+            if value not in choices[flag]:
+                return f"{args[0]} {flag} takes {' or '.join(choices[flag])}, not {value!r}"
+    return None
+
+
+def _choices(text: str) -> dict[str, list[str]]:
+    """The options of a script's ``add_argument(..., choices=[...])`` calls whose choices are written out, and
+    those choices: a reference that gives such an option a value argparse would refuse does not hold."""
+    out: dict[str, list[str]] = {}
+    for node in ast.walk(ast.parse(text)):
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
+            continue
+        if node.func.attr != "add_argument":
+            continue
+        for kw in node.keywords:
+            listed = kw.value.elts if isinstance(kw.value, ast.List | ast.Tuple) else None
+            if kw.arg != "choices" or listed is None:
+                continue
+            if not all(isinstance(e, ast.Constant) for e in listed):
+                continue
+            for arg in node.args:
+                if isinstance(arg, ast.Constant) and isinstance(arg.value, str) and arg.value.startswith("-"):
+                    out[arg.value] = [str(e.value) for e in listed if isinstance(e, ast.Constant)]
+    return out
 
 
 def _uv_tool(tool: str, args: list[str], root: Path) -> str | None:

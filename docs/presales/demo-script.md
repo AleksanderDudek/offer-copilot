@@ -6,16 +6,21 @@ what keeps the system honest: traces, model profiles, guardrails, the eval gate 
 
 ## Before you start
 
-- **Stack:** `cmd: docker compose up -d`, then `cmd: uv run python scripts/ingest.py` and
-  `cmd: uv run python scripts/build_graph.py`. The UI is at `route: /` once the API is up (`route: GET /health`
+- **Stack:** `cmd: docker compose up -d`, then `cmd: uv run python scripts/ingest.py --profile-dir data/profile.example`
+  and `cmd: uv run python scripts/build_graph.py`. The UI is at `route: /` once the API is up (`route: GET /health`
   says what is missing first: database, model keys, your profile).
 - **Model keys:** `setting: ANTHROPIC_API_KEY` in `.env` for the cloud profiles. Without a key, run everything on
   the local profile: `cmd: docker compose --profile local up -d ollama` and set `setting: MODEL_PROFILE` to `local`.
 - **Langfuse (optional):** `cmd: docker compose -f deploy/observability/langfuse.compose.yml up -d` and the keys from
   `doc: docs/observability.md`. It downloads about 2 GB, so start it before the meeting.
 - **Tabs to open:** the UI, the Langfuse project, this repository in an editor, and a terminal in the repository.
-- **One offer ready:** a public offer URL that matches your profile, and its text saved in a file in case the site
-  blocks the fetch.
+- **Demo data only:** run on the fictional profile in `dir: data/profile.example`, from a checkout whose
+  `data/profile/` is empty (compose ingests that folder when it holds a document), so no real CV, name or contact
+  reaches the screen, the trace or a provider. Do not open `.env` or print a key while sharing the screen.
+- **One offer ready:** a public offer URL that matches the example profile, and its text saved in a file in case the
+  site blocks the fetch.
+- **GitHub data (optional, step 7):** a read-only token set before the meeting, never typed on screen: a fine-grained
+  token with read access to pull requests and metadata, or the GitHub CLI's own, as `GITHUB_TOKEN`.
 
 ## Steps
 
@@ -112,7 +117,7 @@ prove both policies: `test: tests/unit/test_graph.py::test_injection_is_cut_befo
 much, and the AI review has left comments against the constitution.
 
 **Say:** "A prompt is code. A change to prompts, models, the graph or retrieval runs the evaluations, and the gate
-refuses a merge that falls below a threshold or drops more than five points against the baseline. The AI review
+refuses a merge when a metric falls outside its bound; bounds move only in a reviewed change. The AI review
 reads every pull request; a person still approves it."
 
 **Run:** `code: .github/workflows/eval-gate.yml`, `code: .github/workflows/ai-review.yml`; locally

@@ -349,6 +349,10 @@ def test_a_result_must_be_committed(tmp_path: Path) -> None:
         ("uv run python scripts/no_such_script.py", "does not exist"),
         ("uv run python -m evals.gate", None),
         ("uv run python -m no_such_module", "no module"),
+        ("uv run python -m json.tool", None),  # an installed package's module, found without importing it
+        ("uv run python evals/injection_eval.py --mode heuristics", None),
+        ("uv run python evals/injection_eval.py --mode=pipeline", None),
+        ("uv run python evals/injection_eval.py --mode deterministic", "--mode takes heuristics or pipeline"),
         ("uv run pytest tests/unit/test_sdlc_git.py -q", None),
         ("uv run pytest tests/unit/test_nothing_here.py", "does not exist"),
         ("uv run uvicorn app.main:app_factory --factory --reload", None),
@@ -392,6 +396,16 @@ def test_command_references(value: str, why: str | None) -> None:
 def test_route_references(value: str, why: str | None) -> None:
     result = resolve("route", value)
     assert result is None if why is None else (result is not None and why in result), result
+
+
+def test_a_module_reference_runs_no_code(tmp_path: Path) -> None:
+    """Resolving ``-m pkg.mod`` must not import ``pkg``: its ``__init__`` is whatever a document points at."""
+    marker = tmp_path / "ran"
+    write(tmp_path, "pkg/__init__.py", f"open({str(marker)!r}, 'w').close()\n")
+    write(tmp_path, "pkg/mod.py", "")
+    assert resolve("cmd", "uv run python -m pkg.mod", root=tmp_path) is None
+    assert "no module" in (resolve("cmd", "uv run python -m pkg.missing", root=tmp_path) or "")
+    assert not marker.exists()
 
 
 def test_dir_references() -> None:

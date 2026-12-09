@@ -55,7 +55,7 @@ subagent (`doc: .claude/agents/security-reviewer.md`) before its commit.
   request (`code: .github/workflows/eval-gate.yml`). A baseline moves only for an intended improvement, with its
   numbers in the commit (`cmd: uv run python evals/gate.py --update`).
 - **Paid evals are asked for.** The free checks (`cmd: uv run python evals/rag_ablation.py`,
-  `cmd: uv run python evals/injection_eval.py --mode deterministic`) run any time; a golden run with a cloud model
+  `cmd: uv run python evals/injection_eval.py --mode heuristics`) run any time; a golden run with a cloud model
   states its budget (`cmd: uv run python evals/run_evals.py --max-cost 0.50 --profile cheap`).
 
 ## Review findings
@@ -76,8 +76,9 @@ Before a change on a critical path is committed:
 
 - [ ] **Secrets**: none in code, logs, prompts, events or test fixtures; read from the environment only. The commit
   hook scans for them (`test: tests/unit/test_agentic_sdlc.py::test_secret_scan_blocks_keys_and_env_files`).
-- [ ] **Untrusted text**: offer text and model output reach a prompt only inside `<untrusted_offer>`, and the UI never
-  renders them as HTML. The OWASP LLM mapping lists the mechanisms and their tests:
+- [ ] **Untrusted text**: offer text reaches a prompt only inside `<untrusted_offer>`
+  (`code: agentkit/context/isolation.py::wrap_untrusted`); model-written text derived from it is escaped where it
+  is quoted in a later prompt (`code: agentkit/context/isolation.py::escape_tags`), not wrapped; and the UI renders neither as HTML. The OWASP LLM mapping lists the mechanisms and their tests:
   `doc: docs/security/owasp-llm.md`.
 - [ ] **Tools**: an agent reaches data and the network only through MCP tools; a new write tool needs a human
   decision before it runs and an audit entry after.

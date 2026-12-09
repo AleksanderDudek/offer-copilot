@@ -27,13 +27,14 @@ from typing import Any
 
 import httpx
 import psycopg
+import yaml
 from psycopg.rows import dict_row
 
 from agentkit.llm.config import load_models_config
 from agentkit.sdlc import read_commits, spec_progress, weekly, window
 from agentkit.sdlc.activity import AI_PATTERNS, TEST_PREFIXES, agent_assisted
 from agentkit.sdlc.git import git, is_shallow
-from agentkit.sdlc.github import PrSummary, Unavailable, pull_requests
+from agentkit.sdlc.github import SLUG, PrSummary, Unavailable, pull_requests
 from agentkit.sdlc.report import (
     NO_PROFILE,
     Cost,
@@ -57,7 +58,12 @@ ROOT = Path(__file__).resolve().parent.parent
 REPORT = ROOT / "docs" / "reports" / "sdlc-metrics.md"
 BASELINES = ROOT / "evals" / "baseline"
 AI_LOGINS = ("claude",)
-_GITHUB = re.compile(r"github\.com[:/](?P<slug>[\w.-]+/[\w.-]+?)(?:\.git)?/?$")
+# origin on github.com itself (https, with or without credentials, scp-like ssh, ssh://), never a host merely
+# containing the name; the slug is GitHub's own form, so it cannot carry search qualifiers or break a table
+_GITHUB = re.compile(
+    r"^(?:https://(?:[^@/]+@)?github\.com/|git@github\.com:|ssh://git@github\.com/)"
+    rf"(?P<slug>{SLUG.pattern}?)(?:\.git)?/?$"
+)
 
 
 def results_dir() -> Path:
@@ -90,8 +96,9 @@ def eval_trend(results: Path, baselines: Path, until: date) -> list[TrendRow]:
         baseline = json.loads(path.read_text(encoding="utf-8"))
         series = [r for r in loaded if gate.matches(r, baseline)]
         newest = series[-1] if series else None
-        checks = {c["metric"]: c for c in gate.check(baseline, newest)} if newest else {}
-        for c in baseline["checks"]:
+        # one verdict per check, in order: a metric may carry a min check and a max check of its own
+        verdicts = gate.check(baseline, newest) if newest else [None] * len(baseline["checks"])
+        for c, verdict in zip(baseline["checks"], verdicts, strict=True):
             raw = [_number(gate.resolve(r, c["metric"])) for r in series]
             values = [v for v in raw if v is not None]
             best, worst = (max, min) if "min" in c else (min, max)
@@ -106,7 +113,7 @@ def eval_trend(results: Path, baselines: Path, until: date) -> list[TrendRow]:
                     latest=raw[-1] if raw else None,  # the newest result's own value, as the check judges it
                     best=best(values) if values else None,
                     worst=worst(values) if values else None,
-                    latest_ok=bool(checks[c["metric"]]["ok"]) if newest else None,
+                    latest_ok=bool(verdict["ok"]) if verdict else None,
                 )
             )
     return rows
@@ -126,6 +133,10 @@ PROFILES_SQL = f"""
            percentile_cont(0.95) WITHIN GROUP (ORDER BY cost_usd) AS p95
     FROM runs WHERE status = ANY(%(finished)s) AND {_WINDOW}
     GROUP BY 1, 2, 3"""
+
+
+CONNECT_TIMEOUT_S = 10
+STATEMENT_TIMEOUT_MS = 30_000
 
 
 def estimates(results: Path) -> tuple[dict[str, dict[str, float]], str]:
@@ -152,10 +163,24 @@ async def cost(conninfo: str, since: date | None, until: date, results: Path) ->
     """The cost section, and where its estimates came from."""
     start, end = window(since, until)
     params = {"start": start, "end": end, "finished": list(FINISHED_STATUSES)}
-    async with await psycopg.AsyncConnection.connect(conninfo, row_factory=dict_row) as conn:
+    # a report reads: a read-only session with a time limit, so it cannot change or hold up a production database
+    async with await psycopg.AsyncConnection.connect(
+        conninfo,
+        row_factory=dict_row,
+        connect_timeout=CONNECT_TIMEOUT_S,
+        options=f"-c default_transaction_read_only=on -c statement_timeout={STATEMENT_TIMEOUT_MS}",
+    ) as conn:
         weeks = await (await conn.execute(WEEKS_SQL, params)).fetchall()
         groups = await (await conn.execute(PROFILES_SQL, params)).fetchall()
-    expected, source = estimates(results)
+    try:
+        expected, source = estimates(results)
+    except (
+        ValueError,
+        KeyError,
+        OSError,
+        yaml.YAMLError,
+    ) as exc:  # the measured cost stands without estimates
+        expected, source = {}, f"no estimates: the cost model could not be built ({type(exc).__name__})"
     profiles = [
         ProfileRunCost(
             profile=g["profile"] or NO_PROFILE,
@@ -207,7 +232,7 @@ def origin_slug(repo: Path) -> str | None:
         url = git(repo, "remote", "get-url", "origin").strip()
     except subprocess.CalledProcessError:  # no origin
         return None
-    m = _GITHUB.search(url)
+    m = _GITHUB.match(url)
     return m.group("slug") if m else None
 
 
@@ -251,6 +276,7 @@ async def collect(args: argparse.Namespace) -> SdlcReport:
     patterns = tuple(args.ai_pattern)
     specs = spec_progress(repo, commits)
     first_day = commits[0].committed.date() if commits else args.until
+    merges = sum(1 for c in commits if c.merge)
     pulls, pulls_source = await pulls_section(args, first_day)
     results = results_dir()
     if results.is_dir():
@@ -280,7 +306,8 @@ async def collect(args: argparse.Namespace) -> SdlcReport:
             Source(
                 "git history",
                 True,
-                f"{len(commits)} commits; agent patterns {', '.join(patterns)} in Co-Authored-By"
+                f"{len(commits)} commits, {merges} of them merges (not counted in the summary); "
+                f"agent patterns {', '.join(patterns)} in Co-Authored-By"
                 + ("; a shallow clone: the history is incomplete" if shallow else ""),
             ),
             Source("specs/", True, f"{len(specs)} specs"),
@@ -335,6 +362,16 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
     )
     ap.add_argument("--repo", type=Path, default=ROOT, help="the repository to measure (default: this one)")
     args = ap.parse_args(argv)
+    if args.github and not SLUG.fullmatch(args.github):
+        ap.error(f"--github {args.github!r} is not owner/repo")
+    if any(not p.strip() for p in args.ai_pattern or []) or any(not p.strip() for p in args.ai_login or []):
+        ap.error(
+            "--ai-pattern and --ai-login need a value: an empty one would match every co-author or reviewer"
+        )
+    try:
+        git(args.repo, "rev-parse", "--git-dir")
+    except (subprocess.CalledProcessError, OSError):
+        ap.error(f"--repo {args.repo} is not a git repository")
     # --generated-at pins the whole output: the window's default end with it
     args.until = args.until or (args.generated_at or datetime.now(UTC)).astimezone(UTC).date()
     if args.since and args.since > args.until:

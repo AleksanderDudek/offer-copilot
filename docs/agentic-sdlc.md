@@ -35,7 +35,7 @@ The roles of docs/spec.md §13.3, mapped to what this repository gives each of t
 | Role | Uses AI for | Skills | Subagents | Commands | Hooks and workflows |
 |---|---|---|---|---|---|
 | Developer | implementing `tasks.md` with Claude Code, Copilot or Cursor; one task, one commit | `add-llm-task` (`dir: .claude/skills/add-llm-task`), `add-mcp-tool` (`dir: .claude/skills/add-mcp-tool`) | `test-writer` (`doc: .claude/agents/test-writer.md`) | `/implement-task` | the edit hook formats and tests (`code: .claude/hooks/after_edit.py`); the commit hook blocks secrets (`code: .claude/hooks/before_bash.py`) |
-| Tester / QA | tests from the Given/When/Then criteria; reading eval regressions | `run-evals` (`dir: .claude/skills/run-evals`) | `test-writer`, `eval-analyst` (`doc: .claude/agents/eval-analyst.md`) | `/eval-diff` (`doc: .claude/commands/eval-diff.md`) | the eval gate on every pull request (`code: .github/workflows/eval-gate.yml`); nightly evals (`code: .github/workflows/evals.yml`) |
+| Tester / QA | tests from the Given/When/Then criteria; reading eval regressions | `run-evals` (`dir: .claude/skills/run-evals`) | `test-writer`, `eval-analyst` (`doc: .claude/agents/eval-analyst.md`) | `/eval-diff` (`doc: .claude/commands/eval-diff.md`) | the eval gate on pull requests that touch prompts, configuration, the graph, guardrails, `agentkit`, retrieval or evals (`code: .github/workflows/eval-gate.yml`); nightly evals (`code: .github/workflows/evals.yml`) |
 | Analyst | specs and their review | `new-spec`, `write-adr` | `spec-reviewer` | — | — |
 | Reviewer | constitution and security review before a commit; AI review on the pull request | — | `reviewer` (`doc: .claude/agents/reviewer.md`), `security-reviewer` (`doc: .claude/agents/security-reviewer.md`) | `/review-pr` (`doc: .claude/commands/review-pr.md`) | the AI review (`code: .github/workflows/ai-review.yml`) |
 | DevOps | Helm, Terraform and workflows, generated and reviewed by agents | — | `security-reviewer` | — | the deploy checks (`code: .github/workflows/deploy.yml`); scans in CI (`code: .github/workflows/ci.yml`) |
@@ -95,12 +95,18 @@ repository at `HEAD`. Run it by hand at the end of a stage, from a full clone (a
 The generic part is `dir: agentkit/sdlc` (git, specs, GitHub, the report), usable in any repository that follows the
 conventions above; the script adds this application's eval results and run costs.
 
+The two optional sources read with the least access they need. `--github` reads `GITHUB_TOKEN` from the
+environment: a fine-grained token with read access to pull requests and metadata, or the GitHub CLI's own token
+(`cmd: gh auth token`) set in the environment, never typed where others can see it or left in shell history. `--from-db`
+reads `DATABASE_URL` and opens a read-only session with a 30-second statement limit; give it a read-only role on
+`runs` rather than the application's own credentials.
+
 | Number | Where it comes from | What it says | What it cannot say |
 |---|---|---|---|
 | Agent-assisted share | `Co-Authored-By` trailers matching `claude`, `copilot`, `codex`, `cursor` (`--ai-pattern` to change) | how much of the work was done with an agent | who wrote which line, or how much a person reviewed |
 | Tests share | lines added in test files against other code files | whether tests keep pace with the code | whether the tests are good |
 | Spec lead time | first commit touching the spec folder to the commit that ticked its last task | elapsed time from specification to done | effort: it includes waiting, other work and nights |
-| Review findings | `Review-Accepted` and `Review-Rejected` on review-fix commits | how much the reviewers found and how much of it held | the findings' weight; reviews before spec 016 were not recorded |
+| Review findings | `Review-Accepted` and `Review-Rejected` on review-fix commits | how much the reviewers found and how much of it held | the findings' weight; most reviews before the convention (it began with spec 015's second review) were not recorded |
 | Pull requests (`--github`) | GitHub GraphQL: merged pull requests, reviews and threads | lead time from first commit to merge; how many an AI reviewer looked at; its threads addressed or left open | anything about reviews done before the pull request (the subagents') |
 | Eval trend | `evals/results/` chosen by the gate's own rule | whether quality holds against the baselines over time | quality on cases the golden set does not have |
 | LLM cost (`--from-db`) | `runs.cost_usd` in Postgres; the cost model's estimate beside it | spend per week and per run by profile and mode | the development agents' own spend (Claude Code, Copilot): take it from the provider's usage export |

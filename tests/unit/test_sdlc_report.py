@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -121,6 +122,35 @@ def test_eval_trend_follows_the_gate_rules(tmp_path: Path) -> None:
     )
 
 
+def test_a_metric_with_a_min_and_a_max_check_gets_each_verdict(tmp_path: Path) -> None:
+    results, baselines = tmp_path / "results", tmp_path / "baseline"
+    both = {
+        **CHUNKING,
+        "checks": [{"metric": "aggregate.mrr", "min": 0.8}, {"metric": "aggregate.mrr", "max": 0.84}],
+    }
+    write(baselines, "chunking", both)
+    write(results, "a", result("20261205T100000Z", 0.85))
+    low, high = eval_trend(results, baselines, datetime(2026, 12, 9, tzinfo=UTC).date())
+    assert (low.bound, low.latest_ok) == ("≥ 0.8", True)
+    assert (high.bound, high.latest_ok) == ("≤ 0.84", False)  # not the other check's verdict
+
+
+def test_the_report_says_when_a_status_was_forgotten_and_totals_the_findings(
+    repo: Repo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo.commit(
+        "feat: b — spec 001 T2",
+        "2026-12-03T10:00:00+00:00",
+        {"specs/001-a/tasks.md": "- [x] **T1** — a\n- [x] **T2** — b\n"},
+    )
+    out = run(repo, capsys)
+    assert "| tasks done, status not set |" in out
+    assert (
+        "- **Review findings:** 2 accepted and 1 rejected in 1 spec that recorded them; 0 specs with review fixes "
+        "did not record them." in out
+    )
+
+
 def test_eval_trend_counts_missing_values_and_keeps_baselines_apart(tmp_path: Path) -> None:
     results, baselines = tmp_path / "results", tmp_path / "baseline"
     write(baselines, "full", {**CHUNKING, "where": {"meta.embeddings": "hash:256", "meta.only": None}})
@@ -159,11 +189,27 @@ def test_findings_render_no_review_not_recorded_and_partial() -> None:
 def test_lead_time_renders_same_commit_minutes_hours_and_days() -> None:
     start = datetime(2026, 12, 1, 10, tzinfo=UTC)
 
-    def done_after(delta: timedelta | None, total: int = 1) -> SpecProgress:
+    def done_after(delta: timedelta | None, total: int = 1, same: bool = False) -> SpecProgress:
         end = None if delta is None else start + delta
-        return SpecProgress("001", "001-a", "implemented", total, total, 1, start, end, 0, 0, None, None)
+        return SpecProgress(
+            "001",
+            "001-a",
+            "implemented",
+            total,
+            total,
+            1,
+            start,
+            end,
+            0,
+            0,
+            None,
+            None,
+            "a",
+            "a" if same else "b",
+        )
 
-    assert lead_time(done_after(timedelta(0))) == "same commit"
+    assert lead_time(done_after(timedelta(0), same=True)) == "same commit"
+    assert lead_time(done_after(timedelta(0))) == "0 min"  # two commits in one second are still two commits
     assert lead_time(done_after(timedelta(minutes=1))) == "1 min"  # not "same commit": 0.0 h after rounding
     assert lead_time(done_after(timedelta(hours=2, minutes=36))) == "2.6 h"
     assert lead_time(done_after(timedelta(days=3))) == "3.0 d"
@@ -188,7 +234,12 @@ def test_the_same_inputs_give_the_same_report(
 ) -> None:
     first = run(repo, capsys)
     monkeypatch.setenv("TZ", "America/Los_Angeles")
-    assert run(repo, capsys) == first
+    time.tzset()  # Python's own clock follows TZ only after tzset; git, a subprocess, reads it anyway
+    try:
+        assert run(repo, capsys) == first
+    finally:
+        monkeypatch.delenv("TZ")
+        time.tzset()
     # --generated-at alone pins the window too: its UTC date is the default --until
     assert main(["--repo", str(repo.root), "--generated-at", "2026-12-09T12:00:00Z"]) == 0
     assert capsys.readouterr().out == first
@@ -222,8 +273,22 @@ def test_json_prints_the_same_data_and_exits_0(repo: Repo, capsys: pytest.Captur
         ["--since", "2026-13-01"],
         ["--since", "2026-12-09", "--until", "2026-12-01"],
         ["--generated-at", "soon"],
+        ["--github", "acme/app is:public org:someone-else"],
+        ["--github", "acme/app|x"],
+        ["--ai-pattern", ""],
+        ["--ai-login", " "],
+        ["--repo", "/"],
     ],
-    ids=["bad-date", "since-after-until", "bad-time"],
+    ids=[
+        "bad-date",
+        "since-after-until",
+        "bad-time",
+        "slug-qualifiers",
+        "slug-pipe",
+        "empty-pattern",
+        "blank-login",
+        "not-a-repo",
+    ],
 )
 def test_bad_arguments_exit_2(args: list[str]) -> None:
     with pytest.raises(SystemExit) as exit_:
@@ -295,9 +360,12 @@ def test_github_is_called_only_with_the_flag(
         ("https://github.com/acme/copilot.git", "acme/copilot"),
         ("git@github.com:acme/copilot.git", "acme/copilot"),
         ("https://gitlab.com/acme/copilot.git", None),
+        ("https://notgithub.com/acme/copilot.git", None),  # the host is github.com, not a name containing it
+        ("https://gitlab.example.com/mirror/github.com/acme/copilot.git", None),
+        ("https://user:secret@github.com/acme/copilot", "acme/copilot"),
         (None, None),
     ],
-    ids=["https", "ssh", "gitlab", "no-origin"],
+    ids=["https", "ssh", "gitlab", "not-github", "mirror-path", "credentials", "no-origin"],
 )
 def test_bare_github_takes_the_slug_from_origin(
     repo: Repo,

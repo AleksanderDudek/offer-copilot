@@ -12,7 +12,7 @@ description: Run Offer Copilot evaluations and summarise the difference against 
 3. **Ask before spending money.** Then `uv run python evals/run_evals.py --max-cost <usd> [--profile cheap]`
    (`--profile local` for a free local run on Ollama; `--judge-model` for a stronger judge).
 4. Gate: `uv run python evals/gate.py` compares the newest results with `evals/baseline/*.json`
-   (fails below thresholds or > 5 p.p. drop).
+   (fails when a check is outside its `min`/`max` bound, or a `--require`d baseline has no result).
 5. Summarise for the PR: metrics vs thresholds and vs baseline (exact numbers), failing golden cases with the
    likely cause (extraction / retrieval / matching / writing), cost and p95 latency per task.
 6. Only when the change is an intended improvement and the user agrees: `uv run python evals/gate.py --update`.

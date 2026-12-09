@@ -40,9 +40,11 @@ class Commit:
 
 def git(repo: Path, *args: str) -> str:
     """Run git in ``repo`` (no shell, no pager) and return its output."""
-    # git from PATH, like a developer's shell; the arguments are fixed lists built here, never a shell string
+    # git from PATH, like a developer's shell; the arguments are fixed lists built here, never a shell string.
+    # core.quotePath=false: a path with non-ASCII letters is printed as it is, not as a quoted octal string (control
+    # characters, quotes and backslashes are still escaped, so a path never spans two lines)
     out = subprocess.run(  # noqa: S603
-        ["git", "--no-pager", "-C", str(repo), *args],  # noqa: S607
+        ["git", "--no-pager", "-c", "core.quotePath=false", "-C", str(repo), *args],  # noqa: S607
         check=True,
         capture_output=True,
         text=True,

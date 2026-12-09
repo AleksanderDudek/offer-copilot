@@ -175,8 +175,45 @@ def test_percentiles_interpolate() -> None:
         ),
         (httpx.Response(200, text="not json"), "GitHub answered with no data"),
         (httpx.ConnectError("connection refused"), "GitHub unreachable (ConnectError)"),
+        # an error type is echoed only in GitHub's own form: never text that would break the report's table
+        (
+            httpx.Response(200, json={"errors": [{"type": "Bad | type\n## injected"}]}),
+            "GitHub query failed (error)",
+        ),
+        # a body of another shape: unavailable, not a traceback
+        (httpx.Response(200, json={"errors": {"type": "X"}}), "GitHub query failed (error)"),
+        (httpx.Response(200, json={"errors": ["boom"]}), "GitHub query failed (error)"),
+        (httpx.Response(200, json={"data": {"search": {"nodes": None}}}), "GitHub gave an unexpected answer"),
+        (
+            httpx.Response(
+                200,
+                json={
+                    "data": {
+                        "search": {
+                            "issueCount": 1,
+                            "pageInfo": {"hasNextPage": False},
+                            "nodes": [{"mergedAt": "2026-12-02T10:00:00Z", "commits": None}],
+                        }
+                    }
+                },
+            ),
+            "GitHub gave an unexpected answer",
+        ),
     ],
-    ids=["401", "403", "502", "rate-limit", "graphql-error", "no-json", "network"],
+    ids=[
+        "401",
+        "403",
+        "502",
+        "rate-limit",
+        "graphql-error",
+        "no-json",
+        "network",
+        "odd-type",
+        "errors-object",
+        "errors-strings",
+        "nodes-null",
+        "node-shape",
+    ],
 )
 @respx.mock
 async def test_errors_make_the_section_unavailable_without_the_token(
@@ -195,3 +232,22 @@ async def test_no_token_means_no_request() -> None:
     async with httpx.AsyncClient() as client:
         result = await pull_requests("acme/copilot", None, SINCE, UNTIL, AI, client)
     assert result == Unavailable("GITHUB_TOKEN is not set") and not route.called
+
+
+@pytest.mark.parametrize(
+    ("slug", "token", "reason"),
+    [
+        ("acme/copilot", "ghp_\u2019quote", "GITHUB_TOKEN is malformed"),  # never encoded into a header
+        ("acme/copilot", "ghp_two\nlines", "GITHUB_TOKEN is malformed"),
+        ("acme/copilot is:public org:other", TOKEN, "not an owner/repo slug"),  # no qualifiers in the search
+        ("acme/co|pilot", TOKEN, "not an owner/repo slug"),
+    ],
+    ids=["non-ascii", "newline", "qualifiers", "pipe"],
+)
+@respx.mock
+async def test_a_bad_token_or_slug_sends_nothing(slug: str, token: str, reason: str) -> None:
+    route = respx.post(GRAPHQL_URL)
+    async with httpx.AsyncClient() as client:
+        result = await pull_requests(slug, token, SINCE, UNTIL, AI, client)
+    assert result == Unavailable(reason)
+    assert not route.called

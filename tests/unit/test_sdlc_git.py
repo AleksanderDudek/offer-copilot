@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from agentkit.sdlc import read_commits, weekly, window
-from agentkit.sdlc.git import is_shallow
+from agentkit.sdlc.git import FileChange, is_shallow
 from tests.sdlc_repo import AGENT, Repo
 
 PATTERNS = ("claude", "copilot", "codex", "cursor")
@@ -120,3 +120,10 @@ def test_a_shallow_clone_is_detected(repo: Repo, tmp_path: Path) -> None:
     Repo.clone(f"file://{repo.root}", shallow, "--depth", "1")
     assert not is_shallow(repo.root) and not is_shallow(full)
     assert is_shallow(shallow) and len(read_commits(shallow)) == 1  # what a shallow history looks like
+
+
+def test_a_path_with_non_ascii_letters_keeps_its_name(repo: Repo) -> None:
+    """git quotes such a path as octal escapes by default (``"tests/za\\305\\274..."``): the suffix would be lost."""
+    repo.commit("test: Polish names", "2026-12-01T10:00:00+00:00", {"tests/test_zażółć.py": "a\nb\n"})
+    (commit,) = read_commits(repo.root)
+    assert commit.files == (FileChange("tests/test_zażółć.py", 2, 0),)

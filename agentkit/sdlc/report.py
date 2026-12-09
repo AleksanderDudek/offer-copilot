@@ -133,8 +133,9 @@ NOT_SAID = """\
 - **Lead time includes waiting.** A spec's lead time runs from its first commit to the commit that ticked its last
   task, whatever happened in between; a spec written in the same commit as its code shows "same commit".
 - **One history is not a baseline.** Compare a team with itself over time, not with another team.
-- **Review findings are counted from trailers** (`Review-Accepted`, `Review-Rejected`) on review-fix commits. Before
-  the convention (spec 016) they were not recorded, which is shown as such, never as zero.
+- **Review findings are counted from trailers** (`Review-Accepted`, `Review-Rejected`) on review-fix commits. Most
+  review fixes made before the convention (it began with spec 015's second review) did not record them; they are
+  shown as not recorded, never as zero.
 - **Development tools' own spend** (Claude Code, Copilot) is not in the repository: take it from the provider's usage
   export.
 """
@@ -158,14 +159,14 @@ def _usd(x: float | None) -> str:
 
 def _paced(s: SpecProgress) -> bool:
     """Done over more than one commit: a spec written with its code says nothing about pace."""
-    return s.lead_time_hours is not None and s.done_at != s.started
+    return s.lead_time_hours is not None and not s.same_commit
 
 
 def lead_time(s: SpecProgress) -> str:
     hours = s.lead_time_hours
     if hours is None or s.started is None or s.done_at is None:
         return "—"
-    if s.done_at == s.started:
+    if s.same_commit:
         return "same commit"
     minutes = (s.done_at - s.started).total_seconds() / 60
     if minutes < 60:

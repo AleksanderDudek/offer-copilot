@@ -5,7 +5,7 @@ someone who runs production. It follows the discovery call (`doc: docs/presales/
 a pilot scope everyone in the room has agreed. The demo (`doc: docs/presales/demo-script.md`) runs inside it.
 
 **Before the session:** the discovery brief is sent to the attendees; the stack runs on the presenter's machine
-(`cmd: docker compose up -d`, then `cmd: uv run python scripts/ingest.py` and
+(`cmd: docker compose up -d`, then `cmd: uv run python scripts/ingest.py --profile-dir data/profile.example` and
 `cmd: uv run python scripts/build_graph.py`); the open questions are on the first slide.
 
 ## Agenda

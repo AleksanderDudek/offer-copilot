@@ -58,7 +58,8 @@ covers operations.
   and the committed `docs/reports/sdlc-metrics.md` can be compared over time.
 - Good: `agentkit.sdlc` is a blueprint in itself: any repository with spec folders and commit trailers can use it.
 - Good: every optional source names why it is missing instead of reporting zero.
-- Bad: findings before the trailer convention (spec 016) are "not recorded"; history is not rewritten to add them.
+- Bad: most findings before the trailer convention (it began with spec 015's second review) are "not recorded";
+  history is not rewritten to add them.
 - Bad: the numbers rely on commit conventions (subjects naming `spec NNN`, trailers in the last paragraph). A commit
   that breaks them is not counted, and the report cannot tell.
 - Bad: the cost of the development agents themselves (Claude Code, Copilot) is not in the repository; the report

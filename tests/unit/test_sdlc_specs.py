@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from agentkit.sdlc import read_commits, spec_progress
+from agentkit.sdlc.specs import _versions
 from tests.sdlc_repo import AGENT, Repo
 
 OPEN = "# tasks\n\n- [x] **T1** — a\n- [ ] **T2** — b\n  - [ ] not a task line\n"
@@ -226,3 +227,54 @@ def test_review_fix_needs_fix_review_and_the_spec_number(repo: Repo, subject: st
     repo.commit(f"{subject}\n\nReview-Accepted: 1\nReview-Rejected: 0", "2026-12-02T10:00:00+00:00")
     (spec,) = spec_progress(repo.root, read_commits(repo.root))
     assert spec.review_fixes == int(counted)
+
+
+def test_a_merge_that_brings_the_last_tick_is_the_done_commit(repo: Repo) -> None:
+    """A merge prints no files under ``--name-only`` unless it is diffed against a parent: without that, the version
+    it leaves would read as "not ticked" and a done spec would lose its lead time."""
+    tasks = "# tasks\n\n- [x] **T1** — a\n- [ ] **T2** — b\n\nnotes\n"
+    repo.commit("docs: spec 001 — a", "2026-12-01T10:00:00+00:00", {"specs/001-a/tasks.md": tasks})
+    repo.git("checkout", "-q", "-b", "side")
+    repo.commit(
+        "feat: b — spec 001 T2",
+        "2026-12-02T10:00:00+00:00",
+        {"specs/001-a/tasks.md": tasks.replace("- [ ] **T2**", "- [x] **T2**")},
+    )
+    repo.git("checkout", "-q", "main")
+    repo.commit(
+        "docs: notes — spec 001",
+        "2026-12-03T10:00:00+00:00",
+        {"specs/001-a/tasks.md": tasks + "more notes\n"},
+    )
+    repo.git("merge", "-q", "--no-ff", "--no-edit", "side", when="2026-12-04T10:00:00+00:00")
+    (spec,) = spec_progress(repo.root, read_commits(repo.root))
+    assert spec.done
+    assert (
+        spec.done_sha == repo.git("rev-parse", "HEAD").strip()
+    )  # the merge: main had an open task until then
+    assert spec.lead_time_hours == 72.0
+
+
+def test_the_first_commit_is_the_oldest_by_date_not_by_log_order(repo: Repo) -> None:
+    # a commit made later with an older committer date (a rebase, a skewed clock) is still the oldest
+    repo.commit("docs: spec 001 — a", "2026-12-05T10:00:00+00:00", {"specs/001-a/tasks.md": OPEN})
+    first = repo.commit("docs: spec 001 notes", "2026-12-01T10:00:00+00:00", {"specs/001-a/notes.md": "x\n"})
+    (spec,) = spec_progress(repo.root, read_commits(repo.root))
+    assert spec.started_sha == first
+    assert spec.started is not None and spec.started.day == 1
+
+
+def test_a_trailer_count_must_be_ascii_digits(repo: Repo) -> None:
+    repo.commit("docs: spec 001 — a", "2026-12-01T10:00:00+00:00", {"specs/001-a/tasks.md": OPEN})
+    repo.commit("fix: spec 001 review\n\nReview-Accepted: ²\nReview-Rejected: 0", "2026-12-02T10:00:00+00:00")
+    (spec,) = spec_progress(repo.root, read_commits(repo.root))
+    assert (spec.review_fixes, spec.review_recorded) == (1, 0)  # not a crash, not a count
+
+
+def test_a_missing_object_whose_name_has_spaces_is_missing(repo: Repo) -> None:
+    repo.commit("docs: spec 001 — a", "2026-12-01T10:00:00+00:00", {"specs/001-a/tasks.md": OPEN})
+    # git echoes a missing object's name before "missing": a name holding " blob 5" must not read as a header
+    assert _versions(repo.root, ["HEAD:specs/016-x blob 5/tasks.md", "HEAD:specs/001-a/tasks.md"]) == [
+        None,
+        OPEN.encode(),
+    ]

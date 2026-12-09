@@ -93,3 +93,36 @@ def test_an_unreachable_database_leaves_the_rest(
     as_json = capsys.readouterr().out
     assert json.loads(as_json)["cost"] == {"unavailable": "the database could not be read (OperationalError)"}
     assert "s3cret-password" not in as_json and "127.0.0.1:1" not in as_json
+
+
+async def test_without_since_every_earlier_run_counts(
+    clean_db: AsyncConnectionPool[Any], migrated_url: str, tmp_path: Path
+) -> None:
+    async with clean_db.connection() as conn:
+        for run_id, created in (("old", "2026-01-05T10:00:00+00:00"), ("late", "2026-12-10T00:00:00+00:00")):
+            await conn.execute(
+                """INSERT INTO runs (id, input, status, mode, model_profile, cost_usd, created_at)
+                   VALUES (%s, 'offer', 'done', 'full', 'cheap', 0.10, %s)""",
+                (run_id, created),
+            )
+    section, _ = await cost(migrated_url, None, date(2026, 12, 9), tmp_path)  # no start: the whole history
+    assert {w.week: w.runs for w in section.weeks} == {"2026-W02": 1}  # the run after the window is still out
+
+
+async def test_without_estimates_the_measured_cost_stands(
+    clean_db: AsyncConnectionPool[Any], migrated_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with clean_db.connection() as conn:
+        await conn.execute(
+            """INSERT INTO runs (id, input, status, mode, model_profile, cost_usd, created_at)
+               VALUES ('a', 'offer', 'done', 'full', 'cheap', 0.10, '2026-12-07T10:00:00+00:00')"""
+        )
+
+    def broken(results: Path) -> Any:
+        raise ValueError("a catalog model has no price")
+
+    monkeypatch.setattr("scripts.sdlc_metrics.estimates", broken)
+    section, source = await cost(migrated_url, date(2026, 12, 1), date(2026, 12, 9), tmp_path)
+    assert source == "no estimates: the cost model could not be built (ValueError)"
+    (row,) = section.profiles
+    assert (row.runs, row.p50_usd, row.expected_usd) == (1, 0.1, None)

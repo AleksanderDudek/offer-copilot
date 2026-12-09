@@ -294,8 +294,9 @@ Newest last. Each entry: what, why.
     specs/016). `Review-Accepted: N` and `Review-Rejected: N` sit in the block with `Co-Authored-By`, as git's own
     trailer rule has it: a line of the same shape in the body is prose, not a count. A review-fix commit is one
     whose subject is a `fix:` naming `spec NNN` and the word `review`; one without trailers is reported as "not
-    recorded", never as zero findings, so the report cannot claim a clean review that nobody wrote down. Commits
-    before the convention stay "not recorded": history is not rewritten to add them.
+    recorded", never as zero findings, so the report cannot claim a clean review that nobody wrote down. Most
+    review fixes before the convention (it began with spec 015's second review) stay "not recorded": history is not
+    rewritten to add them.
 82. **A spec is done at the first commit of the last run of fully ticked `tasks.md` versions** (`agentkit/sdlc/specs.py`,
     `_done_at`). The commit that sets the status to `implemented` often comes days later, with the wrap-up of a
     stage; ending lead time there would measure the paperwork. A spec whose tasks are unticked again (a task added
